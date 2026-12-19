@@ -1,0 +1,57 @@
+services:
+  vertice-db:
+    image: postgres:16-alpine
+    container_name: vertice-db
+    environment:
+      POSTGRES_DB: vertice
+      POSTGRES_USER: vertice
+      POSTGRES_PASSWORD: vertice_secret
+    volumes:
+      - vertice_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vertice -d vertice"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - vertice-network
+    restart: unless-stopped
+
+  vertice-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vertice-backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://vertice-db:5432/vertice
+      SPRING_DATASOURCE_USERNAME: vertice
+      SPRING_DATASOURCE_PASSWORD: vertice_secret
+    expose:
+      - "8080"
+    depends_on:
+      vertice-db:
+        condition: service_healthy
+    stop_grace_period: 20s
+    networks:
+      - vertice-network
+    restart: unless-stopped
+
+  vertice-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: vertice-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - vertice-backend
+    networks:
+      - vertice-network
+    restart: unless-stopped
+
+volumes:
+  vertice_pgdata:
+
+networks:
+  vertice-network:
+    driver: bridge

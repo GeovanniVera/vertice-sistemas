@@ -1,0 +1,334 @@
+export interface NetInterface {
+  portId: string;
+  mac: string;
+  ip: string | null;
+  subnetMask: string;
+  gateway: string | null;
+  dnsServer: string | null;
+  connectedDeviceId: string | null;
+  connectedPortId: string | null;
+  linkUp: boolean;
+}
+
+export interface ServiceState {
+  name: string;
+  port: number;
+  protocol: string;
+  active: boolean;
+  ramMb: number;
+}
+
+export interface FirewallRule {
+  id: string;
+  action: 'ALLOW' | 'DENY';
+  sourceCidr: string;
+  port: number;
+  protocol: string;
+}
+
+export interface HardwareComponent {
+  slot: string;
+  serial: string;
+  modelName: string;
+  health: number;
+  capacityValue: number;
+}
+
+export interface BiosState {
+  bootOrder: string[];
+  usbInserted: string | null;
+  systemDate: string;
+  cmosBatteryOk: boolean;
+  acPowerRecovery: 'off' | 'on' | 'last';
+  postStatus: string;
+  osInstalled: boolean;
+  osRunning: boolean;
+}
+
+export interface DeviceState {
+  deviceId: string;
+  name: string;
+  type: 'router' | 'switch' | 'server' | 'pc' | 'patch_panel';
+  floor: string;
+  department: string;
+  tx?: number;
+  ty?: number;
+  mountingState: 'INSTALLED' | 'IN_HANDS' | 'ON_WORKBENCH';
+  osMode: 'server' | 'desktop' | 'firmware' | 'passive';
+  hostname: string;
+  powered: boolean;
+  pduConnected: boolean;
+  vgaConnected: boolean;
+  cpuLoadPct: number;
+  ramUsedMb: number;
+  ramTotalMb: number;
+  diskTotalGb: number;
+  diskUsedGb: number;
+  cpuTempC: number;
+  thermalThresholdC: number;
+  throttling: boolean;
+  components: Record<string, HardwareComponent>;
+  bios: BiosState;
+  interfaces: Record<string, NetInterface>;
+  services: Record<string, ServiceState>;
+  firewallRules: FirewallRule[];
+}
+
+export interface Alert {
+  alertId: string;
+  deviceId: string;
+  severity: 'INFO' | 'WARN' | 'CRITICAL';
+  code: string;
+  message: string;
+  active: boolean;
+  tick: number;
+}
+
+export interface MetricSample {
+  deviceId: string;
+  tick: number;
+  cpuLoadPct: number;
+  ramUsedMb: number;
+  cpuTempC: number;
+  linkHealthy: boolean;
+  activeClients: number;
+}
+
+export interface TicketState {
+  ticketId: string;
+  title: string;
+  description: string;
+  department: string;
+  status: 'ACTIVO' | 'RESUELTO';
+  rewardMxn: number;
+  ventasReachableCount: number;
+  ventasTotalCount: number;
+}
+
+export interface BackupJob {
+  jobId: string;
+  sourceDeviceId: string;
+  targetNasId: string;
+  category: 'sql' | 'system';
+  scheduleCron: string;
+  retentionCount: number;
+  estimatedSizeGb: number;
+  lastStatus: string;
+  lastRunTick: number;
+}
+
+export interface BackupSnapshot {
+  snapshotId: string;
+  jobId: string;
+  sourceDeviceId: string;
+  category: 'sql' | 'system';
+  createdAtTick: number;
+  systemDate: string;
+  sizeGb: number;
+  savedAppRecordCount: number;
+}
+
+export interface SiemLogEntry {
+  sourceDeviceId: string;
+  logFile: string;
+  timestamp: string;
+  message: string;
+}
+
+export interface SiemIncident {
+  incidentId: string;
+  ruleCode: string;
+  severity: string;
+  sourceDeviceId: string;
+  summary: string;
+  tick: number;
+}
+
+export interface CatalogItem {
+  sku: string;
+  name: string;
+  slot: string;
+  unitPrice: number;
+  sizeCategory: string;
+  capacityValue: number;
+}
+
+export interface LedgerEntry {
+  entryId: string;
+  tick: number;
+  amount: number;
+  category: string;
+  referenceId: string;
+  note: string;
+}
+
+export interface StoreOrder {
+  orderId: string;
+  totalMxn: number;
+  status: 'PAGADO' | 'EN_TRANSITO' | 'ENTREGADO_ALMACEN';
+  createdAtTick: number;
+  deliverAtTick: number;
+  deliveryLocation: string;
+}
+
+export interface AssetEvent {
+  tick: number;
+  type: string;
+  actor: string;
+  location: string;
+  note: string;
+}
+
+export interface AssetTrace {
+  serial: string;
+  sku: string;
+  name: string;
+  slot: string;
+  capacityValue: number;
+  orderId: string;
+  status: string;
+  currentLocation: string;
+  history: AssetEvent[];
+}
+
+export interface PlayerInventory {
+  playerId: string;
+  playerName: string;
+  floor: 'B1' | 'P1' | 'P2' | 'P3';
+  x: number;
+  y: number;
+  handsDeviceId: string | null;
+  bagSerials: string[];
+  equippedAccessory?: string | null;
+  accessories?: string[];
+  spareBreakers?: number;
+}
+
+export interface WorkbenchState {
+  assemblySlotDeviceId: string | null;
+  partsTraySerials: string[];
+}
+
+export type FaceplateStatus =
+  | 'EMPTY_WALL'
+  | 'CUT_OPEN'
+  | 'CABLE_PULLED'
+  | 'PUNCH_DOWN'
+  | 'INSTALLED';
+
+export interface FaceplatePort {
+  portId: string;
+  deviceId: string | null;
+  connectedTo: string | null;
+  cableHealth: number;
+  trunkFaceplateId: string | null;
+  trunkPortId: string | null;
+}
+
+export interface Faceplate {
+  faceplateId: string;
+  label: string;
+  role: 'department' | 'rack';
+  floor: string;
+  tx: number;
+  ty: number;
+  status: FaceplateStatus;
+  serial: string | null;
+  ports: Record<string, FaceplatePort>;
+}
+
+export interface PendingCable {
+  fromKind: 'faceplate_port' | 'pc' | 'rack_faceplate_port' | 'patch_panel';
+  faceplateId?: string;
+  portId?: string;
+  deviceId?: string;
+  label: string;
+}
+
+export interface WorldState {
+  roomCode: string;
+  scenarioId: string;
+  seed: number;
+  tickCount: number;
+  paused: boolean;
+  balanceMxn: number;
+  devices: Record<string, DeviceState>;
+  alerts: Alert[];
+  metrics: Record<string, MetricSample>;
+  activeTicket: TicketState | null;
+  eventLog: string[];
+  appRecordCount: number;
+  backupJobs: BackupJob[];
+  snapshots: BackupSnapshot[];
+  siemLogs: SiemLogEntry[];
+  siemIncidents: SiemIncident[];
+  ledger: LedgerEntry[];
+  storeOrders: StoreOrder[];
+  assetTraces: Record<string, AssetTrace>;
+  playerInventories: Record<string, PlayerInventory>;
+  workbench: WorkbenchState;
+  faceplates?: Record<string, Faceplate>;
+  breakerBoxes?: Record<string, BreakerBox>;
+  upsUnits?: Record<string, UpsUnit>;
+  desks?: Record<string, WorkstationDesk>;
+}
+
+export interface WorkstationDesk {
+  deskId: string;
+  floor: 'B1' | 'P1' | 'P2' | 'P3';
+  department: string;
+  tx: number;
+  ty: number;
+  deviceId: string | null;
+  hasMonitor?: boolean;
+  hasPeripherals?: boolean;
+}
+
+export type BreakerStatus = 'ON' | 'TRIPPED' | 'BURNED' | 'OFF';
+
+export interface BreakerSlot {
+  slotId: string;
+  label: string;
+  rowY: number;
+  status: BreakerStatus;
+  loadWatts: number;
+  maxWatts: number;
+}
+
+export interface BreakerBox {
+  boxId: string;
+  label: string;
+  floor: 'B1' | 'P1' | 'P2' | 'P3';
+  room: string;
+  tx: number;
+  ty: number;
+  mainSwitchOn: boolean;
+  breakers: Record<string, BreakerSlot>;
+}
+
+export type UpsStatus = 'ONLINE' | 'ON_BATTERY' | 'CRITICAL' | 'FAULT' | 'OFF';
+
+export interface UpsUnit {
+  upsId: string;
+  label: string;
+  floor: 'B1' | 'P1' | 'P2' | 'P3';
+  room: string;
+  tx: number;
+  ty: number;
+  batteryPct: number;
+  status: UpsStatus;
+  connectedBoxId: string;
+  connectedBreakerId: string;
+}
+
+export interface LockInfo {
+  deviceId: string;
+  playerId: string;
+  playerName: string;
+  acquiredAtTick: number;
+}
+
+export interface PlayerSummary {
+  playerId: string;
+  playerName: string;
+}

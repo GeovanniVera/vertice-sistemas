@@ -1,0 +1,9 @@
+# Build outputs & dependencies
+backend/target/
+frontend/node_modules/
+frontend/dist/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

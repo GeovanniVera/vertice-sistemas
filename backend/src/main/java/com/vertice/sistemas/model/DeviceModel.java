@@ -1,0 +1,592 @@
+package com.vertice.sistemas.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Serializable domain models for the authoritative simulation state.
+ */
+public class DeviceModel {
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class WorldState {
+        public String roomCode;
+        public String scenarioId;
+        public long seed;
+        public long tickCount;
+        public boolean paused;
+        public long balanceMxn = 25000;
+        public Map<String, DeviceState> devices = new LinkedHashMap<>();
+        public List<DnsRecord> dnsRecords = new ArrayList<>();
+        public List<Alert> alerts = new ArrayList<>();
+        public Map<String, MetricSample> metrics = new LinkedHashMap<>();
+        public TicketState activeTicket;
+        public List<String> eventLog = new ArrayList<>();
+        public int appRecordCount = 120;
+        public List<BackupJob> backupJobs = new ArrayList<>();
+        public List<BackupSnapshot> snapshots = new ArrayList<>();
+        public List<SiemLogEntry> siemLogs = new ArrayList<>();
+        public List<SiemIncident> siemIncidents = new ArrayList<>();
+        public List<LedgerEntry> ledger = new ArrayList<>();
+        public List<StoreOrder> storeOrders = new ArrayList<>();
+        public Map<String, AssetTrace> assetTraces = new LinkedHashMap<>();
+        public Map<String, PlayerInventory> playerInventories = new LinkedHashMap<>();
+        public WorkbenchState workbench = new WorkbenchState();
+        public Map<String, Faceplate> faceplates = new LinkedHashMap<>();
+        public Map<String, BreakerBox> breakerBoxes = new LinkedHashMap<>();
+        public Map<String, UpsUnit> upsUnits = new LinkedHashMap<>();
+        public Map<String, WorkstationDesk> desks = new LinkedHashMap<>();
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class PlayerInventory {
+        public String playerId;
+        public String playerName;
+        public String floor = "P2"; // B1, P1, P2, P3
+        public double x = 74.0;
+        public double y = 54.0;
+        public String handsDeviceId; // max 1 heavy device
+        public List<String> bagSerials = new ArrayList<>(); // multiple small parts
+        public String equippedAccessory; // max 1 equipped accessory at a time (e.g. xray-glasses)
+        public List<String> accessories = new ArrayList<>(List.of("xray-glasses", "builder-kit", "electrician-kit", "cable-tester", "punch-tool"));
+        public int spareBreakers = 3; // replacement 20A breakers in backpack
+
+        public PlayerInventory() {}
+
+        public PlayerInventory(String playerId, String playerName) {
+            this.playerId = playerId;
+            this.playerName = playerName;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class WorkbenchState {
+        public String assemblySlotDeviceId; // max 1 heavy device
+        public List<String> partsTraySerials = new ArrayList<>(); // multiple small parts
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class LedgerEntry {
+        public String entryId;
+        public long tick;
+        public long amount;
+        public String category; // HARDWARE_PURCHASE, TICKET_REWARD, UPTIME_BONUS, REFUND, OPEX_POWER
+        public String referenceId;
+        public String note;
+
+        public LedgerEntry() {}
+
+        public LedgerEntry(String entryId, long tick, long amount, String category, String referenceId, String note) {
+            this.entryId = entryId;
+            this.tick = tick;
+            this.amount = amount;
+            this.category = category;
+            this.referenceId = referenceId;
+            this.note = note;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class OrderItem {
+        public String sku;
+        public String name;
+        public int qty;
+        public long unitPrice;
+
+        public OrderItem() {}
+
+        public OrderItem(String sku, String name, int qty, long unitPrice) {
+            this.sku = sku;
+            this.name = name;
+            this.qty = qty;
+            this.unitPrice = unitPrice;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class StoreOrder {
+        public String orderId;
+        public List<OrderItem> items = new ArrayList<>();
+        public long totalMxn;
+        public String status; // PAGADO, EN_TRANSITO, ENTREGADO_ALMACEN
+        public long createdAtTick;
+        public long deliverAtTick;
+        public String deliveryLocation = "Almacén B1 · Estante A2";
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class AssetEvent {
+        public long tick;
+        public String type; // ORDERED, DELIVERED_WAREHOUSE, PICKED_UP, STAGED_WORKBENCH, INSTALLED, REMOVED, DEGRADED_WARN, FAILED, DISPOSED
+        public String actor;
+        public String location;
+        public String note;
+
+        public AssetEvent() {}
+
+        public AssetEvent(long tick, String type, String actor, String location, String note) {
+            this.tick = tick;
+            this.type = type;
+            this.actor = actor;
+            this.location = location;
+            this.note = note;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class AssetTrace {
+        public String serial;
+        public String sku;
+        public String name;
+        public String slot;
+        public int capacityValue;
+        public String orderId;
+        public String status; // EN_ALMACEN, EN_MANO, EN_MANTENIMIENTO, INSTALADO, DANADO, DESECHADO
+        public String currentLocation;
+        public List<AssetEvent> history = new ArrayList<>();
+    }
+
+    public record CatalogItem(String sku, String name, String slot, long unitPrice, String sizeCategory, int capacityValue) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class BackupJob {
+        public String jobId;
+        public String sourceDeviceId;
+        public String targetNasId;
+        public String category; // sql, system
+        public String scheduleCron;
+        public int retentionCount = 3;
+        public int estimatedSizeGb = 15;
+        public String lastStatus = "PENDING"; // PENDING, OK, FAILED_NET, FAILED_DISK_FULL
+        public long lastRunTick = 0;
+
+        public BackupJob() {}
+
+        public BackupJob(String jobId, String sourceDeviceId, String targetNasId, String category, String scheduleCron, int retentionCount, int estimatedSizeGb) {
+            this.jobId = jobId;
+            this.sourceDeviceId = sourceDeviceId;
+            this.targetNasId = targetNasId;
+            this.category = category;
+            this.scheduleCron = scheduleCron;
+            this.retentionCount = retentionCount;
+            this.estimatedSizeGb = estimatedSizeGb;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class BackupSnapshot {
+        public String snapshotId;
+        public String jobId;
+        public String sourceDeviceId;
+        public String category; // sql, system
+        public long createdAtTick;
+        public String systemDate;
+        public int sizeGb;
+        public int savedAppRecordCount;
+        public List<FirewallRule> savedFirewallRules = new ArrayList<>();
+        public Map<String, Boolean> savedServiceStates = new LinkedHashMap<>();
+        public Map<String, String> savedInterfaceIps = new LinkedHashMap<>();
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class SiemLogEntry {
+        public String sourceDeviceId;
+        public String logFile;
+        public String timestamp;
+        public String message;
+
+        public SiemLogEntry() {}
+
+        public SiemLogEntry(String sourceDeviceId, String logFile, String timestamp, String message) {
+            this.sourceDeviceId = sourceDeviceId;
+            this.logFile = logFile;
+            this.timestamp = timestamp;
+            this.message = message;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class SiemIncident {
+        public String incidentId;
+        public String ruleCode;
+        public String severity;
+        public String sourceDeviceId;
+        public String summary;
+        public long tick;
+
+        public SiemIncident() {}
+
+        public SiemIncident(String incidentId, String ruleCode, String severity, String sourceDeviceId, String summary, long tick) {
+            this.incidentId = incidentId;
+            this.ruleCode = ruleCode;
+            this.severity = severity;
+            this.sourceDeviceId = sourceDeviceId;
+            this.summary = summary;
+            this.tick = tick;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class HardwareComponent {
+        public String slot; // cpu, ram, disk, psu, coolingFan, cmosBattery
+        public String serial;
+        public String modelName;
+        public int health = 100; // 100-31 normal, 30-1 degraded, 0 failed
+        public int capacityValue; // e.g. MB for RAM, GB for Disk
+
+        public HardwareComponent() {}
+
+        public HardwareComponent(String slot, String serial, String modelName, int health, int capacityValue) {
+            this.slot = slot;
+            this.serial = serial;
+            this.modelName = modelName;
+            this.health = health;
+            this.capacityValue = capacityValue;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class BiosState {
+        public List<String> bootOrder = new ArrayList<>(List.of("disk", "usb", "pxe"));
+        public String usbInserted; // null, "vertice-os-server-iso", "vertice-os-desktop-iso"
+        public String systemDate = "2026-12-18 15:00:00";
+        public boolean cmosBatteryOk = true;
+        public String acPowerRecovery = "off"; // off, on, last
+        public String postStatus = "OK"; // OK, NO_DISK, CMOS_ERROR, NO_BOOT_DEVICE, INSTALLER_READY
+        public boolean osInstalled = true;
+        public boolean osRunning = true;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class OsUser {
+        public String username;
+        public String passwordHash;
+        public boolean isRoot;
+        public boolean isSudoer;
+
+        public OsUser() {}
+
+        public OsUser(String username, String passwordHash, boolean isRoot, boolean isSudoer) {
+            this.username = username;
+            this.passwordHash = passwordHash;
+            this.isRoot = isRoot;
+            this.isSudoer = isSudoer;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class DeviceState {
+        public String deviceId;
+        public String name;
+        public String type; // router, switch, server, pc
+        public String floor; // B1, P1, P2, P3
+        public String department; // MDF, Ventas, TI, etc.
+        public int tx = -1;
+        public int ty = -1;
+        public String mountingState = "INSTALLED"; // INSTALLED, IN_HANDS, ON_WORKBENCH
+        public String osMode; // server, desktop, firmware
+        public String hostname;
+        public boolean powered = true;
+        public boolean pduConnected = true;
+        public boolean vgaConnected = false;
+        public int cpuLoadPct = 10;
+        public int ramUsedMb = 256;
+        public int ramTotalMb = 4096;
+        public int diskTotalGb = 250;
+        public int diskUsedGb = 18;
+        public double cpuTempC = 38.0;
+        public double thermalThresholdC = 80.0;
+        public boolean throttling = false;
+        public Map<String, HardwareComponent> components = new LinkedHashMap<>();
+        public BiosState bios = new BiosState();
+        public List<OsUser> users = new ArrayList<>();
+        public Map<String, NetInterface> interfaces = new LinkedHashMap<>();
+        public Map<String, ServiceState> services = new LinkedHashMap<>();
+        public List<FirewallRule> firewallRules = new ArrayList<>();
+        public Map<String, List<String>> logs = new LinkedHashMap<>();
+        public Map<String, String> vfsFiles = new LinkedHashMap<>();
+        public List<String> cronJobs = new ArrayList<>();
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class NetInterface {
+        public String portId;
+        public String mac;
+        public String ip;
+        public String subnetMask = "255.255.255.0";
+        public String gateway;
+        public String dnsServer;
+        public String connectedDeviceId;
+        public String connectedPortId;
+        public boolean linkUp;
+
+        public NetInterface() {}
+
+        public NetInterface(String portId, String mac, String ip, String gateway, String dnsServer) {
+            this.portId = portId;
+            this.mac = mac;
+            this.ip = ip;
+            this.gateway = gateway;
+            this.dnsServer = dnsServer;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class ServiceState {
+        public String name;
+        public int port;
+        public String protocol; // tcp, udp
+        public boolean active;
+        public int ramMb;
+
+        public ServiceState() {}
+
+        public ServiceState(String name, int port, String protocol, boolean active, int ramMb) {
+            this.name = name;
+            this.port = port;
+            this.protocol = protocol;
+            this.active = active;
+            this.ramMb = ramMb;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class FirewallRule {
+        public String id;
+        public String action; // ALLOW, DENY
+        public String sourceCidr; // e.g. 10.0.10.0/24 or ANY
+        public int port; // 0 = ANY
+        public String protocol; // tcp, udp, ANY
+
+        public FirewallRule() {}
+
+        public FirewallRule(String id, String action, String sourceCidr, int port, String protocol) {
+            this.id = id;
+            this.action = action;
+            this.sourceCidr = sourceCidr;
+            this.port = port;
+            this.protocol = protocol;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class DnsRecord {
+        public String domain;
+        public String ip;
+
+        public DnsRecord() {}
+
+        public DnsRecord(String domain, String ip) {
+            this.domain = domain;
+            this.ip = ip;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class Alert {
+        public String alertId;
+        public String deviceId;
+        public String severity; // INFO, WARN, CRITICAL
+        public String code; // NO_LINK, SERVICE_DOWN, FIREWALL_BLOCK, APP_UNREACHABLE, HIGH_TEMP, DEGRADED_WARN, FAILED, NO_DISK, CMOS_ERROR
+        public String message;
+        public boolean active;
+        public long tick;
+
+        public Alert() {}
+
+        public Alert(String alertId, String deviceId, String severity, String code, String message, boolean active, long tick) {
+            this.alertId = alertId;
+            this.deviceId = deviceId;
+            this.severity = severity;
+            this.code = code;
+            this.message = message;
+            this.active = active;
+            this.tick = tick;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class MetricSample {
+        public String deviceId;
+        public long tick;
+        public int cpuLoadPct;
+        public int ramUsedMb;
+        public double cpuTempC;
+        public boolean linkHealthy;
+        public int activeClients;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class TicketState {
+        public String ticketId;
+        public String title;
+        public String description;
+        public String department;
+        public String status; // ACTIVO, RESUELTO
+        public long rewardMxn;
+        public int ventasReachableCount;
+        public int ventasTotalCount;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class FaceplatePort {
+        public String portId;           // p1..p6
+        public String deviceId;         // e.g. PC-VENTAS-01 or PATCH-PANEL-01
+        public String connectedTo;      // e.g. PC-VENTAS-01:eth0 or PATCH-PANEL-01:pp1
+        public int cableHealth = 100;   // 0..100 (<= 0 means damaged)
+        public String trunkFaceplateId; // e.g. FP-RACK-01
+        public String trunkPortId;      // e.g. p1 on FP-RACK-01
+
+        public FaceplatePort() {}
+
+        public FaceplatePort(String portId, String deviceId, String connectedTo, int cableHealth,
+                             String trunkFaceplateId, String trunkPortId) {
+            this.portId = portId;
+            this.deviceId = deviceId;
+            this.connectedTo = connectedTo;
+            this.cableHealth = cableHealth;
+            this.trunkFaceplateId = trunkFaceplateId;
+            this.trunkPortId = trunkPortId;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class Faceplate {
+        public static final int MAX_PORTS = 6;
+
+        public String faceplateId; // e.g. FP-VEN-01, FP-RACK-01
+        public String label;       // e.g. FP-V1, FP-RACK
+        public String role = "department"; // department | rack
+        public String floor;       // P1, P2, B1
+        public int tx;
+        public int ty;
+        public String status = "EMPTY_WALL"; // EMPTY_WALL, CUT_OPEN, CABLE_PULLED, PUNCH_DOWN, INSTALLED
+        public String serial;
+        public Map<String, FaceplatePort> ports = new LinkedHashMap<>();
+
+        public Faceplate() {}
+
+        public Faceplate(String faceplateId, String label, String role, String floor, int tx, int ty,
+                         String status, String serial) {
+            this.faceplateId = faceplateId;
+            this.label = label;
+            this.role = role;
+            this.floor = floor;
+            this.tx = tx;
+            this.ty = ty;
+            this.status = status;
+            this.serial = serial;
+            for (int i = 1; i <= MAX_PORTS; i++) {
+                String pid = "p" + i;
+                this.ports.put(pid, new FaceplatePort(pid, null, null, 100, null, null));
+            }
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class BreakerSlot {
+        public String slotId;       // b1..b7
+        public String label;        // e.g. Fila 1 (y=2), Rack / UPS
+        public int rowY;            // target desk row Y (e.g. 2, 4, 6...) or 21 for Rack
+        public String status = "ON"; // ON | TRIPPED | BURNED | OFF
+        public int loadWatts = 350;
+        public int maxWatts = 1800;
+
+        public BreakerSlot() {}
+
+        public BreakerSlot(String slotId, String label, int rowY, String status, int loadWatts, int maxWatts) {
+            this.slotId = slotId;
+            this.label = label;
+            this.rowY = rowY;
+            this.status = status;
+            this.loadWatts = loadWatts;
+            this.maxWatts = maxWatts;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class BreakerBox {
+        public String boxId;       // e.g. BOX-P1-VEN
+        public String label;       // e.g. CC-VENTAS
+        public String floor;       // B1, P1, P2, P3
+        public String room;        // VENTAS, RH, TI, SERVIDORES, etc.
+        public int tx;             // 16 or 32
+        public int ty;             // 2 or 18
+        public boolean mainSwitchOn = true;
+        public Map<String, BreakerSlot> breakers = new LinkedHashMap<>();
+
+        public BreakerBox() {}
+
+        public BreakerBox(String boxId, String label, String floor, String room, int tx, int ty) {
+            this.boxId = boxId;
+            this.label = label;
+            this.floor = floor;
+            this.room = room;
+            this.tx = tx;
+            this.ty = ty;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class UpsUnit {
+        public String upsId;              // e.g. UPS-MDF-01
+        public String label;              // e.g. UPS 5kVA (Rack)
+        public String floor;              // B1
+        public String room;               // SERVIDORES
+        public int tx;                    // 26
+        public int ty;                    // 21
+        public double batteryPct = 100.0; // 0..100
+        public String status = "ONLINE";  // ONLINE | ON_BATTERY | CRITICAL | FAULT | OFF
+        public String connectedBoxId;     // BOX-B1-SRV
+        public String connectedBreakerId; // b1
+
+        public UpsUnit() {}
+
+        public UpsUnit(String upsId, String label, String floor, String room, int tx, int ty,
+                       String connectedBoxId, String connectedBreakerId) {
+            this.upsId = upsId;
+            this.label = label;
+            this.floor = floor;
+            this.room = room;
+            this.tx = tx;
+            this.ty = ty;
+            this.connectedBoxId = connectedBoxId;
+            this.connectedBreakerId = connectedBreakerId;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class WorkstationDesk {
+        public String deskId;
+        public String floor;
+        public String department;
+        public int tx;
+        public int ty;
+        public String deviceId; // null while empty
+        public boolean hasMonitor;
+        public boolean hasPeripherals;
+
+        public WorkstationDesk() {}
+
+        public WorkstationDesk(String deskId, String floor, String department, int tx, int ty, String deviceId) {
+            this.deskId = deskId;
+            this.floor = floor;
+            this.department = department;
+            this.tx = tx;
+            this.ty = ty;
+            this.deviceId = deviceId;
+        }
+    }
+
+    public record TraceResult(
+            boolean success,
+            String statusCode, // OK, NO_POWER, NO_LINK, DNS_FAIL, NO_ROUTE, FIREWALL_BLOCK, PORT_CLOSED
+            String message,
+            String resolvedIp,
+            List<String> hops,
+            int latencyMs
+    ) {}
+}

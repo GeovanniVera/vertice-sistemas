@@ -1,0 +1,421 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { CatalogItem, Faceplate, LockInfo, PendingCable, PlayerSummary, WorldState } from '../types/simulation';
+import { DeviceInspectorModal } from '../features/infrastructure/DeviceInspectorModal';
+import { GameWorldCanvas, OutletAnimType, PendingOutletAnim } from '../features/world/GameWorldCanvas';
+import { DesktopOsModal, NavResult } from '../features/os/DesktopOsModal';
+import { RackWorkspace } from '../features/infrastructure/RackWorkspace';
+import { FaceplateModal } from '../features/infrastructure/FaceplateModal';
+import { LoginScreen, GameUser } from '../features/auth/LoginScreen';
+import { MainMenuScreen } from '../features/auth/MainMenuScreen';
+import { Server, Users, Coins, Clock, AlertTriangle, Save } from 'lucide-react';
+
+export const App: React.FC = () => {
+  const [currentUser, setCurrentUser] = useState<GameUser | null>(() => {
+    try {
+      const raw = localStorage.getItem('vertice_user');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [worldState, setWorldState] = useState<WorldState | null>(null);
+  const [locks, setLocks] = useState<Record<string, LockInfo>>({});
+  const [players, setPlayers] = useState<PlayerSummary[]>([]);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [osModalDeviceId, setOsModalDeviceId] = useState<string | null>(null);
+  const [inspectedDeviceId, setInspectedDeviceId] = useState<string | null>(null);
+  const [rackModalOpen, setRackModalOpen] = useState(false);
+  const [rackModalFloor, setRackModalFloor] = useState<'B1' | 'P1' | 'P2' | 'P3'>('B1');
+  const [faceplateModalId, setFaceplateModalId] = useState<string | null>(null);
+  const [emptyWallTarget, setEmptyWallTarget] = useState<{ tx: number; ty: number; floor: string } | null>(null);
+  const [pendingCable, setPendingCable] = useState<PendingCable | null>(null);
+  const [pendingOutletAnim, setPendingOutletAnim] = useState<PendingOutletAnim | null>(null);
+  const [navResult, setNavResult] = useState<NavResult | null>(null);
+  const [loginStatus, setLoginStatus] = useState<{ ok: boolean; message: string; seq: number } | null>(null);
+  const [lastTermOutput, setLastTermOutput] = useState<{
+    deviceId: string;
+    output: string;
+    seq: number;
+  } | null>(null);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const seqRef = useRef(0);
+
+  const playerId = currentUser?.userId || 'anon';
+  const playerName = currentUser?.displayName || 'SysAdmin';
+
+  useEffect(() => {
+    fetch('/api/catalog')
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data)) setCatalog(data);
+      })
+      .catch(() => {});
+
+    const savedRoom = localStorage.getItem('vertice_active_room');
+    if (currentUser && savedRoom) {
+      fetch(`/api/rooms/${encodeURIComponent(savedRoom)}`)
+        .then((r) => {
+          if (r.ok) connectToRoom(savedRoom);
+          else localStorage.removeItem('vertice_active_room');
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  const showToast = (ok: boolean, text: string) => {
+    setToast({ ok, text });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const connectToRoom = (roomCode: string) => {
+    const cleanCode = roomCode.trim().toUpperCase();
+    localStorage.setItem('vertice_active_room', cleanCode);
+    if (wsRef.current) {
+      wsRef.current.close();
+    }
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      setWsConnected(true);
+      ws.send(
+        JSON.stringify({
+          type: 'JOIN_ROOM',
+          roomCode: cleanCode,
+          playerId,
+          playerName: playerName.trim() || 'SysAdmin',
+        })
+      );
+    };
+
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'STATE_PATCH') {
+        setWorldState(msg.state);
+        setLocks(msg.locks || {});
+        setPlayers(msg.players || []);
+      } else if (msg.type === 'ACTION_RESULT') {
+        if (msg.action === 'OS_LOGIN') {
+          seqRef.current += 1;
+          setLoginStatus({ ok: Boolean(msg.ok), message: msg.message || '', seq: seqRef.current });
+        } else {
+          showToast(Boolean(msg.ok), msg.message || '');
+        }
+      } else if (msg.type === 'TERMINAL_OUTPUT') {
+        seqRef.current += 1;
+        setLastTermOutput({
+          deviceId: msg.newTargetDeviceId || msg.deviceId,
+          output: msg.output || '',
+          seq: seqRef.current,
+        });
+      } else if (msg.type === 'NAVIGATE_RESULT') {
+        setNavResult({
+          url: msg.url,
+          ok: Boolean(msg.ok),
+          statusCode: msg.statusCode,
+          message: msg.message,
+        });
+      }
+    };
+
+    ws.onclose = () => {
+      setWsConnected(false);
+    };
+  };
+
+  const sendAction = (action: string, payload: Record<string, unknown>) => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'PLAYER_ACTION',
+        requestId: 'req-' + Date.now(),
+        action,
+        payload,
+      })
+    );
+  };
+
+  const sendTerminalCommand = (deviceId: string, command: string) => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'TERMINAL_CMD',
+        requestId: 'term-' + Date.now(),
+        deviceId,
+        command,
+      })
+    );
+  };
+
+  const sendNavigate = (sourceDeviceId: string, url: string) => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'NAVIGATE_URL',
+        requestId: 'nav-' + Date.now(),
+        sourceDeviceId,
+        url,
+      })
+    );
+  };
+
+  const saveAndExitToMenu = () => {
+    localStorage.removeItem('vertice_active_room');
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'SAVE_GAME' }));
+      setTimeout(() => {
+        wsRef.current?.close();
+        setWorldState(null);
+      }, 150);
+    } else {
+      setWorldState(null);
+    }
+  };
+
+  if (!currentUser) {
+    return (
+      <LoginScreen
+        onAuthenticated={(user) => {
+          localStorage.setItem('vertice_user', JSON.stringify(user));
+          setCurrentUser(user);
+        }}
+      />
+    );
+  }
+
+  if (!worldState) {
+    return (
+      <MainMenuScreen
+        user={currentUser}
+        onStartRoom={(code) => connectToRoom(code)}
+        onLogout={() => {
+          localStorage.removeItem('vertice_active_room');
+          localStorage.removeItem('vertice_user');
+          setCurrentUser(null);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="topbar-left">
+          <Server size={18} />
+          <strong>Vértice Sistemas</strong>
+          <span className="room-pill">Sala: {worldState.roomCode}</span>
+          <span className={`status-dot ${wsConnected ? 'online' : 'offline'}`}>
+            {wsConnected ? 'WS Conectado' : 'Desconectado'}
+          </span>
+          {worldState.activeTicket && (
+            <span className={`ticket-hud ${worldState.activeTicket.status === 'RESUELTO' ? 'ok' : 'err'}`}>
+              <AlertTriangle size={13} /> {worldState.activeTicket.ticketId}: {worldState.activeTicket.status}
+              ({worldState.activeTicket.ventasReachableCount}/{worldState.activeTicket.ventasTotalCount})
+            </span>
+          )}
+        </div>
+
+        <div className="topbar-right">
+          <span className="metric-pill">
+            <Clock size={14} /> Tick {worldState.tickCount}
+          </span>
+          <span className="metric-pill">
+            <Coins size={14} /> ${worldState.balanceMxn.toLocaleString()} MXN
+          </span>
+          <span className="metric-pill" title={players.map((p) => p.playerName).join(', ')}>
+            <Users size={14} /> {players.length}
+          </span>
+          <button className="btn-small" onClick={saveAndExitToMenu} title="Guardar coordenadas y volver al menú">
+            <Save size={13} /> Guardar y Salir
+          </button>
+        </div>
+      </header>
+
+      {toast && (
+        <div className={`toast ${toast.ok ? 'ok' : 'err'}`}>
+          {toast.text}
+        </div>
+      )}
+
+      <main className="workspace-fullscreen">
+        <GameWorldCanvas
+          devices={worldState.devices}
+          faceplates={worldState.faceplates || {}}
+          breakerBoxes={worldState.breakerBoxes || {}}
+          upsUnits={worldState.upsUnits || {}}
+          desks={worldState.desks || {}}
+          storeOrders={worldState.storeOrders || []}
+          assetTraces={worldState.assetTraces || {}}
+          playerInventories={worldState.playerInventories || {}}
+          workbench={worldState.workbench || { assemblySlotDeviceId: null, partsTraySerials: [] }}
+          currentPlayerId={playerId}
+          pendingOutletAnim={pendingOutletAnim}
+          pendingCable={pendingCable}
+          onCancelCable={() => setPendingCable(null)}
+          onOutletAnimComplete={(faceplateId, type, extraPayload) => {
+            setPendingOutletAnim(null);
+            if (extraPayload?.isNewWall) {
+              sendAction('CREATE_FACEPLATE', {
+                tx: extraPayload.tx,
+                ty: extraPayload.ty,
+                floor: extraPayload.floor,
+                role: extraPayload.floor === 'B1' ? 'rack' : 'department',
+                status: 'CUT_OPEN',
+              });
+              return;
+            }
+            sendAction('ADVANCE_FACEPLATE_STEP', {
+              faceplateId,
+              ...(type === 'instalar' ? { targetStatus: 'INSTALLED' } : {}),
+              ...(extraPayload || {}),
+            });
+          }}
+          onAction={sendAction}
+          onInspectDevice={(devId) => {
+            const d = worldState.devices[devId];
+            setLoginStatus(null);
+            setNavResult(null);
+            setLastTermOutput(null);
+            if (d && d.osMode === 'firmware') setInspectedDeviceId(devId);
+            else setOsModalDeviceId(devId);
+          }}
+          onOpenTerminal={(devId) => {
+            const d = worldState.devices[devId];
+            setLoginStatus(null);
+            setNavResult(null);
+            setLastTermOutput(null);
+            if (d && d.osMode === 'firmware') setInspectedDeviceId(devId);
+            else setOsModalDeviceId(devId);
+          }}
+          onOpenRack={(floor) => {
+            setRackModalFloor(floor);
+            setRackModalOpen(true);
+          }}
+          onOpenFaceplate={(fpId) => {
+            setEmptyWallTarget(null);
+            setFaceplateModalId(fpId);
+          }}
+          onOpenEmptyWall={(tx, ty, floor) => {
+            setFaceplateModalId(null);
+            setEmptyWallTarget({ tx, ty, floor });
+          }}
+          hotkeysDisabled={
+            rackModalOpen ||
+            Boolean(osModalDeviceId) ||
+            Boolean(inspectedDeviceId) ||
+            Boolean(faceplateModalId) ||
+            Boolean(emptyWallTarget)
+          }
+        />
+      </main>
+
+      {osModalDeviceId && worldState.devices[osModalDeviceId] && (
+        <DesktopOsModal
+          key={osModalDeviceId}
+          device={worldState.devices[osModalDeviceId]}
+          worldState={worldState}
+          catalog={catalog}
+          navResult={navResult}
+          loginStatus={loginStatus}
+          pendingCable={pendingCable}
+          onStartCable={(c) => setPendingCable(c)}
+          onClearCable={() => setPendingCable(null)}
+          onNavigate={sendNavigate}
+          onAction={sendAction}
+          onExecuteCommand={sendTerminalCommand}
+          lastTermOutput={lastTermOutput}
+          onOpenHardwareBios={() => {
+            setInspectedDeviceId(osModalDeviceId);
+            setOsModalDeviceId(null);
+          }}
+          onClose={() => {
+            setOsModalDeviceId(null);
+            setLoginStatus(null);
+            setNavResult(null);
+            setLastTermOutput(null);
+          }}
+        />
+      )}
+
+      {inspectedDeviceId && worldState.devices[inspectedDeviceId] && (
+        <DeviceInspectorModal
+          device={worldState.devices[inspectedDeviceId]}
+          lockedByOther={Boolean(
+            locks[inspectedDeviceId] && locks[inspectedDeviceId].playerId !== playerId
+          )}
+          onClose={() => setInspectedDeviceId(null)}
+          onAction={sendAction}
+        />
+      )}
+
+      {rackModalOpen && (
+        <RackWorkspace
+          activeFloor={rackModalFloor}
+          devices={worldState.devices}
+          faceplates={worldState.faceplates || {}}
+          upsUnits={worldState.upsUnits || {}}
+          pendingCable={pendingCable}
+          onStartCable={(c) => setPendingCable(c)}
+          onClearCable={() => setPendingCable(null)}
+          onAction={sendAction}
+          onClose={() => setRackModalOpen(false)}
+          onInspectHardware={(devId) => {
+            setRackModalOpen(false);
+            setInspectedDeviceId(devId);
+          }}
+          onSelectDevice={(devId) => {
+            const d = worldState.devices[devId];
+            setRackModalOpen(false);
+            setLoginStatus(null);
+            setNavResult(null);
+            setLastTermOutput(null);
+            if (d && d.osMode === 'firmware') setInspectedDeviceId(devId);
+            else setOsModalDeviceId(devId);
+          }}
+        />
+      )}
+
+      {((faceplateModalId && worldState.faceplates?.[faceplateModalId]) || emptyWallTarget) && (() => {
+        const fp: Faceplate =
+          faceplateModalId && worldState.faceplates?.[faceplateModalId]
+            ? worldState.faceplates[faceplateModalId]
+            : {
+                faceplateId: `EMPTY_WALL_${emptyWallTarget!.tx}_${emptyWallTarget!.ty}`,
+                label: `Pared (${emptyWallTarget!.tx},${emptyWallTarget!.ty})`,
+                role: emptyWallTarget!.floor === 'B1' ? 'rack' : 'department',
+                floor: emptyWallTarget!.floor,
+                tx: emptyWallTarget!.tx,
+                ty: emptyWallTarget!.ty,
+                status: 'EMPTY_WALL',
+                serial: null,
+                ports: {},
+              };
+        return (
+          <FaceplateModal
+            faceplate={fp}
+            faceplates={worldState.faceplates || {}}
+            devices={worldState.devices}
+            pendingCable={pendingCable}
+            onStartCable={(c) => setPendingCable(c)}
+            onClearCable={() => setPendingCable(null)}
+            onPlayStepAnim={(fpId, type: OutletAnimType, extraPayload?: Record<string, unknown>) => {
+              seqRef.current += 1;
+              setPendingOutletAnim({ slotId: fpId, type, seq: seqRef.current, extraPayload });
+            }}
+            onAction={sendAction}
+            onClose={() => {
+              setFaceplateModalId(null);
+              setEmptyWallTarget(null);
+            }}
+          />
+        );
+      })()}
+    </div>
+  );
+};
+
+export default App;

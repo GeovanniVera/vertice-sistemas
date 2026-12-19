@@ -1,0 +1,35 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: vertice-sistemas-backend
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://vertice-db:5432/vertice}
+    username: ${SPRING_DATASOURCE_USERNAME:vertice}
+    password: ${SPRING_DATASOURCE_PASSWORD:vertice_secret}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+vertice:
+  simulation:
+    tick-rate-hz: 2
+    snapshot-interval-ticks: 20

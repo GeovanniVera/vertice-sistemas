@@ -3,6 +3,13 @@ package com.vertice.sistemas.core;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vertice.sistemas.engine.network.BackupEngine;
+import com.vertice.sistemas.model.DeviceModel.AssetEvent;
+import com.vertice.sistemas.model.DeviceModel.AssetTrace;
+import com.vertice.sistemas.model.DeviceModel.DeviceState;
+import com.vertice.sistemas.model.DeviceModel.Faceplate;
+import com.vertice.sistemas.model.DeviceModel.FaceplatePort;
+import com.vertice.sistemas.model.DeviceModel.HardwareComponent;
+import com.vertice.sistemas.model.DeviceModel.PlayerInventory;
 import com.vertice.sistemas.model.DeviceModel.WorldState;
 import com.vertice.sistemas.engine.hardware.HardwareEngine;
 import com.vertice.sistemas.engine.network.MonitoringEngine;
@@ -106,6 +113,8 @@ public class RoomRegistry {
         return roomRepository.findById(normalized).map(entity -> {
             try {
                 WorldState loaded = objectMapper.readValue(entity.getStateJson(), WorldState.class);
+                migrateWorldIfNeeded(loaded);
+                networkEngine.recomputeL1Links(loaded);
                 GameRoom room = new GameRoom(normalized, loaded, entity.getOwnerUserId(), entity.getOwnerUsername());
                 activeRooms.put(normalized, room);
                 log.info("Loaded room {} from PostgreSQL at tick {}", normalized, loaded.tickCount);
@@ -115,6 +124,91 @@ public class RoomRegistry {
                 return null;
             }
         });
+    }
+
+    private void migrateWorldIfNeeded(WorldState state) {
+        migrateLegacyRacksIfNeeded(state);
+
+        // Migrate missing GPU component on existing PCs
+        if (state.devices != null) {
+            for (DeviceState dev : state.devices.values()) {
+                if ("pc".equals(dev.type)
+                        && dev.components != null
+                        && dev.components.containsKey("motherboard")
+                        && !dev.components.containsKey("gpu")) {
+                    String tag = dev.deviceId.replaceAll("[^A-Z0-9]", "");
+                    dev.components.put("gpu", new HardwareComponent("gpu", "SN-GPU-" + tag, "GPU PCIe 2GB", 100, 2));
+                }
+            }
+        }
+
+        // Migrate cableAttached flag on occupied faceplate ports
+        if (state.faceplates != null) {
+            for (Faceplate fp : state.faceplates.values()) {
+                if (fp.ports == null) continue;
+                for (FaceplatePort pt : fp.ports.values()) {
+                    if (pt.deviceId != null && !pt.cableAttached) {
+                        pt.cableAttached = true;
+                    }
+                }
+            }
+        }
+
+        // Ensure existing players in saved rooms receive the starter USB ISO if never granted
+        if (state.playerInventories != null && state.assetTraces != null) {
+            for (PlayerInventory inv : state.playerInventories.values()) {
+                if (inv.bagSerials == null) inv.bagSerials = new ArrayList<>();
+                String starterUsbSerial = "SN-USB-INIT-" + inv.playerId;
+                if (!state.assetTraces.containsKey(starterUsbSerial)) {
+                    String pName = inv.playerName != null ? inv.playerName : inv.playerId;
+                    AssetTrace trace = new AssetTrace(starterUsbSerial, "usb-iso", "USB Vértice OS ISO", "usb", 1, "INIT");
+                    trace.status = "EN_MOCHILA";
+                    trace.currentLocation = "Mochila (" + pName + ")";
+                    trace.history.add(new AssetEvent(state.tickCount, "INIT", pName, "Mochila", "USB inicial de servicio"));
+                    state.assetTraces.put(starterUsbSerial, trace);
+                    inv.bagSerials.add(starterUsbSerial);
+                }
+            }
+        }
+    }
+
+    private void migrateLegacyRacksIfNeeded(WorldState state) {
+        if (state.racks != null && !state.racks.isEmpty()) return;
+        if (state.racks == null) state.racks = new LinkedHashMap<>();
+
+        com.vertice.sistemas.model.DeviceModel.RackModel rackB1 = new com.vertice.sistemas.model.DeviceModel.RackModel("RACK-B1", "MDF Principal (24U)", "B1", 24);
+        com.vertice.sistemas.model.DeviceModel.RackModel rackP1 = new com.vertice.sistemas.model.DeviceModel.RackModel("RACK-P1", "IDF Piso 1 (12U)", "P1", 12);
+        com.vertice.sistemas.model.DeviceModel.RackModel rackP2 = new com.vertice.sistemas.model.DeviceModel.RackModel("RACK-P2", "IDF Piso 2 (12U)", "P2", 12);
+        com.vertice.sistemas.model.DeviceModel.RackModel rackP3 = new com.vertice.sistemas.model.DeviceModel.RackModel("RACK-P3", "IDF Piso 3 (12U)", "P3", 12);
+        state.racks.put("RACK-B1", rackB1);
+        state.racks.put("RACK-P1", rackP1);
+        state.racks.put("RACK-P2", rackP2);
+        state.racks.put("RACK-P3", rackP3);
+
+        for (com.vertice.sistemas.model.DeviceModel.DeviceState dev : state.devices.values()) {
+            if ("pc".equals(dev.type) || !"INSTALLED".equals(dev.mountingState)) continue;
+            String fl = dev.floor != null ? dev.floor : "B1";
+            com.vertice.sistemas.model.DeviceModel.RackModel r = state.racks.getOrDefault("RACK-" + fl, rackB1);
+            int units = Math.max(1, dev.rackUnits);
+            for (int u = 1; u <= r.totalUnits - units + 1; u++) {
+                boolean fits = true;
+                for (int k = 0; k < units; k++) {
+                    final int fu = u + k;
+                    if (r.slots.stream().noneMatch(s -> s.uPosition == fu && s.deviceId == null)) {
+                        fits = false;
+                        break;
+                    }
+                }
+                if (fits) {
+                    for (int k = 0; k < units; k++) {
+                        final int fu = u + k;
+                        r.slots.stream().filter(s -> s.uPosition == fu).findFirst().ifPresent(s -> s.deviceId = dev.deviceId);
+                    }
+                    dev.rackId = r.rackId;
+                    break;
+                }
+            }
+        }
     }
 
     @Scheduled(fixedRateString = "#{1000 / ${vertice.simulation.tick-rate-hz:2}}")

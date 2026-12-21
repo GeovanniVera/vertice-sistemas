@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vértice Sistemas · Gabinete PC-VENTAS-01 (Prototipo)</title>
+<style>
+  :root {
+    --bg: #090c10;
+    --surface: #0f141c;
+    --surface-2: #151c27;
+    --line: #263142;
+    --ink: #e6edf3;
+    --muted: #8b949e;
+    --ok: #3fb950;
+    --warn: #f0883e;
+    --err: #f85149;
+    --hi: #facc15;
+    --accent: #38bdf8;
+    --mono: ui-monospace, "Cascadia Mono", "Courier New", monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 20% 10%, #131b29 0%, var(--bg) 60%);
+    color: var(--ink);
+    font-family: var(--sans);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .demo-shell {
+    width: min(920px, 100%);
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+
+  @media (max-width: 820px) {
+    .demo-shell { grid-template-columns: 1fr; }
+  }
+
+  /* ---- Tower Panel (Matches DesktopOsModal right pane) ---- */
+  .tower-pane {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.55);
+  }
+
+  .tower-head {
+    padding: 12px 14px;
+    background: #0b0f16;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .tower-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font: 700 12px/1 var(--mono);
+    letter-spacing: 0.04em;
+    color: var(--ink);
+  }
+
+  .status-pill {
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    border: 1px solid var(--line);
+    background: #111824;
+  }
+  .status-pill.on { color: var(--ok); border-color: rgba(63,185,80,.45); }
+  .status-pill.off { color: var(--muted); }
+  .status-pill.nopower { color: var(--err); border-color: rgba(248,81,73,.45); }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .tab {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    border-radius: 7px;
+    padding: 7px 6px;
+    font: 600 11px/1 var(--mono);
+    cursor: pointer;
+    transition: border-color .15s, color .15s, background .15s;
+  }
+  .tab:hover { color: var(--ink); border-color: #3b4b63; }
+  .tab.active {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: var(--accent);
+    color: #e0f2fe;
+  }
+
+  .tower-body {
+    padding: 14px;
+    min-height: 460px;
+  }
+
+  .tower-foot {
+    padding: 8px 12px;
+    border-top: 1px solid var(--line);
+    background: #0b0f16;
+    font: 500 10.5px/1 var(--mono);
+    color: var(--muted);
+    text-align: center;
+  }
+
+  /* ---- Interactive SVG Chassis ---- */
+  svg.chassis {
+    width: 100%;
+    height: auto;
+    display: block;
+    user-select: none;
+  }
+
+  .hit {
+    cursor: pointer;
+    transition: opacity .15s, filter .15s;
+  }
+  .hit:hover { filter: brightness(1.14); }
+  .hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .led { transition: fill .2s, opacity .2s; }
+  .cable-anim {
+    transition: transform .26s cubic-bezier(.25, 1.3, .5, 1), opacity .18s ease;
+    transform-origin: center top;
+  }
+  .cable-anim.unplugged {
+    opacity: 0;
+    transform: translateY(14px);
+    pointer-events: none;
+  }
+  .cable-anim.plugged {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .fan-blades {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .fan-blades.spinning {
+    animation: spin 1.1s linear infinite;
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fan-blades.spinning { animation: none; }
+    .cable-anim, .led, .hit { transition: none; }
+  }
+
+  /* ---- Interior List ---- */
+  .comp-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .comp-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-family: var(--mono);
+  }
+  .comp-row.dead { border-color: rgba(248,81,73,.65); background: rgba(248,81,73,.08); }
+  .comp-name { font-size: 11.5px; font-weight: 700; color: var(--ink); }
+  .comp-sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .btn-mini {
+    background: #0d131c;
+    border: 1px solid var(--line);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 5px 9px;
+    font: 600 10.5px/1 var(--mono);
+    cursor: pointer;
+  }
+  .btn-mini:hover:not(:disabled) { border-color: var(--accent); color: #e0f2fe; }
+  .btn-mini:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ---- Simulator Sandbox Controls (Right panel, outside the game component) ---- */
+  .sim-panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .sim-panel h3 {
+    margin: 0;
+    font: 700 13px/1.2 var(--mono);
+    color: var(--accent);
+  }
+  .sim-group {
+    background: #0b0f16;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font: 500 12px/1.4 var(--mono);
+  }
+  .sim-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .log-box {
+    max-height: 150px;
+    overflow-y: auto;
+    font: 500 11px/1.45 var(--mono);
+    color: var(--muted);
+    background: #070a0f;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+</style>
+</head>
+<body>
+
+<div class="demo-shell">
+  <!-- ======= GAME COMPONENT: PC TOWER ======= -->
+  <section class="tower-pane" aria-label="Gabinete de PC">
+    <header class="tower-head">
+      <div class="tower-title">
+        <span id="hdr-id">GABINETE · PC-VENTAS-01</span>
+        <span id="hdr-pill" class="status-pill on">ENCENDIDO</span>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="front">[1] Frontal</button>
+        <button class="tab" data-tab="rear">[2] Trasera</button>
+        <button class="tab" data-tab="interior">[3] Interior</button>
+      </div>
+    </header>
+
+    <div class="tower-body" id="tower-body"></div>
+
+    <footer class="tower-foot">
+      [1-3] Vista · Clic directo en puertos/cables · [Esc] Volver
+    </footer>
+  </section>
+
+  <!-- ======= SANDBOX TEST HARNESS (Simulates worldState & player hand) ======= -->
+  <aside class="sim-panel">
+    <h3>Simulador de worldState & Mano del Jugador</h3>
+
+    <div class="sim-group">
+      <div><strong>Energía & Red Externa:</strong></div>
+      <div class="sim-btns">
+        <button class="btn-mini" id="sim-power-zone">Toggle Luz Zona (hasPower)</button>
+        <button class="btn-mini" id="sim-link">Toggle Switch Link (linkUp)</button>
+        <button class="btn-mini" id="sim-damage-gpu">Dañar/Reparar GPU</button>
+      </div>
+    </div>
+
+    <div class="sim-group">
+      <div><strong>En mano del jugador:</strong> <span id="hand-label" style="color:var(--hi)">Nada</span></div>
+      <div class="sim-btns">
+        <button class="btn-mini" id="sim-take-usb-desk">Tomar USB Desktop ISO</button>
+        <button class="btn-mini" id="sim-take-usb-srv">Tomar USB Server ISO</button>
+        <button class="btn-mini" id="sim-clear-hand">Soltar mano</button>
+      </div>
+    </div>
+
+    <div class="sim-group">
+      <div><strong>Estado actual (DeviceState):</strong></div>
+      <pre id="state-dump" style="margin:0;font-size:10.5px;color:#9fb1c8;white-space:pre-wrap"></pre>
+    </div>
+
+    <div class="log-box" id="action-log"></div>
+  </aside>
+</div>
+
+<script>
+// ============================================================================
+// 1. REAL VERTICE SISTEMAS STATE MODEL (Matches DeviceModel.java / simulation.ts)
+// ============================================================================
+const worldState = {
+  device: {
+    deviceId: "PC-VENTAS-01",
+    type: "pc",
+    powered: true,
+    powerSwitch: true,
+    hasPower: true,
+    pduConnected: true,
+    vgaConnected: true,
+    cpuTempC: 38.0,
+    throttling: false,
+    bios: {
+      osRunning: true,
+      acPowerRecovery: "off",
+      cmosBatteryOk: true,
+      usbPorts: {
+        front1: { serial: "SN-USB-DESK-p1", name: "USB Desktop ISO", iso: "vertice-os-desktop-iso" }
+      }
+    },
+    interfaces: {
+      eth0: {
+        portId: "eth0",
+        ip: "10.0.10.11",
+        linkUp: true,
+        cableAttached: true,
+        connectedFp: { faceplateId: "FP-VEN-01", label: "FP-V1", portId: "p1" }
+      }
+    },
+    components: {
+      motherboard: { slot: "motherboard", modelName: "ATX Corporate Board", serial: "SN-MOBO-01", health: 100 },
+      cpu:         { slot: "cpu",         modelName: "Xeon/Core vPro",      serial: "SN-CPU-01",  health: 100 },
+      coolingFan:  { slot: "coolingFan",  modelName: "PWM Fan 120mm",       serial: "SN-FAN-01",  health: 100 },
+      ram:         { slot: "ram",         modelName: "4096MB DDR4",         serial: "SN-RAM-01",  health: 100 },
+      disk:        { slot: "disk",        modelName: "250GB NVMe",          serial: "SN-DSK-01",  health: 100 },
+      psu:         { slot: "psu",         modelName: "PSU 500W Redundant",  serial: "SN-PSU-01",  health: 100 },
+      nic:         { slot: "nic",         modelName: "NIC 1GbE PCIe",       serial: "SN-NIC-01",  health: 100 },
+      gpu:         { slot: "gpu",         modelName: "GPU PCIe 2GB",        serial: "SN-GPU-01",  health: 100 },
+      cmosBattery: { slot: "cmosBattery", modelName: "CR2032 3V",           serial: "SN-CMOS-01", health: 100 }
+    }
+  },
+  pendingCable: null, // { fromKind: 'pc' | 'faceplate_port', deviceId?, faceplateId?, portId?, label }
+  pendingUsb: null,   // { serial, name, iso }
+  switchPortUp: true
+};
+
+let activeTab = "front";
+
+// ============================================================================
+// 2. GAME ACTIONS / CALLBACKS (Map 1:1 to GameBridge WebSocket actions)
+// ============================================================================
+function recomputeDerived() {
+  const d = worldState.device;
+  const psuOk = d.components.psu.health > 0;
+  const realPower = d.hasPower && d.pduConnected && psuOk;
+  if (!realPower || !d.powerSwitch) {
+    d.powered = false;
+    d.bios.osRunning = false;
+  } else {
+    d.powered = true;
+    d.bios.osRunning = d.components.disk.health > 0 && d.components.cpu.health > 0;
+  }
+  const eth = d.interfaces.eth0;
+  eth.linkUp = d.powered && Boolean(eth.connectedFp) && worldState.switchPortUp && d.components.nic.health > 0;
+}
+
+function dispatchAction(action, payload = {}) {
+  const d = worldState.device;
+  logEvent(`${action} ${JSON.stringify(payload)}`);
+
+  switch (action) {
+    case "TOGGLE_POWER":
+      if (!d.hasPower || !d.pduConnected || d.components.psu.health <= 0) {
+        logEvent("-> Sin suministro eléctrico (hasPower / PDU / PSU)");
+        break;
+      }
+      d.powerSwitch = !d.powerSwitch;
+      break;
+    case "TOGGLE_PDU":
+      d.pduConnected = !d.pduConnected;
+      break;
+    case "TOGGLE_VGA":
+      d.vgaConnected = !d.vgaConnected;
+      break;
+    case "UNPLUG_PC_ETHERNET": {
+      const eth = d.interfaces.eth0;
+      if (eth.connectedFp) {
+        worldState.pendingCable = {
+          fromKind: "faceplate_port",
+          faceplateId: eth.connectedFp.faceplateId,
+          portId: eth.connectedFp.portId,
+          label: `${eth.connectedFp.label}:${eth.connectedFp.portId}`
+        };
+        eth.connectedFp = null;
+        eth.cableAttached = false;
+      } else if (eth.cableAttached) {
+        eth.cableAttached = false;
+        worldState.pendingCable = null;
+      }
+      break;
+    }
+    case "CONNECT_DEVICE_FACEPLATE": {
+      const eth = d.interfaces.eth0;
+      if (worldState.pendingCable?.fromKind === "faceplate_port") {
+        eth.connectedFp = {
+          faceplateId: worldState.pendingCable.faceplateId,
+          label: "FP-V1",
+          portId: worldState.pendingCable.portId
+        };
+        eth.cableAttached = true;
+        worldState.pendingCable = null;
+      } else {
+        eth.cableAttached = true;
+      }
+      break;
+    }
+    case "PLUG_USB_FROM_BAG": {
+      if (!worldState.pendingUsb || d.bios.usbPorts[payload.usbPort]) break;
+      d.bios.usbPorts[payload.usbPort] = { ...worldState.pendingUsb };
+      worldState.pendingUsb = null;
+      break;
+    }
+    case "UNPLUG_USB_TO_BAG": {
+      const m = d.bios.usbPorts[payload.usbPort];
+      if (!m) break;
+      delete d.bios.usbPorts[payload.usbPort];
+      worldState.pendingUsb = { ...m };
+      break;
+    }
+    case "REPLACE_COMPONENT":
+      if (!d.powered && d.components[payload.slot]) {
+        d.components[payload.slot].health = 100;
+      }
+      break;
+  }
+  recomputeDerived();
+  render();
+}
+
+// ============================================================================
+// 3. PURE SVG RENDERERS (Front / Rear / Interior)
+// ============================================================================
+function usbSvg(x, y, portKey, label) {
+  const mount = worldState.device.bios.usbPorts[portKey];
+  const ready = !mount && Boolean(worldState.pendingUsb);
+  const stroke = mount ? "#38bdf8" : ready ? "#facc15" : "#4b5563";
+  return `
+    <g class="hit" data-usb="${portKey}" role="button" tabindex="0" aria-label="${label}">
+      <title>${mount ? mount.name + " (clic para desconectar)" : ready ? "Clic para insertar USB" : label}</title>
+      <rect x="${x}" y="${y}" width="24" height="10" rx="2" fill="#070a0f" stroke="${stroke}" stroke-width="1.4"/>
+      <rect x="${x + 4}" y="${y + 3.5}" width="16" height="3" rx="1" fill="#1e293b"/>
+      <g class="cable-anim ${mount ? "plugged" : "unplugged"}">
+        <rect x="${x + 2}" y="${y - 2}" width="20" height="14" rx="3" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+        <rect x="${x + 4}" y="${y}" width="5" height="10" rx="1" fill="#94a3b8"/>
+        <circle class="led" cx="${x + 16}" cy="${y + 5}" r="2.2" fill="#3fb950"/>
+      </g>
+    </g>
+  `;
+}
+
+function renderFrontSvg() {
+  const d = worldState.device;
+  const on = d.powered;
+  const fanOn = on && d.components.coolingFan.health > 0;
+  const pwrColor = on ? "#3fb950" : d.hasPower && d.pduConnected ? "#f0883e" : "#374151";
+  const osColor = on && d.bios.osRunning ? "#38bdf8" : "#374151";
+  const tempColor = d.throttling ? "#f85149" : on ? "#3fb950" : "#374151";
+
+  return `
+  <svg class="chassis" viewBox="0 0 320 420" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="frontCase" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#222936"/>
+        <stop offset="100%" stop-color="#121720"/>
+      </linearGradient>
+    </defs>
+
+    <!-- Outer Bezel -->
+    <rect x="20" y="8" width="280" height="404" rx="14" fill="url(#frontCase)" stroke="#334155" stroke-width="2"/>
+    <rect x="34" y="22" width="252" height="376" rx="9" fill="#0d1219" stroke="#1e293b"/>
+
+    <!-- Top Optical / Mesh Intake -->
+    <rect x="52" y="38" width="216" height="58" rx="6" fill="#090d13" stroke="#1f2937"/>
+    <line x1="66" y1="54" x2="254" y2="54" stroke="#1e293b" stroke-width="2"/>
+    <line x1="66" y1="66" x2="254" y2="66" stroke="#1e293b" stroke-width="2"/>
+    <line x1="66" y1="78" x2="254" y2="78" stroke="#1e293b" stroke-width="2"/>
+
+    <!-- Power Button -->
+    <g class="hit" data-act="TOGGLE_POWER" role="button" tabindex="0" aria-label="Botón de encendido">
+      <title>${on ? "Apagar PC" : "Encender PC"}</title>
+      <circle cx="160" cy="146" r="28" fill="#111824" stroke="${pwrColor}" stroke-width="2.5"/>
+      <circle cx="160" cy="146" r="21" fill="#0a0e14" stroke="#1e293b"/>
+      <path d="M160 135 v10 M152 139 a11 11 0 1 0 16 0" fill="none" stroke="${pwrColor}" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+
+    <!-- Status LEDs -->
+    <g font-family="monospace" font-size="9.5" fill="#8b949e" text-anchor="middle">
+      <circle class="led" cx="108" cy="196" r="4" fill="${pwrColor}"/>
+      <text x="108" y="211">PWR</text>
+      <circle class="led" cx="160" cy="196" r="4" fill="${osColor}"/>
+      <text x="160" y="211">OS</text>
+      <circle class="led" cx="212" cy="196" r="4" fill="${tempColor}"/>
+      <text x="212" y="211">${d.cpuTempC.toFixed(0)}°C</text>
+    </g>
+
+    <!-- Front I/O Strip: 2 USB + Audio -->
+    <rect x="52" y="230" width="216" height="42" rx="6" fill="#090d13" stroke="#263142"/>
+    ${usbSvg(70, 246, "front1", "USB Frontal 1")}
+    ${usbSvg(104, 246, "front2", "USB Frontal 2")}
+    <circle cx="218" cy="251" r="6" fill="#06080c" stroke="#3fb950" stroke-width="2"/>
+    <circle cx="242" cy="251" r="6" fill="#06080c" stroke="#ec4899" stroke-width="2"/>
+
+    <!-- Lower Intake Fan Grill -->
+    <rect x="52" y="290" width="216" height="92" rx="8" fill="#090d13" stroke="#1f2937"/>
+    <g class="fan-blades ${fanOn ? "spinning" : ""}" opacity="0.6">
+      <circle cx="160" cy="336" r="32" fill="none" stroke="#1e293b" stroke-width="1.5"/>
+      <path d="M160 336 L160 307 A29 29 0 0 1 185 322 Z" fill="#273244"/>
+      <path d="M160 336 L185 350 A29 29 0 0 1 160 365 Z" fill="#273244"/>
+      <path d="M160 336 L135 350 A29 29 0 0 1 135 322 Z" fill="#273244"/>
+      <circle cx="160" cy="336" r="7" fill="#334155"/>
+    </g>
+    <circle cx="160" cy="336" r="35" fill="none" stroke="#1f2937" stroke-dasharray="4 4"/>
+  </svg>`;
+}
+
+function renderRearSvg() {
+  const d = worldState.device;
+  const eth = d.interfaces.eth0;
+  const fanOn = d.powered && d.components.coolingFan.health > 0;
+  const isHiEth = (worldState.pendingCable?.fromKind === "pc") ||
+                  (!eth.connectedFp && !eth.cableAttached && worldState.pendingCable?.fromKind === "faceplate_port");
+  const isEthConn = Boolean(eth.connectedFp || eth.cableAttached);
+  const ethLed = isHiEth ? "#facc15" : eth.linkUp ? "#3fb950" : isEthConn ? "#f0883e" : "#4b5563";
+  const ethCable = isHiEth ? "#facc15" : eth.linkUp ? "#38bdf8" : "#f0883e";
+  const gpuDead = d.components.gpu.health <= 0;
+
+  return `
+  <svg class="chassis" viewBox="0 0 320 440" xmlns="http://www.w3.org/2000/svg">
+    <!-- Rear Steel Frame -->
+    <rect x="20" y="8" width="280" height="414" rx="12" fill="#171d27" stroke="#334155" stroke-width="2"/>
+
+    <!-- PSU Bay (Top) -->
+    <rect x="34" y="22" width="252" height="76" rx="7" fill="#0f141c" stroke="#2d3748"/>
+    <circle cx="78" cy="60" r="24" fill="#090c10" stroke="#263142"/>
+    <g class="fan-blades ${fanOn ? "spinning" : ""}" opacity="0.7">
+      <path d="M78 60 L78 40 A20 20 0 0 1 95 50 Z" fill="#2b3648"/>
+      <path d="M78 60 L95 70 A20 20 0 0 1 78 80 Z" fill="#2b3648"/>
+      <path d="M78 60 L61 70 A20 20 0 0 1 61 50 Z" fill="#2b3648"/>
+    </g>
+    <text x="122" y="42" font-family="monospace" font-size="9.5" fill="#8b949e">PSU 500W · 110V AC</text>
+
+    <!-- IEC C13 Power Cord -->
+    <g class="hit" data-act="TOGGLE_PDU" role="button" tabindex="0" aria-label="Cable de energía PDU">
+      <title>${d.pduConnected ? "Desconectar cable AC (PDU)" : "Conectar cable AC (PDU)"}</title>
+      <rect x="196" y="40" width="66" height="36" rx="5" fill="#070a0f" stroke="${d.pduConnected ? "#3fb950" : "#f85149"}" stroke-width="1.6"/>
+      <rect x="210" y="50" width="4" height="12" fill="#cbd5e1"/>
+      <rect x="227" y="47" width="4" height="12" fill="#cbd5e1"/>
+      <rect x="244" y="50" width="4" height="12" fill="#cbd5e1"/>
+      <g class="cable-anim ${d.pduConnected ? "plugged" : "unplugged"}">
+        <rect x="200" y="46" width="58" height="30" rx="4" fill="#1e242c" stroke="#475569"/>
+        <path d="M229 76 Q229 102 272 108" fill="none" stroke="#0b0e13" stroke-width="8" stroke-linecap="round"/>
+        <path d="M229 76 Q229 102 272 108" fill="none" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
+      </g>
+    </g>
+
+    <!-- Motherboard Rear I/O Shield -->
+    <rect x="34" y="112" width="252" height="156" rx="7" fill="#232b38" stroke="#475569"/>
+    <text x="46" y="128" font-family="monospace" font-size="9" fill="#cbd5e1">PLACA I/O · USB · AUDIO · LAN</text>
+
+    <!-- 4 Rear USB Ports (2x2) -->
+    <rect x="46" y="138" width="74" height="50" rx="5" fill="#0f141c" stroke="#334155"/>
+    ${usbSvg(54, 148, "rear1", "USB Trasero 1")}
+    ${usbSvg(86, 148, "rear2", "USB Trasero 2")}
+    ${usbSvg(54, 168, "rear3", "USB Trasero 3")}
+    ${usbSvg(86, 168, "rear4", "USB Trasero 4")}
+
+    <!-- Audio Jacks -->
+    <rect x="46" y="200" width="74" height="44" rx="5" fill="#0f141c" stroke="#334155"/>
+    <circle cx="63" cy="222" r="7" fill="#06080c" stroke="#3fb950" stroke-width="2.2"/>
+    <circle cx="83" cy="222" r="7" fill="#06080c" stroke="#ec4899" stroke-width="2.2"/>
+    <circle cx="103" cy="222" r="7" fill="#06080c" stroke="#38bdf8" stroke-width="2.2"/>
+
+    <!-- RJ45 Ethernet Port (eth0) -->
+    <g class="hit" data-act="ETH0" role="button" tabindex="0" aria-label="Puerto Ethernet RJ45">
+      <title>${isEthConn ? "Desconectar cable Ethernet" : "Conectar cable Ethernet"}</title>
+      <rect x="136" y="138" width="136" height="106" rx="6" fill="#0c1118" stroke="${ethLed}" stroke-width="1.6"/>
+      <circle class="led" cx="152" cy="154" r="4.5" fill="${ethLed}"/>
+      <text x="164" y="157" font-family="monospace" font-size="10" fill="#e6edf3" font-weight="700">RJ45 eth0</text>
+      <text x="148" y="174" font-family="monospace" font-size="9" fill="${ethLed}">${eth.linkUp ? "LINK UP" : isEthConn ? "SIN ENLACE" : "LIBRE"}</text>
+      <text x="148" y="188" font-family="monospace" font-size="8.5" fill="#8b949e">${eth.ip} ${eth.connectedFp ? "→ " + eth.connectedFp.label + ":" + eth.connectedFp.portId : ""}</text>
+
+      <!-- Physical Jack -->
+      <rect x="184" y="198" width="40" height="34" rx="4" fill="#94a3b8" stroke="#64748b"/>
+      <rect x="190" y="203" width="28" height="24" rx="2" fill="#070a0f"/>
+
+      <!-- Animated RJ45 Plug + Cable routing cleanly down -->
+      <g class="cable-anim ${isEthConn ? "plugged" : "unplugged"}">
+        <rect x="192" y="204" width="24" height="26" rx="3" fill="rgba(224,242,254,0.4)" stroke="#94a3b8"/>
+        <path d="M204 230 L204 268" stroke="${ethCable}" stroke-width="6" stroke-linecap="round"/>
+      </g>
+    </g>
+
+    <!-- PCIe GPU Slot + VGA DB15 -->
+    <rect x="34" y="282" width="252" height="122" rx="7" fill="#0f141c" stroke="${gpuDead ? "#f85149" : "#2d3748"}"/>
+    <text x="46" y="299" font-family="monospace" font-size="9" fill="#cbd5e1">RANURA PCIe · TARJETA DE VIDEO</text>
+    <text x="272" y="299" font-family="monospace" font-size="9" fill="${gpuDead ? "#f85149" : "#3fb950"}" text-anchor="end">${d.components.gpu.health}%</text>
+
+    <g class="hit" data-act="TOGGLE_VGA" role="button" tabindex="0" aria-label="Puerto VGA">
+      <title>${d.vgaConnected ? "Desconectar cable VGA" : "Conectar cable VGA"}</title>
+      <rect x="46" y="312" width="228" height="44" rx="6" fill="#090d13" stroke="${d.vgaConnected ? "#38bdf8" : "#334155"}"/>
+      <rect x="60" y="325" width="38" height="18" rx="4" fill="#1d4ed8" stroke="#94a3b8" stroke-width="1.5"/>
+      <circle cx="66" cy="334" r="2.2" fill="#cbd5e1"/>
+      <circle cx="92" cy="334" r="2.2" fill="#cbd5e1"/>
+      <text x="112" y="338" font-family="monospace" font-size="10" fill="#e6edf3">VGA (DB15) · ${d.vgaConnected ? "Conectado" : "Desconectado"}</text>
+      <g class="cable-anim ${d.vgaConnected ? "plugged" : "unplugged"}">
+        <rect x="64" y="327" width="30" height="20" rx="3" fill="#1e3a8a" stroke="#60a5fa"/>
+        <path d="M79 347 L79 406" stroke="#1e293b" stroke-width="7" stroke-linecap="round"/>
+      </g>
+    </g>
+  </svg>`;
+}
+
+function renderInteriorHtml() {
+  const d = worldState.device;
+  return `
+    ${d.powered ? `<div style="padding:8px 10px;border-radius:7px;background:rgba(248,81,73,.12);border:1px solid rgba(248,81,73,.4);color:#fca5a5;font:600 11px/1.3 var(--mono);margin-bottom:10px">Apaga la PC desde [1] Frontal para reemplazar piezas.</div>` : ""}
+    <div class="comp-grid">
+      ${Object.values(d.components).map(c => `
+        <div class="comp-row ${c.health <= 0 ? "dead" : ""}">
+          <div>
+            <div class="comp-name">${c.slot.toUpperCase()} · <span style="color:${c.health <= 0 ? "var(--err)" : "var(--ok)"}">${c.health}%</span></div>
+            <div class="comp-sub">${c.modelName} · ${c.serial}</div>
+          </div>
+          <button class="btn-mini" data-replace="${c.slot}" ${d.powered || c.health === 100 ? "disabled" : ""}>Reemplazar</button>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+// ============================================================================
+// 4. RENDER LOOP & EVENT BINDING
+// ============================================================================
+function render() {
+  const d = worldState.device;
+  document.getElementById("hdr-id").textContent = `GABINETE · ${d.deviceId}`;
+  const pill = document.getElementById("hdr-pill");
+  pill.className = "status-pill " + (!d.hasPower ? "nopower" : d.powered ? "on" : "off");
+  pill.textContent = !d.hasPower ? "SIN LUZ" : d.powered ? "ENCENDIDO" : "APAGADO";
+
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === activeTab));
+
+  const body = document.getElementById("tower-body");
+  body.innerHTML =
+    activeTab === "front" ? renderFrontSvg() :
+    activeTab === "rear"  ? renderRearSvg()  :
+    renderInteriorHtml();
+
+  body.querySelectorAll("[data-act]").forEach(el => {
+    el.onclick = () => {
+      const act = el.dataset.act;
+      if (act === "ETH0") {
+        const eth = d.interfaces.eth0;
+        dispatchAction(eth.connectedFp || eth.cableAttached ? "UNPLUG_PC_ETHERNET" : "CONNECT_DEVICE_FACEPLATE", { portId: "eth0" });
+      } else {
+        dispatchAction(act);
+      }
+    };
+  });
+
+  body.querySelectorAll("[data-usb]").forEach(el => {
+    el.onclick = () => {
+      const pk = el.dataset.usb;
+      if (d.bios.usbPorts[pk]) dispatchAction("UNPLUG_USB_TO_BAG", { usbPort: pk });
+      else if (worldState.pendingUsb) dispatchAction("PLUG_USB_FROM_BAG", { usbPort: pk });
+    };
+  });
+
+  body.querySelectorAll("[data-replace]").forEach(el => {
+    el.onclick = () => dispatchAction("REPLACE_COMPONENT", { slot: el.dataset.replace });
+  });
+
+  document.getElementById("hand-label").textContent =
+    worldState.pendingUsb ? worldState.pendingUsb.name :
+    worldState.pendingCable ? `Cable ${worldState.pendingCable.label}` : "Nada";
+
+  document.getElementById("state-dump").textContent = JSON.stringify({
+    powered: d.powered,
+    hasPower: d.hasPower,
+    pduConnected: d.pduConnected,
+    vgaConnected: d.vgaConnected,
+    eth0: { linkUp: d.interfaces.eth0.linkUp, cableAttached: d.interfaces.eth0.cableAttached, connectedFp: d.interfaces.eth0.connectedFp },
+    usbPorts: d.bios.usbPorts,
+    gpuHealth: d.components.gpu.health
+  }, null, 2);
+}
+
+function logEvent(msg) {
+  const box = document.getElementById("action-log");
+  box.innerHTML = `<div>> ${msg}</div>` + box.innerHTML;
+}
+
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.onclick = () => { activeTab = btn.dataset.tab; render(); };
+});
+addEventListener("keydown", e => {
+  if (e.key === "1") { activeTab = "front"; render(); }
+  if (e.key === "2") { activeTab = "rear"; render(); }
+  if (e.key === "3") { activeTab = "interior"; render(); }
+});
+
+// Sandbox controls
+document.getElementById("sim-power-zone").onclick = () => { worldState.device.hasPower = !worldState.device.hasPower; recomputeDerived(); render(); };
+document.getElementById("sim-link").onclick = () => { worldState.switchPortUp = !worldState.switchPortUp; recomputeDerived(); render(); };
+document.getElementById("sim-damage-gpu").onclick = () => { const g = worldState.device.components.gpu; g.health = g.health > 0 ? 0 : 100; render(); };
+document.getElementById("sim-take-usb-desk").onclick = () => { worldState.pendingUsb = { serial: "SN-USB-DESK-p1", name: "USB Desktop ISO", iso: "vertice-os-desktop-iso" }; render(); };
+document.getElementById("sim-take-usb-srv").onclick = () => { worldState.pendingUsb = { serial: "SN-USB-SRV-p1", name: "USB Server ISO", iso: "vertice-os-server-iso" }; render(); };
+document.getElementById("sim-clear-hand").onclick = () => { worldState.pendingUsb = null; worldState.pendingCable = null; render(); };
+
+recomputeDerived();
+render();
+</script>
+</body>
+</html>

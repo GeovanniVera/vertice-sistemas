@@ -7,6 +7,7 @@ interface UseGameHotkeysOptions {
   setActivePanel: (panel: HudPanel) => void;
   onToggleQuickEquip: () => void;
   onSelectGearByIndex?: (index: number) => void;
+  onTogglePauseMenu?: () => void;
   disabled?: boolean;
 }
 
@@ -29,6 +30,7 @@ export function useGameHotkeys({
   setActivePanel,
   onToggleQuickEquip,
   onSelectGearByIndex,
+  onTogglePauseMenu,
   disabled = false,
 }: UseGameHotkeysOptions): void {
   useEffect(() => {
@@ -47,6 +49,9 @@ export function useGameHotkeys({
         if (activePanel !== 'NONE') {
           e.preventDefault();
           setActivePanel('NONE');
+        } else if (onTogglePauseMenu) {
+          e.preventDefault();
+          onTogglePauseMenu();
         }
         return;
       }
@@ -57,7 +62,7 @@ export function useGameHotkeys({
       } else if (key === 'i' || key === 'b') {
         e.preventDefault();
         togglePanel('BACKPACK');
-      } else if (key === 'c' || key === 't') {
+      } else if (key === 'c' || key === 't' || key === 'tab') {
         e.preventDefault();
         togglePanel('ACCESSORIES');
       } else if (key === 'h') {
@@ -74,5 +79,33 @@ export function useGameHotkeys({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activePanel, setActivePanel, onToggleQuickEquip, onSelectGearByIndex, disabled]);
+  }, [activePanel, setActivePanel, onToggleQuickEquip, onSelectGearByIndex, onTogglePauseMenu, disabled]);
+}
+
+/**
+ * Closes an open modal on Escape.
+ * If focus is inside an editable field or interactive terminal, blurs it first
+ * so a second Escape closes the modal cleanly.
+ */
+export function useEscapeToClose(onClose: () => void, enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const active = document.activeElement as HTMLElement | null;
+      if (isEditableTarget(e.target) || isEditableTarget(active)) {
+        e.preventDefault();
+        e.stopPropagation();
+        active?.blur?.();
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose, enabled]);
 }

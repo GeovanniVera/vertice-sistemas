@@ -1,19 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   AssetTrace,
   BreakerBox,
   DeviceState,
   Faceplate,
   PendingCable,
+  PendingUsb,
   PlayerInventory,
   StoreOrder,
+  TicketState,
   UpsUnit,
   WorkbenchState,
   WorkstationDesk,
 } from '../../types/simulation';
-import { Cable, Eye, Server, X } from 'lucide-react';
-import { HudPanel, useGameHotkeys } from '../../hooks/useGameHotkeys';
-import { GEAR_CATALOG, GearId, HudMiniRail } from '../hud/HudMiniRail';
+import { Cable, X } from 'lucide-react';
+import { HudPanel, useEscapeToClose, useGameHotkeys } from '../../hooks/useGameHotkeys';
+import { GEAR_CATALOG, GearId } from '../hud/gearCatalog';
+import { GameHudOverlay } from '../hud/GameHudOverlay';
+import { ElevatorModal } from './ElevatorModal';
 import { BreakerBoxModal } from '../infrastructure/BreakerBoxModal';
 import { WarehouseModal } from '../infrastructure/WarehouseModal';
 import { WorkbenchModal } from '../infrastructure/WorkbenchModal';
@@ -29,7 +34,6 @@ import {
   Direction,
   executeInteraction,
   findBestInteractable,
-  FLOORS,
   FloorId,
   getFloorRows,
   InteractTarget,
@@ -67,15 +71,26 @@ interface GameWorldCanvasProps {
   currentPlayerId: string;
   pendingOutletAnim?: PendingOutletAnim | null;
   pendingCable?: PendingCable | null;
+  pendingUsb?: PendingUsb | null;
   onCancelCable?: () => void;
+  onSelectUsb?: (usb: PendingUsb | null) => void;
+  onClearUsb?: () => void;
   onOutletAnimComplete?: (slotId: string, type: OutletAnimType, extraPayload?: Record<string, unknown>) => void;
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onInspectDevice: (deviceId: string) => void;
   onOpenTerminal: (deviceId: string) => void;
-  onOpenRack?: (floor: FloorId) => void;
+  onOpenRack?: (floor: FloorId, rackId: string) => void;
   onOpenFaceplate?: (faceplateId: string) => void;
   onOpenEmptyWall?: (tx: number, ty: number, floor: string) => void;
   hotkeysDisabled?: boolean;
+  wsConnected?: boolean;
+  tickCount?: number;
+  balanceMxn?: number;
+  playerCount?: number;
+  playerNames?: string;
+  activeTicket?: TicketState | null;
+  alerts?: Alert[];
+  onSaveAndExit?: () => void;
 }
 
 export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
@@ -91,7 +106,10 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
   currentPlayerId,
   pendingOutletAnim,
   pendingCable,
+  pendingUsb,
   onCancelCable,
+  onSelectUsb,
+  onClearUsb,
   onOutletAnimComplete,
   onAction,
   onOpenTerminal,
@@ -99,6 +117,14 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
   onOpenFaceplate,
   onOpenEmptyWall,
   hotkeysDisabled = false,
+  wsConnected = true,
+  tickCount = 0,
+  balanceMxn = 0,
+  playerCount = 1,
+  playerNames = '',
+  activeTicket = null,
+  alerts = [],
+  onSaveAndExit,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const assetsRef = useRef<WorldAssets>({
@@ -122,7 +148,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
   const keysRef = useRef<Set<string>>(new Set());
   const lastSyncRef = useRef<number>(0);
 
-  const [focusMode, setFocusMode] = useState<FocusMode>('scene');
+  const [focusMode] = useState<FocusMode>('scene');
   const [povTiles, setPovTiles] = useState<number>(loadSavedPovTiles);
   const povTilesRef = useRef(povTiles);
   povTilesRef.current = povTiles;
@@ -156,6 +182,32 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
   const [elevatorModalOpen, setElevatorModalOpen] = useState(false);
   const [elevatorDoorState, setElevatorDoorState] = useState<'closed' | 'opening' | 'open'>('closed');
   const [nearbyTarget, setNearbyTarget] = useState<InteractTarget | null>(null);
+  const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
+
+  const anyModalOpen = Boolean(
+    hotkeysDisabled ||
+      pauseMenuOpen ||
+      activeBreakerBoxId ||
+      warehouseModalOpen ||
+      workbenchModalOpen ||
+      elevatorModalOpen
+  );
+  const modalOpenRef = useRef(anyModalOpen);
+  modalOpenRef.current = anyModalOpen;
+  const prevModalOpenRef = useRef(anyModalOpen);
+
+  useEscapeToClose(() => {
+    setElevatorModalOpen(false);
+    setElevatorDoorState('closed');
+  }, elevatorModalOpen);
+
+  useEffect(() => {
+    keysRef.current.clear();
+    if (prevModalOpenRef.current && !anyModalOpen) {
+      canvasRef.current?.focus({ preventScroll: true });
+    }
+    prevModalOpenRef.current = anyModalOpen;
+  }, [anyModalOpen]);
 
   const handleToggleQuickEquip = () => {
     onAction('EQUIP_ACCESSORY', { accessoryId: quickSlotItemId });
@@ -178,8 +230,17 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
         handleSelectQuickSlot(target.id);
       }
     },
-    disabled: hotkeysDisabled,
+    onTogglePauseMenu: () => setPauseMenuOpen((v) => !v),
+    disabled: Boolean(
+      hotkeysDisabled ||
+        activeBreakerBoxId ||
+        warehouseModalOpen ||
+        workbenchModalOpen ||
+        elevatorModalOpen
+    ),
   });
+
+  useEscapeToClose(() => setPauseMenuOpen(false), pauseMenuOpen);
 
   useEffect(() => {
     if (myInv && !posRef.current.initialized) {
@@ -214,6 +275,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
     placementMode,
     showConduitLayer,
     electricianMode,
+    pendingCable,
   };
 
   const stateRef = useRef({
@@ -310,11 +372,13 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (modalOpenRef.current) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((e.target as HTMLElement)?.closest('.xterm')) return;
 
       const k = e.key.toLowerCase();
+      if (e.shiftKey || k === 'shift') keysRef.current.add('shift');
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
         e.preventDefault();
         keysRef.current.add(k);
@@ -324,13 +388,18 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      keysRef.current.delete(e.key.toLowerCase());
+      const k = e.key.toLowerCase();
+      keysRef.current.delete(k);
+      if (k === 'shift' || !e.shiftKey) keysRef.current.delete('shift');
     };
+    const onBlur = () => keysRef.current.clear();
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, []);
 
@@ -366,7 +435,8 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
 
       if (dx !== 0 || dy !== 0) {
         const len = Math.hypot(dx, dy);
-        const speed = 4.8;
+        const isRunning = keys.has('shift');
+        const speed = isRunning ? 8.2 : 4.8;
         const nx = p.x + (dx / len) * speed * dt;
         const ny = p.y + (dy / len) * speed * dt;
 
@@ -375,7 +445,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
 
         if (!isTileBlocked(nx, p.y, worldState)) p.x = nx;
         if (!isTileBlocked(p.x, ny, worldState)) p.y = ny;
-        p.walkPhase += dt * 8;
+        p.walkPhase += dt * (isRunning ? 13 : 8);
 
         if (now - lastSyncRef.current > 220) {
           lastSyncRef.current = now;
@@ -448,76 +518,116 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
   };
 
   return (
-    <div className="panel map-panel">
-      <div className="panel-header">
-        <div className="floor-tabs">
-          <span className="mm-mono" style={{ fontSize: '0.8rem', color: '#e2e8f0', fontWeight: 700 }}>
-            {FLOORS.find((f) => f.id === activeFloor)?.label}
-          </span>
-          <span className="mm-mono" style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-            (Elevador muro izq.)
-          </span>
-          <button
-            className="btn-small"
-            onClick={() =>
-              setFocusMode(
-                focusMode === 'scene' ? 'room' : focusMode === 'room' ? 'overview' : 'scene'
-              )
-            }
-          >
-            <Eye size={12} />{' '}
-            {focusMode === 'scene'
-              ? `POV (${povTiles}c)`
-              : focusMode === 'room'
-                ? 'Zoom: Departamento'
-                : 'Zoom: Completo'}
-          </button>
-          {focusMode === 'scene' && (
-            <label
-              className="mm-mono"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                fontSize: '0.7rem',
-                color: '#94a3b8',
-                background: '#0f1316',
-                border: '1px solid #242b30',
-                borderRadius: 6,
-                padding: '2px 8px',
-              }}
-              title="Ajustar cuadros visibles (POV)"
-            >
-              <span>POV</span>
-              <input
-                type="range"
-                min={10}
-                max={28}
-                step={1}
-                value={povTiles}
-                onChange={(e) => updatePovTiles(Number(e.target.value))}
-                style={{ width: 76, accentColor: '#38bdf8', cursor: 'pointer' }}
-              />
-              <span style={{ color: '#e2e8f0', minWidth: 26, textAlign: 'right' }}>{povTiles}c</span>
-            </label>
-          )}
-        </div>
-
-        <div className="inv-pills">
-          <span className="metric-pill">
-            <Server size={13} /> Manos: {myInv?.handsDeviceId || 'Vacías'}
-          </span>
-        </div>
-      </div>
-
-      <div className="gameboy-viewport" style={{ background: '#0d100f' }}>
-        <canvas ref={canvasRef} width={860} height={460} className="gameboy-canvas" />
-
-        <div className="gb-hud-hint">
-          WASD / Flechas para moverte · <strong>E</strong> para interactuar
-        </div>
+    <div className="panel map-panel" style={{ padding: 0, height: '100%', border: 'none', borderRadius: 0 }}>
+      <GameHudOverlay
+        activePanel={activePanel}
+        setActivePanel={setActivePanel}
+        pauseMenuOpen={pauseMenuOpen}
+        onClosePauseMenu={() => setPauseMenuOpen(false)}
+        povTiles={povTiles}
+        onChangePovTiles={updatePovTiles}
+        onSaveAndExit={onSaveAndExit}
+        wsConnected={wsConnected}
+        tickCount={tickCount}
+        balanceMxn={balanceMxn}
+        playerCount={playerCount}
+        playerNames={playerNames}
+        activeFloor={activeFloor}
+        quickSlotItemId={quickSlotItemId}
+        quickEquipActive={quickEquipActive}
+        onSelectQuickSlot={handleSelectQuickSlot}
+        onToggleQuickEquip={handleToggleQuickEquip}
+        inventory={myInv}
+        devices={devices}
+        faceplates={faceplates}
+        breakerBoxes={breakerBoxes}
+        upsUnits={upsUnits}
+        playerPos={{ tx: posRef.current.x, ty: posRef.current.y }}
+        assetTraces={assetTraces}
+        pendingCable={pendingCable}
+        pendingUsb={pendingUsb}
+        onSelectUsb={onSelectUsb}
+        activeTicket={activeTicket}
+        alerts={alerts}
+      >
+        <div className="gameboy-viewport" style={{ background: '#0d100f', width: '100%', height: '100%' }}>
+          <canvas
+            ref={canvasRef}
+            width={860}
+            height={460}
+            tabIndex={0}
+            style={{ outline: 'none' }}
+            className="gameboy-canvas"
+          />
 
         {pendingCable && (
+          <div
+            className="mm-mono"
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(13, 15, 16, 0.94)',
+              border: '1px solid #facc15',
+              color: '#fef08a',
+              padding: '6px 12px',
+              borderRadius: 6,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              fontSize: '0.78rem',
+              zIndex: 10,
+            }}
+          >
+            <Cable size={14} color="#facc15" />
+            <span>
+              Cable en mano: <strong>{pendingCable.label}</strong> —{' '}
+              {pendingCable.mode === 'disconnecting'
+                ? 'acércate al dispositivo resaltado en amarillo para desconectarlo o conéctalo a otro puerto'
+                : 'camina al otro extremo para conectarlo'}
+            </span>
+            {onCancelCable && pendingCable.mode !== 'disconnecting' && (
+              <button
+                className="btn-small mm-mono"
+                onClick={onCancelCable}
+                style={{ padding: '2px 6px', fontSize: '0.72rem' }}
+              >
+                <X size={12} /> Guardar en mochila
+              </button>
+            )}
+          </div>
+        )}
+
+        {nearbyTarget && (() => {
+          const isPendingHighlight =
+            (nearbyTarget.kind === 'faceplate' &&
+              pendingCable?.fromKind === 'faceplate_port' &&
+              pendingCable.faceplateId === nearbyTarget.faceplateId) ||
+            (nearbyTarget.kind === 'pc' &&
+              pendingCable?.fromKind === 'pc' &&
+              pendingCable.deviceId === nearbyTarget.deviceId);
+          return (
+            <button
+              className="gb-interact-pill"
+              style={{
+                bottom: 68,
+                ...(isPendingHighlight
+                  ? {
+                      borderColor: '#facc15',
+                      color: '#fef08a',
+                      boxShadow: '0 0 14px rgba(250, 204, 21, 0.35)',
+                    }
+                  : {}),
+              }}
+              onClick={triggerInteract}
+            >
+              {nearbyTarget.label}
+            </button>
+          );
+        })()}
+
+        {!pendingCable && pendingUsb && (
           <div
             className="mm-mono"
             style={{
@@ -537,44 +647,21 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
               zIndex: 10,
             }}
           >
-            <Cable size={14} color="#38bdf8" />
-            <span>Cable en mano: <strong>{pendingCable.label}</strong> — camina al otro extremo</span>
-            {onCancelCable && (
+            <span>USB en mano: <strong>{pendingUsb.name}</strong> — acércate a una PC para insertarla</span>
+            {onClearUsb && (
               <button
                 className="btn-small mm-mono"
-                onClick={onCancelCable}
+                onClick={onClearUsb}
                 style={{ padding: '2px 6px', fontSize: '0.72rem' }}
               >
-                <X size={12} /> Soltar
+                <X size={12} /> Guardar en mochila
               </button>
             )}
           </div>
         )}
 
-        {nearbyTarget && (
-          <button className="gb-interact-pill" style={{ bottom: 68 }} onClick={triggerInteract}>
-            {nearbyTarget.label}
-          </button>
-        )}
-
-        <HudMiniRail
-          activePanel={activePanel}
-          setActivePanel={setActivePanel}
-          activeFloor={activeFloor}
-          quickSlotItemId={quickSlotItemId}
-          quickEquipActive={quickEquipActive}
-          onSelectQuickSlot={handleSelectQuickSlot}
-          onToggleQuickEquip={handleToggleQuickEquip}
-          inventory={myInv}
-          devices={devices}
-          faceplates={faceplates}
-          breakerBoxes={breakerBoxes}
-          upsUnits={upsUnits}
-          playerPos={{ tx: posRef.current.x, ty: posRef.current.y }}
-          assetTraces={assetTraces}
-          pendingCable={pendingCable}
-        />
-      </div>
+        </div>
+      </GameHudOverlay>
 
       {electricianHint && (
         <div
@@ -629,67 +716,14 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
       )}
 
       {elevatorModalOpen && (
-        <div
-          className="modal-backdrop"
-          onClick={() => {
+        <ElevatorModal
+          activeFloor={activeFloor}
+          onSelectFloor={handleSelectFloor}
+          onClose={() => {
             setElevatorModalOpen(false);
             setElevatorDoorState('closed');
           }}
-        >
-          <div
-            className="modal-panel"
-            style={{ maxWidth: 420, width: '90vw', background: '#0d0f10', border: '1px solid #2a3137' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header" style={{ borderBottom: '1px solid #20262b' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <img
-                  src="/sprites/elevator/elevador_abierto.png"
-                  alt="Elevador"
-                  style={{ width: 20, height: 40, imageRendering: 'pixelated' }}
-                />
-                <div>
-                  <h3 className="mm-mono" style={{ margin: 0, fontSize: '0.98rem' }}>
-                    ELEVADOR PRINCIPAL
-                  </h3>
-                  <span className="mm-mono" style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
-                    Piso actual: {activeFloor} · Selecciona destino
-                  </span>
-                </div>
-              </div>
-              <button
-                className="btn-icon"
-                onClick={() => {
-                  setElevatorModalOpen(false);
-                  setElevatorDoorState('closed');
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {[...FLOORS].reverse().map((f) => (
-                <button
-                  key={f.id}
-                  className={`mm-btn mm-mono ${activeFloor === f.id ? 'mm-btn-primary' : ''}`}
-                  style={{
-                    justifyContent: 'space-between',
-                    width: '100%',
-                    padding: '10px 14px',
-                    background: activeFloor === f.id ? undefined : '#13171a',
-                    border: '1px solid #2a3137',
-                  }}
-                  onClick={() => handleSelectFloor(f.id)}
-                >
-                  <span>{f.label}</span>
-                  <span style={{ fontSize: '0.74rem', opacity: 0.8 }}>
-                    {activeFloor === f.id ? 'Piso actual' : 'Ir →'}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        />
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { DeviceState } from '../../types/simulation';
+import { useEscapeToClose } from '../../hooks/useGameHotkeys';
 import { Cpu, HardDrive, Plug, Monitor, Usb, Wrench, X } from 'lucide-react';
 
 interface DeviceInspectorModalProps {
@@ -16,6 +17,7 @@ export const DeviceInspectorModal: React.FC<DeviceInspectorModalProps> = ({
   onAction,
 }) => {
   const [hostname, setHostname] = useState(device.hostname || device.deviceId.toLowerCase());
+  useEscapeToClose(onClose);
   const [username, setUsername] = useState('sysadmin');
   const [password, setPassword] = useState('vertice123');
 
@@ -44,7 +46,7 @@ export const DeviceInspectorModal: React.FC<DeviceInspectorModalProps> = ({
                 className={`btn-small ${device.powered ? 'power-on' : 'power-off'}`}
                 onClick={() => onAction('TOGGLE_POWER', { deviceId: device.deviceId })}
               >
-                Energía: {device.powered ? 'ENCENDIDO' : 'APAGADO'}
+                Energía: {(device.hasPower ?? true) ? (device.powered ? 'ENCENDIDO' : 'APAGADO') : 'SIN LUZ'}
               </button>
               <button
                 disabled={lockedByOther}

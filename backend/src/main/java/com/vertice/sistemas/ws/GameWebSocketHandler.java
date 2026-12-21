@@ -123,6 +123,9 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         ack.put("action", result.action());
         ack.put("ok", result.ok());
         ack.put("message", result.message());
+        if (result.reason() != null) {
+            ack.put("reason", result.reason());
+        }
         sendJson(session, ack);
     }
 
@@ -166,11 +169,25 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         GameRoom room = roomOpt.get();
         String requestId = str(msg, "requestId");
         String sourceDeviceId = str(msg, "sourceDeviceId");
-        String rawUrl = str(msg, "url").replaceFirst("^https?://", "").split("/")[0].toLowerCase();
+        String rawUrl = str(msg, "url").replaceFirst("^https?://", "").split("/")[0].trim().toLowerCase();
+        String targetHost = rawUrl;
+        int explicitPort = -1;
+        int colonIdx = rawUrl.lastIndexOf(':');
+        if (colonIdx > 0 && colonIdx < rawUrl.length() - 1) {
+            try {
+                int parsed = Integer.parseInt(rawUrl.substring(colonIdx + 1));
+                if (parsed > 0 && parsed <= 65535) {
+                    explicitPort = parsed;
+                    targetHost = rawUrl.substring(0, colonIdx);
+                }
+            } catch (NumberFormatException ignored) {
+                // Keep rawUrl as host if suffix is not a numeric port
+            }
+        }
 
         TraceResult res;
         synchronized (room) {
-            if ("compras.vertice.com".equals(rawUrl) || "topologia.vertice.local".equals(rawUrl)) {
+            if ("compras.vertice.com".equals(targetHost) || "topologia.vertice.local".equals(targetHost)) {
                 DeviceState srcDev = room.getWorldState().devices.get(sourceDeviceId);
                 String srcIp = srcDev != null
                         ? srcDev.interfaces.values().stream()
@@ -181,15 +198,18 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 boolean inTiSubnet = srcIp != null && (srcIp.startsWith("10.0.50.") || srcIp.startsWith("10.0.100."));
                 if (!inTiSubnet) {
                     res = new TraceResult(false, "FIREWALL_BLOCK",
-                            "Acceso denegado: solo equipos en la subred de TI (10.0.50.0/24) pueden acceder a " + rawUrl + ".",
+                            "Acceso denegado: solo equipos en la subred de TI (10.0.50.0/24) pueden acceder a " + targetHost + ".",
                             null, java.util.List.of(), 0);
                 } else {
-                    res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, rawUrl, "compras.vertice.com".equals(rawUrl) ? 0 : 80);
+                    int p = explicitPort > 0 ? explicitPort : ("compras.vertice.com".equals(targetHost) ? 0 : 80);
+                    res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, targetHost, p);
                 }
-            } else if ("nas.vertice.local".equals(rawUrl) || "srv-backup.vertice.local".equals(rawUrl)) {
-                res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, rawUrl, 873);
+            } else if ("nas.vertice.local".equals(targetHost) || "srv-backup.vertice.local".equals(targetHost)) {
+                int p = explicitPort > 0 ? explicitPort : 873;
+                res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, targetHost, p);
             } else {
-                res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, rawUrl, 80);
+                int p = explicitPort > 0 ? explicitPort : 80;
+                res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, targetHost, p);
             }
             monitoringEngine.tick(room.getWorldState());
             roomRegistry.broadcastStatePatch(room);

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Package, Truck, X } from 'lucide-react';
 import { AssetTrace, PlayerInventory, StoreOrder } from '../../types/simulation';
+import { useEscapeToClose } from '../../hooks/useGameHotkeys';
 
 interface WarehouseModalProps {
   orders: StoreOrder[];
@@ -17,6 +18,7 @@ export const WarehouseModal: React.FC<WarehouseModalProps> = ({
   onAction,
   onClose,
 }) => {
+  useEscapeToClose(onClose);
   const inWarehouse = Object.values(assetTraces).filter((a) => a.status === 'EN_ALMACEN');
 
   return (

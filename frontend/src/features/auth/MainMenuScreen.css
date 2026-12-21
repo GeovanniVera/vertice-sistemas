@@ -98,11 +98,13 @@
   position: relative;
   z-index: 10;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 0 24px;
+  justify-content: safe center;
+  padding: 20px 24px;
   text-align: center;
 }
 
@@ -821,7 +823,9 @@
 
 .mm-table-wrap {
   width: 100%;
+  max-height: min(48vh, 400px);
   overflow-x: auto;
+  overflow-y: auto;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 6px;
 }
@@ -833,6 +837,9 @@
 }
 
 .mm-saves-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   text-align: left;
   padding: 10px 12px;
   font-size: 0.72rem;
@@ -840,7 +847,7 @@
   letter-spacing: 0.06em;
   color: #9ca3af;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.02);
+  background: #181b1a;
 }
 
 .mm-saves-table td {

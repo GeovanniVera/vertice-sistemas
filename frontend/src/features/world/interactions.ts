@@ -3,6 +3,7 @@ import {
   BreakerBox,
   DeviceState,
   Faceplate,
+  PendingCable,
   PlayerInventory,
   UpsUnit,
   WorkstationDesk,
@@ -79,18 +80,16 @@ export const PC_NODES: PcNode[] = [
   { deviceId: 'PC-TI-01', shortLabel: 'TI-01', tx: 18, ty: 10 },
 ];
 
-export const RACK_NODE = { id: 'RACK-TI-01', shortLabel: 'RACK', tx: 24, ty: 21 };
-export const IDF_RACKS = [
-  { id: 'IDF-A', shortLabel: 'IDF-IZQ', tx: 8, ty: 4 },
-  { id: 'IDF-B', shortLabel: 'IDF-DER', tx: 24, ty: 4 },
-];
+export const RACK_NODE = { id: 'RACK-B1', shortLabel: 'RACK', tx: 24, ty: 21 };
+export const IDF_RACK_NODE = { shortLabel: 'IDF-RACK', tx: 14, ty: 4 };
+export const IDF_RACKS = [IDF_RACK_NODE];
 
 export const WAREHOUSE_NODE = { tx: 4, ty: 4, label: 'ALMACÉN' };
 export const WORKBENCH_NODE = { tx: 10, ty: 4, label: 'TALLER' };
 
 export type InteractTarget =
   | { kind: 'pc'; deviceId: string; label: string }
-  | { kind: 'rack'; label: string }
+  | { kind: 'rack'; rackId: string; label: string }
   | { kind: 'faceplate'; faceplateId: string; label: string }
   | { kind: 'breaker'; boxId: string; label: string }
   | { kind: 'desk'; deskId: string; label: string }
@@ -112,6 +111,7 @@ export interface WorldInteractionState {
   placementMode: boolean;
   showConduitLayer: boolean;
   electricianMode: boolean;
+  pendingCable?: PendingCable | null;
 }
 
 export function resolveSpawnPos(inv?: PlayerInventory): { x: number; y: number } {
@@ -274,8 +274,9 @@ export function findBestInteractable(
   if (state.activeFloor === 'B1') {
     consider(RACK_NODE.tx + 0.5, RACK_NODE.ty + 0.5, {
       kind: 'rack',
+      rackId: 'RACK-B1',
       label: state.showConduitLayer
-        ? '[E] Ver Servidores / MDF (Rack)'
+        ? '[E] Ver Servidores / MDF (RACK-B1)'
         : '[E] MDF Rack (Requiere Lentes [1]+[V])',
     });
     consider(WAREHOUSE_NODE.tx + 0.5, WAREHOUSE_NODE.ty + 0.5, {
@@ -287,14 +288,14 @@ export function findBestInteractable(
       label: '[E] Mesa de Ensamblaje (Taller)',
     });
   } else {
-    for (const ir of IDF_RACKS) {
-      consider(ir.tx + 0.5, ir.ty + 0.5, {
-        kind: 'rack',
-        label: state.showConduitLayer
-          ? `[E] Rack ${ir.shortLabel} — Piso ${state.activeFloor}`
-          : `[E] Rack ${ir.shortLabel} (Requiere Lentes [1]+[V])`,
-      });
-    }
+    const floorRackId = `RACK-${state.activeFloor}`;
+    consider(IDF_RACK_NODE.tx + 0.5, IDF_RACK_NODE.ty + 0.5, {
+      kind: 'rack',
+      rackId: floorRackId,
+      label: state.showConduitLayer
+        ? `[E] Rack ${floorRackId} — Piso ${state.activeFloor}`
+        : `[E] Rack ${floorRackId} (Requiere Lentes [1]+[V])`,
+    });
   }
 
   for (const fp of Object.values(state.faceplates || {})) {
@@ -302,7 +303,7 @@ export function findBestInteractable(
     const occ = Object.values(fp.ports || {}).filter((p) => Boolean(p.deviceId)).length;
     const isInstalled = fp.status === 'INSTALLED';
     const suffix = isInstalled ? `${occ}/6` : fp.status;
-    const allowed = isInstalled ? state.showConduitLayer : state.placementMode;
+    const allowed = isInstalled ? (state.showConduitLayer || Boolean(state.pendingCable)) : state.placementMode;
     const reqHint = isInstalled ? 'Requiere Lentes [1]+[V]' : 'Requiere Casco Obra [2]+[V]';
     consider(fp.tx + 0.5, fp.ty + 0.5, {
       kind: 'faceplate',
@@ -363,7 +364,7 @@ export function findBestInteractable(
 export interface InteractionHandlers {
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onOpenTerminal: (deviceId: string) => void;
-  onOpenRack?: (floor: FloorId) => void;
+  onOpenRack?: (floor: FloorId, rackId: string) => void;
   onOpenFaceplate?: (faceplateId: string) => void;
   onOpenBreakerBox: (boxId: string) => void;
   onOpenWarehouse: () => void;
@@ -386,13 +387,13 @@ export function executeInteraction(
       handlers.onShowHint('Equipa [1] Lentes de Diagnóstico ([V]) para abrir el Rack / Patch Panel.');
       return;
     }
-    handlers.onOpenRack?.(state.activeFloor);
+    handlers.onOpenRack?.(state.activeFloor, hit.rackId);
     return;
   }
   if (hit.kind === 'faceplate') {
     const fp = state.faceplates?.[hit.faceplateId];
     const isInstalled = fp?.status === 'INSTALLED';
-    if (isInstalled && !state.showConduitLayer) {
+    if (isInstalled && !state.showConduitLayer && !state.pendingCable) {
       handlers.onShowHint('Equipa [1] Lentes de Diagnóstico ([V]) para conectar cables Ethernet.');
       return;
     }

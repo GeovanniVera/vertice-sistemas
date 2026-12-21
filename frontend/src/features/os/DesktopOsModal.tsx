@@ -1,39 +1,48 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  Command,
+  FolderOpen,
+  Globe,
+  Maximize2,
+  Minimize2,
+  Radio,
+  Terminal as TermIcon,
+} from 'lucide-react';
 import {
   CatalogItem,
   DeviceState,
   PendingCable,
+  PendingUsb,
   WorldState,
 } from '../../types/simulation';
+import { useEscapeToClose } from '../../hooks/useGameHotkeys';
 import { TerminalPane } from './TerminalPane';
-import { TopologyPanel } from '../network/TopologyPanel';
+import { PcTowerPane } from './PcTowerPane';
+import { BrowserApp } from './apps/BrowserApp';
+import { SysMonitorApp } from './apps/SysMonitorApp';
+import { NetworkStatusApp } from './apps/NetworkStatusApp';
+import { FilesApp } from './apps/FilesApp';
+import { BootSequenceView } from './boot/BootSequenceView';
+import { OsWatermark } from './desktop/OsWatermark';
+import { OsTopBar } from './desktop/OsTopBar';
+import { OsLoginScreen } from './desktop/OsLoginScreen';
+import { OsOverlays } from './desktop/OsOverlays';
+import { useTilingWm } from './wm/useTilingWm';
 import {
-  Globe,
-  Terminal as TermIcon,
-  Lock,
-  RefreshCw,
-  Play,
-  RotateCcw,
-  ShoppingCart,
-  Trash2,
-  Power,
-  Cpu,
-  LayoutGrid,
-  Maximize2,
-  Minimize2,
-  Plug,
-  Monitor,
-  Usb,
-  Wrench,
-  Cable,
-} from 'lucide-react';
+  AccentColor,
+  BootStage,
+  BrowserTabState,
+  DEFAULT_BROWSER_STATE,
+  NavResult,
+  OsTheme,
+  UsbPortKey,
+  WmAppId,
+  WmWin,
+} from './types';
+import './MonitorScreen.css';
 
-export interface NavResult {
-  url: string;
-  ok: boolean;
-  statusCode: string;
-  message: string;
-}
+export type { NavResult };
 
 interface DesktopOsModalProps {
   device: DeviceState;
@@ -42,14 +51,33 @@ interface DesktopOsModalProps {
   navResult: NavResult | null;
   loginStatus: { ok: boolean; message: string; seq: number } | null;
   pendingCable?: PendingCable | null;
+  pendingUsb?: PendingUsb | null;
+  sparePatchCables?: number;
   onStartCable?: (cable: PendingCable) => void;
   onClearCable?: () => void;
+  onSelectUsb?: (usb: PendingUsb | null) => void;
+  onClearUsb?: () => void;
   onNavigate: (sourceDeviceId: string, url: string) => void;
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onExecuteCommand: (deviceId: string, command: string) => void;
   lastTermOutput: { deviceId: string; output: string; seq: number } | null;
   onOpenHardwareBios: () => void;
   onClose: () => void;
+}
+
+function renderAppIcon(appId: WmAppId, size: number) {
+  switch (appId) {
+    case 'browser':
+      return <Globe size={size} color="#38bdf8" />;
+    case 'term':
+      return <TermIcon size={size} color="#22d37f" />;
+    case 'sysmon':
+      return <Activity size={size} color="#f59e0b" />;
+    case 'net':
+      return <Radio size={size} color="#38bdf8" />;
+    case 'files':
+      return <FolderOpen size={size} color="#c084fc" />;
+  }
 }
 
 export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
@@ -59,40 +87,140 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
   navResult,
   loginStatus,
   pendingCable,
+  pendingUsb,
+  sparePatchCables = 0,
   onStartCable,
   onClearCable,
+  onSelectUsb,
+  onClearUsb,
   onNavigate,
   onAction,
   onExecuteCommand,
   lastTermOutput,
   onClose,
 }) => {
+  useEscapeToClose(onClose);
+
   const [monitorFullscreen, setMonitorFullscreen] = useState(false);
-  const [osTheme, setOsTheme] = useState<'dark' | 'light'>('dark');
-  const [workspace, setWorkspace] = useState<'browser' | 'terminal' | 'split'>(
-    device.osMode === 'server' ? 'terminal' : 'browser'
+  const [osTheme, setOsTheme] = useState<OsTheme>('dark');
+  const [accentColor, setAccentColor] = useState<AccentColor>('#e95420');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [powerMenuOpen, setPowerMenuOpen] = useState(false);
+
+  const [browserStates, setBrowserStates] = useState<Record<number, BrowserTabState>>({});
+  const activeBrowserWinIdRef = useRef<number | null>(null);
+
+  const storageKey = `vertice_shortcuts_${device.deviceId === 'PC-TI-01' ? 'ti' : 'std'}`;
+  const defaultShortcuts =
+    device.deviceId === 'PC-TI-01'
+      ? [
+          { title: 'Monitoreo', url: 'monitoring.vertice.local' },
+          { title: 'Topología', url: 'topologia.vertice.local' },
+          { title: 'Tienda TI', url: 'compras.vertice.com' },
+          { title: 'Ventas', url: 'ventas.vertice.local' },
+        ]
+      : [{ title: 'Portal Ventas', url: 'ventas.vertice.local' }];
+  const [shortcuts, setShortcuts] = useState<Array<{ title: string; url: string }>>(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return defaultShortcuts;
+  });
+
+  const saveShortcuts = (next: Array<{ title: string; url: string }>) => {
+    setShortcuts(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const usbPortsMap = device.bios.usbPorts || {};
+  const connectedUsbEntries = Object.entries(usbPortsMap);
+
+  const getPortMount = (portKey: UsbPortKey) => {
+    if (usbPortsMap[portKey]) return usbPortsMap[portKey];
+    if (
+      connectedUsbEntries.length === 0 &&
+      device.bios.usbInserted &&
+      ((device.bios.usbPort || 'front1') === portKey || (device.bios.usbPort === 'front' && portKey === 'front1'))
+    ) {
+      return {
+        serial: device.bios.usbSerial || '',
+        name: device.bios.usbInserted.includes('server') ? 'USB Vértice OS Server ISO' : 'USB Vértice OS Desktop ISO',
+        iso: device.bios.usbInserted,
+      };
+    }
+    return null;
+  };
+
+  const handleUsbSlotClick = (portKey: UsbPortKey) => {
+    const mount = getPortMount(portKey);
+    if (mount) {
+      onAction('UNPLUG_USB_TO_BAG', { deviceId: device.deviceId, usbPort: portKey });
+      if (mount.serial) {
+        onSelectUsb?.({ serial: mount.serial, name: mount.name, iso: mount.iso });
+      }
+      return;
+    }
+    if (pendingUsb) {
+      onAction('PLUG_USB_FROM_BAG', {
+        deviceId: device.deviceId,
+        serial: pendingUsb.serial,
+        iso: pendingUsb.iso,
+        usbPort: portKey,
+      });
+      onClearUsb?.();
+    }
+  };
+
+  const [towerTab, setTowerTab] = useState<'front' | 'rear' | 'interior'>(() =>
+    pendingCable &&
+    (pendingCable.fromKind === 'faceplate_port' ||
+      (pendingCable.fromKind === 'pc' && pendingCable.deviceId === device.deviceId))
+      ? 'rear'
+      : 'front'
   );
-  const [towerTab, setTowerTab] = useState<'front' | 'rear' | 'interior'>('front');
-  const [bootStage, setBootStage] = useState<'post' | 'bios' | 'bootmenu' | 'cmos_warn' | 'installer' | 'installing' | 'os'>(
-    device.powered && device.bios.osRunning ? 'os' : 'post'
-  );
+
+  const hasPower = device.hasPower ?? true;
+  const isPoweredOn = hasPower && device.powered;
+
+  const [bootStage, setBootStage] = useState<BootStage>(isPoweredOn && device.bios.osRunning ? 'os' : 'post');
+  const prevPoweredOnRef = useRef<boolean>(isPoweredOn);
   const [bootProgress, setBootProgress] = useState(0);
   const [installProgress, setInstallProgress] = useState(0);
-  const [instHost, setInstHost] = useState(device.hostname || device.deviceId.toLowerCase());
-  const [instUser, setInstUser] = useState('sysadmin');
-  const [instPass, setInstPass] = useState('vertice123');
   const [loggedIn, setLoggedIn] = useState(false);
   const [username, setUsername] = useState('sysadmin');
   const [password, setPassword] = useState('vertice123');
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [startMenuOpen, setStartMenuOpen] = useState(false);
-  const [urlInput, setUrlInput] = useState(
-    device.department === 'Ventas' ? 'ventas.vertice.local' : 'monitoring.vertice.local'
-  );
   const [termTarget, setTermTarget] = useState(device.deviceId);
+  const activeTermWinIdRef = useRef<number | null>(null);
+  const [termTargets, setTermTargets] = useState<Record<number, string>>({});
 
-  // Reset login when device powers off
-  // OS Installation / wipeDevice progress animation
+  const wm = useTilingWm({
+    active: loggedIn && isPoweredOn && device.vgaConnected,
+    overlaysOpen: settingsOpen || powerMenuOpen,
+    onCloseOverlays: () => {
+      setSettingsOpen(false);
+      setPowerMenuOpen(false);
+    },
+  });
+
+  useEffect(() => {
+    if (!navResult) return;
+    const winId = activeBrowserWinIdRef.current;
+    if (winId == null) return;
+    setBrowserStates((prev) => {
+      const cur = prev[winId];
+      if (!cur || cur.url !== navResult.url) return prev;
+      return { ...prev, [winId]: { ...cur, result: navResult } };
+    });
+  }, [navResult]);
+
   useEffect(() => {
     if (bootStage !== 'installing') return;
     setInstallProgress(0);
@@ -101,7 +229,6 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
         if (prev >= 100) {
           clearInterval(interval);
           setLoggedIn(false);
-          setUsername(instUser);
           setPassword('');
           setBootStage('post');
           return 100;
@@ -113,29 +240,27 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
   }, [bootStage]);
 
   useEffect(() => {
-    if (!device.powered) {
+    const wasOn = prevPoweredOnRef.current;
+    prevPoweredOnRef.current = isPoweredOn;
+    if (!wasOn && isPoweredOn) {
+      setBootProgress(0);
+      setBootStage('post');
+    } else if (!isPoweredOn) {
       setLoggedIn(false);
       setBootProgress(0);
     }
-  }, [device.powered]);
+  }, [isPoweredOn]);
 
-  // Manufacturer POST splash bar + F2 / F12 shortcuts
   useEffect(() => {
-    if (!device.powered || !device.vgaConnected) return;
-    if (bootStage !== 'post') return;
-
+    if (!isPoweredOn || !device.vgaConnected || bootStage !== 'post') return;
     setBootProgress(0);
     const interval = setInterval(() => {
       setBootProgress((prev) => {
         if (prev >= 100) {
           clearInterval(interval);
-          if (device.bios.postStatus === 'INSTALLER_READY') {
-            setBootStage('installer');
-          } else if (device.bios.postStatus === 'CMOS_ERROR') {
-            setBootStage('cmos_warn');
-          } else {
-            setBootStage('os');
-          }
+          if (device.bios.postStatus === 'INSTALLER_READY') setBootStage('installer');
+          else if (device.bios.postStatus === 'CMOS_ERROR') setBootStage('cmos_warn');
+          else setBootStage('os');
           return 100;
         }
         return prev + 2;
@@ -158,23 +283,107 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
       clearInterval(interval);
       window.removeEventListener('keydown', onKey);
     };
-  }, [device.powered, device.vgaConnected, bootStage]);
+  }, [isPoweredOn, device.vgaConnected, bootStage, device.bios.postStatus]);
 
   useEffect(() => {
-    if (lastTermOutput?.deviceId && lastTermOutput.deviceId !== termTarget) {
+    if (!lastTermOutput?.deviceId) return;
+    const wid = activeTermWinIdRef.current;
+    if (wid !== null) {
+      setTermTargets((prev) =>
+        prev[wid] === lastTermOutput.deviceId ? prev : { ...prev, [wid]: lastTermOutput.deviceId }
+      );
+    } else if (lastTermOutput.deviceId !== termTarget) {
       setTermTarget(lastTermOutput.deviceId);
     }
-  }, [lastTermOutput]);
+  }, [lastTermOutput, termTarget]);
+
+  const findConnectedFp = () => {
+    for (const fp of Object.values(worldState.faceplates || {})) {
+      for (const pt of Object.values(fp.ports || {})) {
+        if (pt.deviceId === device.deviceId) {
+          return { faceplateId: fp.faceplateId, label: fp.label, portId: pt.portId };
+        }
+      }
+    }
+    return null;
+  };
+
+  const triggerEth0PrimaryAction = () => {
+    if (device.type !== 'pc') return;
+    const iface = device.interfaces?.eth0;
+    if (!iface) return;
+    const connectedFp = findConnectedFp();
+    if (connectedFp) {
+      onAction('UNPLUG_PC_ETHERNET', { deviceId: device.deviceId, portId: iface.portId });
+      onStartCable?.({
+        fromKind: 'faceplate_port',
+        faceplateId: connectedFp.faceplateId,
+        portId: connectedFp.portId,
+        label: `${connectedFp.label}:${connectedFp.portId}`,
+        mode: 'disconnecting',
+      });
+    } else if (iface.cableAttached) {
+      if (pendingCable?.fromKind === 'pc' && pendingCable.deviceId === device.deviceId) {
+        onAction('UNPLUG_PC_ETHERNET', { deviceId: device.deviceId, portId: iface.portId });
+        onClearCable?.();
+      }
+    } else if (pendingCable?.fromKind === 'faceplate_port' && pendingCable.faceplateId && pendingCable.portId) {
+      onAction('CONNECT_DEVICE_FACEPLATE', {
+        faceplateId: pendingCable.faceplateId,
+        portId: pendingCable.portId,
+        deviceId: device.deviceId,
+      });
+      onClearCable?.();
+    } else if (!pendingCable && onStartCable && sparePatchCables > 0) {
+      onAction('PLUG_PC_CABLE_FROM_BAG', { deviceId: device.deviceId, portId: iface.portId });
+      onStartCable({
+        fromKind: 'pc',
+        deviceId: device.deviceId,
+        label: `${device.deviceId}:eth0`,
+        mode: 'connecting',
+      });
+      onClose();
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (active?.closest('.xterm')) return;
+
+      const k = e.key.toLowerCase();
+      if (k === '1') {
+        e.preventDefault();
+        setMonitorFullscreen(false);
+        setTowerTab('front');
+      } else if (k === '2') {
+        e.preventDefault();
+        setMonitorFullscreen(false);
+        setTowerTab('rear');
+      } else if (k === '3') {
+        e.preventDefault();
+        setMonitorFullscreen(false);
+        setTowerTab('interior');
+      } else if (k === 'g') {
+        e.preventDefault();
+        setMonitorFullscreen((v) => !v);
+      } else if ((e.key === 'Enter' || k === 'e') && !monitorFullscreen && towerTab === 'rear' && loggedIn) {
+        e.preventDefault();
+        triggerEth0PrimaryAction();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   useEffect(() => {
     if (!loginStatus) return;
     if (loginStatus.ok) {
       setLoginError(null);
       setLoggedIn(true);
-      if (device.osMode === 'desktop') {
-        setWorkspace('browser');
-        onNavigate(device.deviceId, urlInput);
-      }
     } else {
       setLoginError(loginStatus.message || 'Credenciales incorrectas.');
     }
@@ -189,316 +398,121 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
     onAction('OS_LOGIN', { deviceId: device.deviceId, username: username.trim(), password });
   };
 
-  const handlePowerButton = () => {
-    if (!device.powered) {
-      setBootStage('post');
+  const goUrl = (winId: number, url: string) => {
+    const clean = url.replace(/^https?:\/\//, '').split('/')[0].trim().toLowerCase();
+    if (!clean) {
+      setBrowserStates((prev) => ({
+        ...prev,
+        [winId]: { ...(prev[winId] || DEFAULT_BROWSER_STATE), home: true, url: '', draft: '', result: null },
+      }));
+      return;
     }
-    onAction('TOGGLE_POWER', { deviceId: device.deviceId });
-  };
-
-  const goUrl = (url: string) => {
-    const clean = url.replace(/^https?:\/\//, '').trim();
-    setUrlInput(clean);
+    activeBrowserWinIdRef.current = winId;
+    setBrowserStates((prev) => ({
+      ...prev,
+      [winId]: {
+        ...(prev[winId] || DEFAULT_BROWSER_STATE),
+        home: false,
+        url: clean,
+        draft: clean,
+        result: navResult && navResult.url === clean ? navResult : null,
+      },
+    }));
     onNavigate(device.deviceId, clean);
   };
 
-  const bookmarks =
-    device.deviceId === 'PC-TI-01'
-      ? [
-          'monitoring.vertice.local',
-          'topologia.vertice.local',
-          'siem.vertice.local',
-          'nas.vertice.local',
-          'almacen.vertice.local',
-          'compras.vertice.com',
-          'ventas.vertice.local',
-        ]
-      : ['ventas.vertice.local'];
+  const updateBrowserState = (winId: number, patch: Partial<BrowserTabState>) => {
+    setBrowserStates((prev) => ({
+      ...prev,
+      [winId]: { ...(prev[winId] || DEFAULT_BROWSER_STATE), ...patch },
+    }));
+  };
+
+  const renderTileBody = (win: WmWin) => {
+    if (win.appId === 'term') {
+      const winTarget = termTargets[win.id] || device.deviceId;
+      return (
+        <div className="os-terminal-wrap" style={{ flex: 1, minHeight: 0 }}>
+          <TerminalPane
+            key={win.id}
+            targetDeviceId={winTarget}
+            localDeviceId={device.deviceId}
+            onExitSsh={() => setTermTargets((prev) => ({ ...prev, [win.id]: device.deviceId }))}
+            onExecuteCommand={(devId, cmd) => {
+              activeTermWinIdRef.current = win.id;
+              onExecuteCommand(devId, cmd);
+            }}
+            lastOutput={activeTermWinIdRef.current === win.id ? lastTermOutput : null}
+          />
+        </div>
+      );
+    }
+    if (win.appId === 'sysmon') return <SysMonitorApp device={device} />;
+    if (win.appId === 'net') return <NetworkStatusApp device={device} connectedFp={findConnectedFp()} />;
+    if (win.appId === 'files') return <FilesApp device={device} />;
+    return (
+      <BrowserApp
+        winId={win.id}
+        state={browserStates[win.id] || DEFAULT_BROWSER_STATE}
+        shortcuts={shortcuts}
+        worldState={worldState}
+        catalog={catalog}
+        onGoUrl={goUrl}
+        onUpdateState={updateBrowserState}
+        onSaveShortcuts={saveShortcuts}
+        onAction={onAction}
+      />
+    );
+  };
 
   const renderMonitorContent = () => {
-    // 1. No VGA or Powered Off -> Monitor shows NO SIGNAL
-    if (!device.powered || !device.vgaConnected) {
+    if (!hasPower) return <div className="vos-screen is-off" data-power-state="no-power" />;
+
+    const gpuDead = Boolean(device.components?.gpu && device.components.gpu.health <= 0);
+    if (!isPoweredOn) {
       return (
-        <div className="post-screen">
-          <div className="post-off-box mm-mono">
-            <Monitor size={36} color="#475569" />
-            <p>
-              {!device.powered
-                ? 'SIN SEÑAL — Presiona el botón POWER en el gabinete'
-                : 'SIN SEÑAL VGA — Conecta el cable VGA en la parte trasera del gabinete'}
-            </p>
+        <div className="vos-screen is-off" data-power-state="no-signal">
+          <div className="vos-center-state mm-mono">
+            <span style={{ color: '#475569', fontSize: '0.75rem', letterSpacing: '0.14em' }}>
+              MONITOR EN ESPERA
+            </span>
           </div>
         </div>
       );
     }
 
-    // 2. Manufacturer POST Splash
-    if (bootStage === 'post') {
+    if (!device.vgaConnected || gpuDead) {
       return (
-        <div className="post-screen">
-          <div className="post-header mm-mono">
-            <span>VÉRTICE / OPTIPLEX ENTERPRISE BIOS v2.14</span>
-            <span>{device.deviceId}</span>
-          </div>
-
-          <div className="post-center">
-            <div className="post-brand mm-mono">VÉRTICE</div>
-            <div className="post-sub mm-mono">Workstation & Server Firmware</div>
-            <div className="post-specs mm-mono">
-              CPU: OK · RAM: {device.ramTotalMb} MB · DISK: {device.diskTotalGb} GB · CMOS: {device.bios.cmosBatteryOk ? 'OK' : 'ERROR (1998-01-01)'}
-            </div>
-            <div className="post-bar-track">
-              <div className="post-bar-fill" style={{ width: `${bootProgress}%` }} />
-            </div>
-            <div className="post-specs mm-mono">
-              Cargando firmware... {bootProgress}% (presiona F2 o F12)
-            </div>
-          </div>
-
-          <div className="post-footer mm-mono">
-            <button className="post-key-btn" onClick={() => setBootStage('bios')}>
-              [F2] Entrar al BIOS
-            </button>
-            <button className="post-key-btn" onClick={() => setBootStage('bootmenu')}>
-              [F12] Menú de Arranque
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    // 3. Real BIOS Setup Utility
-    if (bootStage === 'bios') {
-      const bios = device.bios;
-      return (
-        <div className="bios-setup-screen mm-mono">
-          <div className="bios-setup-header">
-            <span>VÉRTICE BIOS SETUP UTILITY — {device.deviceId}</span>
-            <span>POST: {bios.postStatus}</span>
-          </div>
-          <div className="bios-setup-body">
-            <div className="bios-col">
-              <h4>Firmware & Arranque (BiosBootEngine)</h4>
-              <div className="bios-row">
-                <span>Fecha CMOS:</span>
-                <strong style={{ color: bios.cmosBatteryOk ? '#4ade80' : '#f87171' }}>{bios.systemDate}</strong>
-              </div>
-              <div className="bios-row">
-                <span>Batería CMOS:</span>
-                <strong>{bios.cmosBatteryOk ? 'OK' : 'AGOTADA (CMOS_ERROR)'}</strong>
-              </div>
-              <div className="bios-row">
-                <span>Orden de Arranque:</span>
-                <select
-                  className="select-dark"
-                  value={bios.bootOrder?.[0] || 'disk'}
-                  onChange={(e) => onAction('SET_BOOT_ORDER', { deviceId: device.deviceId, firstBoot: e.target.value })}
-                >
-                  <option value="disk">1. Disk → 2. USB</option>
-                  <option value="usb">1. USB → 2. Disk</option>
-                </select>
-              </div>
-              <div className="bios-row">
-                <span>USB / ISO:</span>
-                <select
-                  className="select-dark"
-                  value={bios.usbInserted || ''}
-                  onChange={(e) => onAction('INSERT_USB', { deviceId: device.deviceId, iso: e.target.value })}
-                >
-                  <option value="">Sin USB</option>
-                  <option value="vertice-os-desktop-iso">vertice-os-desktop-iso</option>
-                  <option value="vertice-os-server-iso">vertice-os-server-iso</option>
-                </select>
-              </div>
-              <div className="bios-row">
-                <span>AC Power Recovery:</span>
-                <select
-                  className="select-dark"
-                  value={bios.acPowerRecovery || 'off'}
-                  onChange={(e) => onAction('SET_AC_RECOVERY', { deviceId: device.deviceId, mode: e.target.value })}
-                >
-                  <option value="off">off</option>
-                  <option value="on">on</option>
-                  <option value="last">last</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="bios-col">
-              <h4>Hardware Detectado (HardwareEngine)</h4>
-              {Object.values(device.components || {}).map((c) => (
-                <div key={c.slot} className="bios-row">
-                  <span>{c.slot.toUpperCase()}</span>
-                  <strong style={{ color: c.health <= 0 ? '#f87171' : c.health <= 30 ? '#fbbf24' : '#4ade80' }}>
-                    {c.health}%
-                  </strong>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="bios-setup-footer">
-            <button
-              className="post-key-btn"
-              onClick={() => {
-                if (bios.bootOrder?.[0] === 'usb' && bios.usbInserted) {
-                  setBootStage('installer');
-                } else {
-                  setBootStage('post');
-                }
-              }}
-            >
-              [F10] Guardar y Reiniciar POST
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    // 4. Boot Menu (F12)
-    if (bootStage === 'bootmenu') {
-      return (
-        <div className="post-screen">
-          <div className="bootmenu-box mm-mono">
-            <h3>MENÚ DE ARRANQUE — {device.deviceId}</h3>
-            <p>Selecciona el dispositivo de inicio:</p>
-            <button
-              className="bootmenu-item"
-              onClick={() => {
-                onAction('SET_BOOT_ORDER', { deviceId: device.deviceId, firstBoot: 'disk' });
-                setBootStage('os');
-              }}
-            >
-              1. Disco Interno NVMe ({device.diskTotalGb} GB) {device.bios.osInstalled ? '[SO Detectado]' : '[Vacío]'}
-            </button>
-            <button
-              className="bootmenu-item"
-              onClick={() => {
-                onAction('SET_BOOT_ORDER', { deviceId: device.deviceId, firstBoot: 'usb' });
-                if (device.bios.usbInserted) {
-                  setBootStage('installer');
-                } else {
-                  setBootStage('bios');
-                }
-              }}
-            >
-              2. USB / ISO Externa ({device.bios.usbInserted || 'Sin USB en gabinete'})
-            </button>
-            <button className="bootmenu-item" onClick={() => setBootStage('os')}>
-              Continuar arranque normal →
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    // 5. CMOS Warning
-    if (bootStage === 'cmos_warn') {
-      return (
-        <div className="post-screen mm-mono">
-          <div className="post-off-box">
-            <h3 style={{ color: '#fbbf24' }}>CMOS_ERROR — Batería agotada</h3>
-            <p>Reloj reiniciado a: {device.bios.systemDate}</p>
-            <div className="device-actions">
-              <button className="post-key-btn" onClick={() => setBootStage('os')}>[F1] Continuar</button>
-              <button className="post-key-btn" onClick={() => setBootStage('bios')}>[F2] BIOS</button>
+        <div className="vos-screen is-off" data-power-state="no-signal">
+          <div className="vos-center-state mm-mono">
+            <div className="vos-nosig-box">
+              <strong>NO SIGNAL</strong>
+              <span>
+                {gpuDead
+                  ? 'Tarjeta de Video (GPU) dañada — reemplázala en [3] Interior'
+                  : 'Verifica el cable VGA (DB15) en la vista [2] Trasera'}
+              </span>
             </div>
           </div>
         </div>
       );
     }
 
-    // 6. OS Installer
-    if (bootStage === 'installer') {
+    if (bootStage !== 'os' || !device.bios.osRunning) {
       return (
-        <div className="bios-setup-screen mm-mono">
-          <div className="bios-setup-header">
-            <span>INSTALADOR VÉRTICE OS — {device.bios.usbInserted || 'USB'}</span>
-            <span>{device.deviceId}</span>
-          </div>
-          <div className="bios-setup-body" style={{ gridTemplateColumns: '1fr', maxWidth: 460 }}>
-            {device.bios.osInstalled && (
-              <div className="wipe-warning">
-                ⚠️ Sistema previo detectado. Instalar ejecutará wipeDevice (formatea disco y resetea IP/firewall).
-              </div>
-            )}
-            <div className="clean-field">
-              <label>Hostname</label>
-              <input className="clean-input mm-mono" value={instHost} onChange={(e) => setInstHost(e.target.value)} />
-            </div>
-            <div className="clean-field">
-              <label>Usuario (sudo)</label>
-              <input className="clean-input mm-mono" value={instUser} onChange={(e) => setInstUser(e.target.value)} />
-            </div>
-            <div className="clean-field">
-              <label>Contraseña</label>
-              <input className="clean-input mm-mono" type="password" value={instPass} onChange={(e) => setInstPass(e.target.value)} />
-            </div>
-            <div className="device-actions">
-              <button
-                className="mm-btn mm-btn-primary mm-mono"
-                disabled={!device.powered || !device.bios.usbInserted}
-                onClick={() => {
-                  if (!device.powered || !device.bios.usbInserted) return;
-                  onAction('INSTALL_OS', {
-                    deviceId: device.deviceId,
-                    hostname: instHost,
-                    username: instUser,
-                    password: instPass,
-                    isSudoer: true,
-                  });
-                  setBootStage('installing');
-                }}
-              >
-                Formatear e Instalar SO
-              </button>
-              <button className="post-key-btn" onClick={() => setBootStage('bios')}>Volver al BIOS</button>
-            </div>
-          </div>
-        </div>
+        <BootSequenceView
+          device={device}
+          bootStage={bootStage}
+          bootProgress={bootProgress}
+          installProgress={installProgress}
+          connectedUsbEntries={connectedUsbEntries}
+          onSetBootStage={setBootStage}
+          onAction={onAction}
+          onInstallSubmitted={(u) => setUsername(u)}
+        />
       );
     }
 
-    // 6b. Installing / Formatting wipeDevice animation
-    if (bootStage === 'installing') {
-      return (
-        <div className="bios-setup-screen mm-mono">
-          <div className="bios-setup-header">
-            <span>INSTALANDO VÉRTICE OS — {device.deviceId}</span>
-            <span>{installProgress}%</span>
-          </div>
-          <div className="post-center" style={{ margin: 'auto' }}>
-            <div className="post-sub mm-mono">
-              {installProgress < 35
-                ? 'Formateando disco (wipeDevice)...'
-                : installProgress < 75
-                  ? 'Instalando sistema base y servicios...'
-                  : 'Creando usuario y reiniciando equipo...'}
-            </div>
-            <div className="post-bar-track">
-              <div className="post-bar-fill" style={{ width: `${installProgress}%` }} />
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    // 7. POST Error / No OS
-    if (!device.bios.osRunning) {
-      return (
-        <div className="post-screen">
-          <div className="post-off-box mm-mono">
-            <Cpu size={32} color="#ef4444" />
-            <h3>BIOS POST HALT: {device.bios.postStatus}</h3>
-            <p>No se encontró sistema operativo arrancable en {device.deviceId}.</p>
-            <button className="post-key-btn" onClick={() => setBootStage('bios')}>
-              [F2] Entrar al BIOS
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    // 8. Server TTY Mode
     if (device.osMode === 'server') {
       return (
         <div className="os-terminal-wrap" style={{ height: '100%' }}>
@@ -513,182 +527,204 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
       );
     }
 
-    // 9. Desktop Login (Hyprland / Ubuntu Lockscreen)
+    const osOverlays = (
+      <OsOverlays
+        device={device}
+        settingsOpen={settingsOpen}
+        powerMenuOpen={powerMenuOpen}
+        osTheme={osTheme}
+        accentColor={accentColor}
+        onCloseSettings={() => setSettingsOpen(false)}
+        onClosePowerMenu={() => setPowerMenuOpen(false)}
+        onSetTheme={setOsTheme}
+        onSetAccentColor={setAccentColor}
+        onRestart={() => {
+          setPowerMenuOpen(false);
+          setLoggedIn(false);
+          setBootStage('post');
+        }}
+        onShutdown={() => {
+          setPowerMenuOpen(false);
+          onAction('TOGGLE_POWER', { deviceId: device.deviceId });
+        }}
+        onLogout={() => {
+          setPowerMenuOpen(false);
+          setLoggedIn(false);
+        }}
+      />
+    );
+
     if (!loggedIn) {
       return (
-        <div className={`hypr-desktop theme-${osTheme}`} style={{ alignItems: 'center', justifyContent: 'center' }}>
-          <form className="hypr-lock-card" onSubmit={handleLogin}>
-            <Lock size={28} />
-            <h2 className="mm-mono" style={{ margin: '6px 0 2px' }}>{device.hostname}</h2>
-            <p className="hypr-muted" style={{ marginBottom: 14, fontSize: '0.8rem' }}>
-              Vértice OS · IP: {Object.values(device.interfaces)[0]?.ip || 'Sin IP'}
-            </p>
-            <input className="hypr-input mm-mono" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Usuario" />
-            <input className="hypr-input mm-mono" value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Contraseña" />
-            {loginError && <div className="text-err">{loginError}</div>}
-            <div className="hypr-hint mm-mono">sysadmin / vertice123</div>
-            <button type="submit" className="hypr-btn-accent mm-mono" style={{ width: '100%', marginTop: 6 }}>
-              Desbloquear Sesión
-            </button>
-          </form>
+        <div className={`vos-screen theme-${osTheme}`} style={{ '--h-accent': accentColor } as React.CSSProperties}>
+          <OsWatermark />
+          <OsTopBar
+            device={device}
+            showControls={false}
+            wmWs={wm.wmWs}
+            workspaces={wm.workspaces}
+            onSelectWorkspace={wm.setWmWs}
+            onToggleSettings={() => {
+              setPowerMenuOpen(false);
+              setSettingsOpen((v) => !v);
+            }}
+            onTogglePowerMenu={() => {
+              setSettingsOpen(false);
+              setPowerMenuOpen((v) => !v);
+            }}
+          />
+          {osOverlays}
+          <OsLoginScreen
+            device={device}
+            username={username}
+            password={password}
+            loginError={loginError}
+            onUsernameChange={setUsername}
+            onPasswordChange={setPassword}
+            onSubmit={handleLogin}
+          />
         </div>
       );
     }
 
-    const showBrowser = workspace === 'browser' || workspace === 'split';
-    const showTerminal = workspace === 'terminal' || workspace === 'split';
-
-    // 10. Hyprland-style Desktop OS (Dark Ubuntu-style or Light)
     return (
-      <div className={`hypr-desktop theme-${osTheme}`} onClick={() => setStartMenuOpen(false)}>
-        {/* Top Waybar */}
-        <header className="hypr-waybar mm-mono" onClick={(e) => e.stopPropagation()}>
-          <div className="hypr-waybar-group">
+      <div className={`vos-screen theme-${osTheme}`} style={{ '--h-accent': accentColor } as React.CSSProperties}>
+        <OsWatermark />
+        <OsTopBar
+          device={device}
+          showControls={true}
+          wmWs={wm.wmWs}
+          workspaces={wm.workspaces}
+          onSelectWorkspace={wm.setWmWs}
+          onToggleSettings={() => {
+            setPowerMenuOpen(false);
+            setSettingsOpen((v) => !v);
+          }}
+          onTogglePowerMenu={() => {
+            setSettingsOpen(false);
+            setPowerMenuOpen((v) => !v);
+          }}
+        />
+        {osOverlays}
+
+        <div className="vos-desktop-layer">
+          <div className={`vos-tile-area count-${wm.curWs.windows.length}${wm.curWs.monocle ? ' monocle' : ''}`}>
+            {wm.curWs.windows.map((win) => {
+              const isFoc = win.id === wm.curWs.focusedId;
+              return (
+                <section
+                  key={win.id}
+                  className={`vos-tile-win${isFoc ? ' focused' : ''}`}
+                  onMouseDown={() => wm.focusWin(win.id)}
+                >
+                  <div className="vos-tile-head mm-mono">
+                    <span>
+                      {win.title} {wm.curWs.monocle && isFoc ? '[100%]' : ''}
+                    </span>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="btn-small"
+                        style={{ padding: '2px 5px', display: 'inline-flex', alignItems: 'center' }}
+                        title="Maximizar / Restaurar (Alt+D)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          wm.toggleMonocle(win.id);
+                        }}
+                      >
+                        {wm.curWs.monocle && isFoc ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-small"
+                        style={{ padding: '1px 6px', fontSize: '0.64rem' }}
+                        title="Cerrar (Alt+Q)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          wm.closeWin(win.id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                  <div className="vos-tile-body">{renderTileBody(win)}</div>
+                </section>
+              );
+            })}
+          </div>
+
+          <div className="vos-dock mm-mono">
             <button
-              className={`hypr-ws-btn ${startMenuOpen ? 'active' : ''}`}
-              onClick={() => setStartMenuOpen(!startMenuOpen)}
+              type="button"
+              className="vos-dock-btn"
+              title="Abrir Launcher (Alt+Espacio)"
+              onClick={wm.openLauncher}
             >
-              <LayoutGrid size={13} />
+              <Command size={13} color="var(--h-accent)" />
+              <span>Apps</span>
             </button>
-            <button
-              className={`hypr-ws-btn ${workspace === 'browser' ? 'active' : ''}`}
-              onClick={() => {
-                setWorkspace('browser');
-                onNavigate(device.deviceId, urlInput);
-              }}
-            >
-              1: Navegador
+            <button type="button" className="vos-dock-btn" onClick={() => wm.openApp('browser')}>
+              <Globe size={13} color="#38bdf8" />
+              <span>Navegador</span>
             </button>
-            <button
-              className={`hypr-ws-btn ${workspace === 'terminal' ? 'active' : ''}`}
-              onClick={() => setWorkspace('terminal')}
-            >
-              2: Terminal
+            <button type="button" className="vos-dock-btn" onClick={() => wm.openApp('term')}>
+              <TermIcon size={13} color="#22d37f" />
+              <span>Terminal</span>
             </button>
-            <button
-              className={`hypr-ws-btn ${workspace === 'split' ? 'active' : ''}`}
-              onClick={() => {
-                setWorkspace('split');
-                onNavigate(device.deviceId, urlInput);
-              }}
-            >
-              3: Split
+            <button type="button" className="vos-dock-btn" onClick={() => wm.openApp('sysmon')}>
+              <Activity size={13} color="#f59e0b" />
+              <span>Monitor</span>
+            </button>
+            <button type="button" className="vos-dock-btn" onClick={() => wm.openApp('net')}>
+              <Radio size={13} color="#38bdf8" />
+              <span>Red</span>
+            </button>
+            <button type="button" className="vos-dock-btn" onClick={() => wm.openApp('files')}>
+              <FolderOpen size={13} color="#c084fc" />
+              <span>Archivos</span>
             </button>
           </div>
 
-          <div className="hypr-waybar-center">
-            {device.hostname} · {Object.values(device.interfaces)[0]?.ip || 'Sin IP'}
-          </div>
-
-          <div className="hypr-waybar-group">
-            <button
-              className="hypr-ws-btn"
-              onClick={() => setOsTheme(osTheme === 'dark' ? 'light' : 'dark')}
-              title="Cambiar tema Oscuro / Claro"
-            >
-              {osTheme === 'dark' ? '☾ Oscuro' : '☀ Claro'}
-            </button>
-            <span className="hypr-clock">{device.bios.systemDate}</span>
-          </div>
-        </header>
-
-        {/* Tiling Workspace */}
-        <div className={`hypr-tiling-area ${workspace === 'split' ? 'is-split' : ''}`}>
-          {showBrowser && (
-            <section className="hypr-tile">
-              <div className="hypr-tile-bar mm-mono">
-                <span>🌐 Navegador — {urlInput}</span>
-              </div>
-              <div className="browser-shell">
-                <div className="hypr-browser-bar">
-                  <button className="hypr-icon-btn" onClick={() => goUrl(urlInput)} title="Recargar">
-                    <RefreshCw size={13} />
-                  </button>
-                  <input
-                    className="hypr-url-input mm-mono"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && goUrl(urlInput)}
-                  />
-                  <button className="hypr-btn-accent mm-mono" onClick={() => goUrl(urlInput)}>Ir</button>
-                </div>
-
-                <div className="hypr-bookmarks">
-                  {bookmarks.map((bm) => (
-                    <button
-                      key={bm}
-                      className={`hypr-bm-btn mm-mono ${urlInput === bm ? 'active' : ''}`}
-                      onClick={() => goUrl(bm)}
-                    >
-                      {bm}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="hypr-browser-viewport">
-                  {!navResult || navResult.url !== urlInput ? (
-                    <div className="hypr-muted">Haz clic en "Ir" o en un marcador para navegar por la red real.</div>
-                  ) : !navResult.ok ? (
-                    <div className="browser-error">
-                      <h3>No se puede acceder a este sitio ({navResult.statusCode})</h3>
-                      <p>{navResult.message}</p>
-                      <small>Diagnóstico real desde {device.deviceId} vía NetworkEngine.</small>
+          {wm.launcherOpen && (
+            <div className="vos-launcher-overlay" onClick={() => wm.setLauncherOpen(false)}>
+              <div className="vos-launcher-box mm-mono" onClick={(e) => e.stopPropagation()}>
+                <input
+                  ref={wm.launcherInputRef}
+                  className="vos-launcher-input mm-mono"
+                  placeholder="Buscar aplicación... (Enter para abrir)"
+                  value={wm.launcherQuery}
+                  onChange={(e) => {
+                    wm.setLauncherQuery(e.target.value);
+                    wm.setLauncherIdx(0);
+                  }}
+                />
+                <div className="vos-launcher-list">
+                  {wm.filteredApps.length === 0 ? (
+                    <div style={{ padding: 10, color: 'var(--h-muted)', fontSize: '0.74rem', textAlign: 'center' }}>
+                      Sin coincidencias
                     </div>
                   ) : (
-                    <BrowserAppContent
-                      url={navResult.url}
-                      worldState={worldState}
-                      catalog={catalog}
-                      onAction={onAction}
-                    />
+                    wm.filteredApps.map((app, i) => (
+                      <button
+                        key={app.id}
+                        type="button"
+                        className={`vos-launcher-item mm-mono${i === wm.launcherIdx ? ' active' : ''}`}
+                        onClick={() => wm.openApp(app.id)}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          {renderAppIcon(app.id, 14)}
+                          <span>{app.title}</span>
+                        </span>
+                        <span style={{ color: 'var(--h-muted)', fontSize: '0.66rem' }}>{app.desc}</span>
+                      </button>
+                    ))
                   )}
                 </div>
               </div>
-            </section>
-          )}
-
-          {showTerminal && (
-            <section className="hypr-tile">
-              <div className="hypr-tile-bar mm-mono">
-                <span>&gt;_ Terminal — {termTarget}</span>
-              </div>
-              <div className="os-terminal-wrap">
-                <TerminalPane
-                  targetDeviceId={termTarget}
-                  localDeviceId={device.deviceId}
-                  onExitSsh={() => setTermTarget(device.deviceId)}
-                  onExecuteCommand={onExecuteCommand}
-                  lastOutput={lastTermOutput}
-                />
-              </div>
-            </section>
+            </div>
           )}
         </div>
-
-        {/* Floating Launcher Popover */}
-        {startMenuOpen && (
-          <div className="hypr-launcher mm-mono" onClick={(e) => e.stopPropagation()}>
-            <div className="start-menu-head">
-              <strong>{device.hostname}</strong>
-              <span>{Object.values(device.interfaces)[0]?.ip || 'Sin IP'}</span>
-            </div>
-            <button className="hypr-launcher-item" onClick={() => { setWorkspace('browser'); setStartMenuOpen(false); }}>
-              <Globe size={14} /> Navegador (WS 1)
-            </button>
-            <button className="hypr-launcher-item" onClick={() => { setWorkspace('terminal'); setStartMenuOpen(false); }}>
-              <TermIcon size={14} /> Terminal (WS 2)
-            </button>
-            <button className="hypr-launcher-item" onClick={() => { setWorkspace('split'); setStartMenuOpen(false); }}>
-              <LayoutGrid size={14} /> Modo Split (WS 3)
-            </button>
-            <button className="hypr-launcher-item" onClick={() => { setOsTheme(osTheme === 'dark' ? 'light' : 'dark'); setStartMenuOpen(false); }}>
-              {osTheme === 'dark' ? '☀ Cambiar a Tema Claro' : '☾ Cambiar a Tema Oscuro'}
-            </button>
-            <button className="hypr-launcher-item danger" onClick={onClose}>
-              ← Salir al edificio 2D
-            </button>
-          </div>
-        )}
       </div>
     );
   };
@@ -700,369 +736,38 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
           <div className="station-topbar-left">
             <strong>{device.deviceId}</strong>
             <span className="device-meta">({device.department})</span>
-            <span className={`status-dot ${device.powered ? 'online' : 'offline'}`}>
-              {device.powered ? 'ENCENDIDO' : 'APAGADO'}
+            <span className={`status-dot ${isPoweredOn ? 'online' : 'offline'}`}>
+              {!hasPower ? 'SIN LUZ' : isPoweredOn ? 'ENCENDIDO' : 'APAGADO'}
             </span>
-          </div>
-          <div className="device-actions">
-            <button
-              className="btn-small"
-              onClick={() => setMonitorFullscreen(!monitorFullscreen)}
-            >
-              {monitorFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-              {monitorFullscreen ? 'Mostrar Gabinete' : 'Pantalla Completa Monitor'}
-            </button>
-            <button className="btn-small" onClick={onClose}>
-              ← Volver al edificio 2D
-            </button>
           </div>
         </header>
 
         <div className={`station-workspace ${monitorFullscreen ? 'fullscreen-monitor' : ''}`}>
-          {/* Left: Monitor */}
           <div className="station-monitor-pane">
             <div className="monitor-bezel">
-              <div className="monitor-screen">
-                {renderMonitorContent()}
-              </div>
+              <div className="monitor-screen">{renderMonitorContent()}</div>
             </div>
           </div>
 
-          {/* Right: Physical PC Tower / Gabinete */}
           {!monitorFullscreen && (
-            <aside className="station-tower-pane">
-              <div className="tower-header mm-mono">
-                <span>GABINETE · {device.deviceId}</span>
-                <div className="tower-tabs">
-                  <button className={`tab-btn ${towerTab === 'front' ? 'active' : ''}`} onClick={() => setTowerTab('front')}>
-                    Frontal
-                  </button>
-                  <button className={`tab-btn ${towerTab === 'rear' ? 'active' : ''}`} onClick={() => setTowerTab('rear')}>
-                    Trasera
-                  </button>
-                  <button className={`tab-btn ${towerTab === 'interior' ? 'active' : ''}`} onClick={() => setTowerTab('interior')}>
-                    Interior
-                  </button>
-                </div>
-              </div>
-
-              {towerTab === 'front' && (
-                <div className="tower-body">
-                  <button
-                    className={`tower-power-btn ${device.powered ? 'on' : 'off'}`}
-                    onClick={handlePowerButton}
-                  >
-                    <Power size={24} />
-                    <span>{device.powered ? 'APAGAR (POWER)' : 'ENCENDER (POWER)'}</span>
-                  </button>
-
-                  <div className="tower-leds mm-mono">
-                    <span className={device.powered ? 'led-green' : 'led-off'}>● PWR</span>
-                    <span className={device.bios.osRunning ? 'led-green' : 'led-off'}>● OS</span>
-                    <span className={device.throttling ? 'led-red' : 'led-green'}>
-                      ● {device.cpuTempC.toFixed(0)}°C
-                    </span>
-                  </div>
-
-                  <div className="tower-box">
-                    <label className="mm-mono"><Usb size={13} /> Puerto USB Frontal (ISO)</label>
-                    <select
-                      className="select-dark"
-                      value={device.bios.usbInserted || ''}
-                      onChange={(e) => onAction('INSERT_USB', { deviceId: device.deviceId, iso: e.target.value })}
-                    >
-                      <option value="">Sin USB conectada</option>
-                      <option value="vertice-os-desktop-iso">vertice-os-desktop-iso</option>
-                      <option value="vertice-os-server-iso">vertice-os-server-iso</option>
-                    </select>
-                    {device.bios.usbInserted && device.powered && (
-                      <small className="device-meta">Reinicia (Apagar → Encender) y presiona F12 para arrancar desde USB.</small>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {towerTab === 'rear' && (
-                <div className="tower-body">
-                  <div className="tower-box">
-                    <label className="mm-mono"><Plug size={13} /> Cable de Energía (PDU)</label>
-                    <button
-                      className={`btn-small ${device.pduConnected ? 'power-on' : 'power-off'}`}
-                      onClick={() => onAction('TOGGLE_PDU', { deviceId: device.deviceId })}
-                    >
-                      {device.pduConnected ? 'Conectado (110V)' : 'Desconectado'}
-                    </button>
-                  </div>
-
-                  <div className="tower-box">
-                    <label className="mm-mono"><Monitor size={13} /> Cable de Video (VGA)</label>
-                    <button
-                      className={`btn-small ${device.vgaConnected ? 'power-on' : 'power-off'}`}
-                      onClick={() => onAction('TOGGLE_VGA', { deviceId: device.deviceId })}
-                    >
-                      {device.vgaConnected ? 'Conectado al Monitor' : 'Desconectado'}
-                    </button>
-                  </div>
-
-                  <div className="tower-box">
-                    <label className="mm-mono"><Cable size={13} /> Interfaces de Red</label>
-                    {Object.values(device.interfaces).map((iface) => {
-                      let connectedFp: { faceplateId: string; label: string; portId: string } | null = null;
-                      for (const fp of Object.values(worldState.faceplates || {})) {
-                        for (const pt of Object.values(fp.ports || {})) {
-                          if (pt.deviceId === device.deviceId) {
-                            connectedFp = { faceplateId: fp.faceplateId, label: fp.label, portId: pt.portId };
-                            break;
-                          }
-                        }
-                      }
-                      return (
-                        <div key={iface.portId} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <div className="tower-nic-row mm-mono">
-                            <span>{iface.portId}: {iface.ip || 'Sin IP'}</span>
-                            <span className={iface.linkUp ? 'text-ok' : 'text-err'}>
-                              {connectedFp
-                                ? `→ ${connectedFp.label}:${connectedFp.portId}`
-                                : iface.connectedDeviceId
-                                  ? `→ ${iface.connectedDeviceId}`
-                                  : 'Sin cable'}
-                            </span>
-                          </div>
-                          {device.type === 'pc' && iface.portId === 'eth0' && (
-                            connectedFp ? (
-                              <button
-                                className="btn-small mm-mono"
-                                onClick={() =>
-                                  onAction('DISCONNECT_DEVICE_FACEPLATE', {
-                                    faceplateId: connectedFp!.faceplateId,
-                                    portId: connectedFp!.portId,
-                                  })
-                                }
-                              >
-                                Desconectar de {connectedFp.label}:{connectedFp.portId}
-                              </button>
-                            ) : pendingCable?.fromKind === 'faceplate_port' && pendingCable.faceplateId && pendingCable.portId ? (
-                              <button
-                                className="btn-small mm-mono"
-                                style={{ borderColor: '#38bdf8', color: '#e0f2fe' }}
-                                onClick={() => {
-                                  onAction('CONNECT_DEVICE_FACEPLATE', {
-                                    faceplateId: pendingCable.faceplateId,
-                                    portId: pendingCable.portId,
-                                    deviceId: device.deviceId,
-                                  });
-                                  onClearCable?.();
-                                }}
-                              >
-                                Conectar cable {pendingCable.label} → eth0
-                              </button>
-                            ) : !pendingCable && onStartCable ? (
-                              <button
-                                className="btn-small mm-mono"
-                                onClick={() => {
-                                  onStartCable({
-                                    fromKind: 'pc',
-                                    deviceId: device.deviceId,
-                                    label: `${device.deviceId}:eth0`,
-                                  });
-                                  onClose();
-                                }}
-                              >
-                                Tomar cable desde eth0
-                              </button>
-                            ) : null
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {towerTab === 'interior' && (
-                <div className="tower-body">
-                  {device.powered && (
-                    <div className="wipe-warning">
-                      Apaga el gabinete desde la vista Frontal para reemplazar piezas.
-                    </div>
-                  )}
-                  {Object.values(device.components || {}).map((c) => (
-                    <div key={c.slot} className={`comp-card ${c.health <= 0 ? 'dead' : c.health <= 30 ? 'warn' : ''}`}>
-                      <div className="comp-top">
-                        <strong>{c.slot.toUpperCase()}</strong>
-                        <span>{c.health}%</span>
-                      </div>
-                      <div className="comp-meta">{c.modelName} · {c.serial}</div>
-                      <button
-                        disabled={device.powered || c.health === 100}
-                        className="btn-small"
-                        onClick={() =>
-                          onAction('REPLACE_COMPONENT', {
-                            deviceId: device.deviceId,
-                            slot: c.slot,
-                            modelName: c.modelName,
-                            capacityValue: c.capacityValue,
-                          })
-                        }
-                      >
-                        <Wrench size={12} /> Reemplazar
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </aside>
+            <PcTowerPane
+              device={device}
+              towerTab={towerTab}
+              setTowerTab={setTowerTab}
+              hasPower={hasPower}
+              isPoweredOn={isPoweredOn}
+              pendingCable={pendingCable}
+              pendingUsb={pendingUsb}
+              connectedFp={findConnectedFp()}
+              getUsbMount={getPortMount}
+              onUsbSlotClick={handleUsbSlotClick}
+              onPowerButton={() => onAction('TOGGLE_POWER', { deviceId: device.deviceId })}
+              onEth0Action={triggerEth0PrimaryAction}
+              onAction={onAction}
+            />
           )}
         </div>
       </div>
-    </div>
-  );
-};
-
-const BrowserAppContent: React.FC<{
-  url: string;
-  worldState: WorldState;
-  catalog: CatalogItem[];
-  onAction: (action: string, payload: Record<string, unknown>) => void;
-}> = ({ url, worldState, catalog, onAction }) => {
-  if (url === 'topologia.vertice.local') {
-    return (
-      <TopologyPanel
-        devices={worldState.devices}
-        faceplates={worldState.faceplates || {}}
-        locks={{}}
-        currentPlayerId="sysadmin"
-        onAction={onAction}
-        onOpenTerminal={() => {}}
-        onInspectDevice={() => {}}
-      />
-    );
-  }
-
-  if (url === 'ventas.vertice.local') {
-    return (
-      <div className="webapp-page">
-        <h2>Portal Comercial — Ventas Vértice</h2>
-        <p className="text-ok">Conexión HTTP 200 OK desde SRV-04 (nginx).</p>
-        <p>Registros SQL activos en sistema: <strong>{worldState.appRecordCount}</strong></p>
-      </div>
-    );
-  }
-
-  if (url === 'monitoring.vertice.local') {
-    return (
-      <div className="webapp-page">
-        <h3>Monitoreo de Infraestructura</h3>
-        {worldState.activeTicket && (
-          <div className={`ticket-card ${worldState.activeTicket.status === 'RESUELTO' ? 'resolved' : 'active'}`}>
-            <strong>{worldState.activeTicket.ticketId}: {worldState.activeTicket.title}</strong> ({worldState.activeTicket.status})
-            <div>Ventas conectadas: {worldState.activeTicket.ventasReachableCount}/{worldState.activeTicket.ventasTotalCount}</div>
-          </div>
-        )}
-        <div className="alerts-list">
-          {worldState.alerts.map((a) => (
-            <div key={a.alertId} className={`alert-row ${a.severity.toLowerCase()}`}>
-              <strong>[{a.severity}] {a.code}</strong> — {a.message}
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (url === 'siem.vertice.local') {
-    return (
-      <div className="webapp-page">
-        <h3>SIEM — Correlación de Eventos</h3>
-        {worldState.siemIncidents.map((inc) => (
-          <div key={inc.incidentId} className="alert-row critical">
-            <strong>[{inc.severity}] {inc.ruleCode}</strong> — {inc.summary}
-          </div>
-        ))}
-        <div className="event-log">
-          {worldState.siemLogs.slice(-15).reverse().map((l, i) => (
-            <div key={i} className="event-line">[{l.sourceDeviceId}/{l.logFile}] ({l.timestamp}) {l.message}</div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (url === 'nas.vertice.local' || url === 'srv-backup.vertice.local') {
-    const nas = worldState.devices['SRV-BACKUP'];
-    return (
-      <div className="webapp-page">
-        <h3>NAS SRV-BACKUP ({nas ? `${nas.diskUsedGb}/${nas.diskTotalGb} GB` : ''})</h3>
-        {worldState.backupJobs.map((job) => (
-          <div key={job.jobId} className="job-card">
-            <span><strong>{job.jobId}</strong> ({job.category}) — {job.lastStatus}</span>
-            <button className="btn-small" onClick={() => onAction('RUN_BACKUP', { jobId: job.jobId })}>
-              <Play size={12} /> Ejecutar
-            </button>
-          </div>
-        ))}
-        <h4>Snapshots</h4>
-        {worldState.snapshots.slice().reverse().map((s) => (
-          <div key={s.snapshotId} className="job-card">
-            <span>{s.snapshotId} ({s.category}) · {s.systemDate}</span>
-            <button className="btn-small" onClick={() => onAction('RESTORE_SNAPSHOT', { snapshotId: s.snapshotId })}>
-              <RotateCcw size={12} /> Restaurar
-            </button>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  if (url === 'compras.vertice.com') {
-    return (
-      <div className="webapp-page">
-        <h3><ShoppingCart size={15} /> Tienda Externa de Hardware — Saldo: ${worldState.balanceMxn.toLocaleString()} MXN</h3>
-        {catalog.map((item) => (
-          <div key={item.sku} className="job-card">
-            <span><strong>{item.name}</strong> — ${item.unitPrice.toLocaleString()} MXN</span>
-            <button className="btn-small" onClick={() => onAction('PURCHASE_ORDER', { items: [{ sku: item.sku, qty: 1 }] })}>
-              Comprar
-            </button>
-          </div>
-        ))}
-        <h4>Libro Contable (Ledger)</h4>
-        <div className="event-log">
-          {worldState.ledger.slice(-8).reverse().map((e) => (
-            <div key={e.entryId} className="event-line">{e.amount} MXN [{e.category}] {e.referenceId}</div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (url === 'almacen.vertice.local') {
-    return (
-      <div className="webapp-page">
-        <h3>Intranet Almacén B1 — Trazabilidad AssetTrace</h3>
-        {Object.values(worldState.assetTraces).map((a) => (
-          <div key={a.serial} className="job-card">
-            <span><strong>{a.serial}</strong> ({a.name}) · {a.status} · {a.currentLocation}</span>
-            <div className="device-actions">
-              {a.status === 'EN_ALMACEN' && (
-                <button className="btn-small" onClick={() => onAction('PICKUP_ASSET', { serial: a.serial })}>Recoger</button>
-              )}
-              {a.status !== 'DESECHADO' && a.status !== 'INSTALADO' && (
-                <button className="btn-small" onClick={() => onAction('DISPOSE_ASSET', { serial: a.serial })}>
-                  <Trash2 size={12} /> Baja
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  return (
-    <div className="webapp-page">
-      <h3>200 OK — {url}</h3>
-      <p>Servidor web respondiendo correctamente.</p>
     </div>
   );
 };

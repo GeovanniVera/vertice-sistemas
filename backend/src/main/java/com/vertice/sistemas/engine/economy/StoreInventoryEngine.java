@@ -29,6 +29,7 @@ public class StoreInventoryEngine {
             new CatalogItem("disk-500", "SSD NVMe 500GB", "disk", 1800, "small", 500),
             new CatalogItem("psu-500", "Fuente PSU 500W", "psu", 1500, "small", 500),
             new CatalogItem("nic-1g", "Tarjeta de Red NIC 1GbE", "nic", 350, "small", 1),
+            new CatalogItem("gpu-basic", "Tarjeta de Video PCIe 2GB", "gpu", 1400, "small", 2),
             new CatalogItem("cmos-cr2032", "Batería CMOS CR2032", "cmosBattery", 80, "small", 1),
             new CatalogItem("monitor-24", "Monitor LED 24\"", "monitor", 2100, "heavy", 1),
             new CatalogItem("peripherals-kit", "Kit Teclado + Mouse", "peripherals", 450, "small", 1),

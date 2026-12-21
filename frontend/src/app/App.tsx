@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CatalogItem, Faceplate, LockInfo, PendingCable, PlayerSummary, WorldState } from '../types/simulation';
+import { CatalogItem, Faceplate, LockInfo, PendingCable, PendingUsb, PlayerSummary, WorldState } from '../types/simulation';
 import { DeviceInspectorModal } from '../features/infrastructure/DeviceInspectorModal';
 import { GameWorldCanvas, OutletAnimType, PendingOutletAnim } from '../features/world/GameWorldCanvas';
 import { DesktopOsModal, NavResult } from '../features/os/DesktopOsModal';
@@ -7,7 +7,7 @@ import { RackWorkspace } from '../features/infrastructure/RackWorkspace';
 import { FaceplateModal } from '../features/infrastructure/FaceplateModal';
 import { LoginScreen, GameUser } from '../features/auth/LoginScreen';
 import { MainMenuScreen } from '../features/auth/MainMenuScreen';
-import { Server, Users, Coins, Clock, AlertTriangle, Save } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 
 export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<GameUser | null>(() => {
@@ -24,13 +24,16 @@ export const App: React.FC = () => {
   const [players, setPlayers] = useState<PlayerSummary[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [powerToast, setPowerToast] = useState<string | null>(null);
   const [osModalDeviceId, setOsModalDeviceId] = useState<string | null>(null);
   const [inspectedDeviceId, setInspectedDeviceId] = useState<string | null>(null);
   const [rackModalOpen, setRackModalOpen] = useState(false);
   const [rackModalFloor, setRackModalFloor] = useState<'B1' | 'P1' | 'P2' | 'P3'>('B1');
+  const [rackModalRackId, setRackModalRackId] = useState<string>('RACK-B1');
   const [faceplateModalId, setFaceplateModalId] = useState<string | null>(null);
   const [emptyWallTarget, setEmptyWallTarget] = useState<{ tx: number; ty: number; floor: string } | null>(null);
   const [pendingCable, setPendingCable] = useState<PendingCable | null>(null);
+  const [pendingUsb, setPendingUsb] = useState<PendingUsb | null>(null);
   const [pendingOutletAnim, setPendingOutletAnim] = useState<PendingOutletAnim | null>(null);
   const [navResult, setNavResult] = useState<NavResult | null>(null);
   const [loginStatus, setLoginStatus] = useState<{ ok: boolean; message: string; seq: number } | null>(null);
@@ -42,6 +45,32 @@ export const App: React.FC = () => {
 
   const wsRef = useRef<WebSocket | null>(null);
   const seqRef = useRef(0);
+  const seenPowerAlertsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!worldState?.alerts) {
+      seenPowerAlertsRef.current.clear();
+      return;
+    }
+    const powerCodes = new Set([
+      'UPS_ON_BATTERY',
+      'UPS_CRITICAL',
+      'UPS_OFF',
+      'UPS_FAULT',
+      'BREAKER_TRIPPED',
+      'BREAKER_BURNED',
+    ]);
+    const currentPowerIds = new Set<string>();
+    for (const alert of worldState.alerts) {
+      if (!powerCodes.has(alert.code)) continue;
+      currentPowerIds.add(alert.alertId);
+      if (!seenPowerAlertsRef.current.has(alert.alertId)) {
+        setPowerToast(alert.message);
+        setTimeout(() => setPowerToast((cur) => (cur === alert.message ? null : cur)), 6500);
+      }
+    }
+    seenPowerAlertsRef.current = currentPowerIds;
+  }, [worldState?.alerts]);
 
   const playerId = currentUser?.userId || 'anon';
   const playerName = currentUser?.displayName || 'SysAdmin';
@@ -203,41 +232,30 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-left">
-          <Server size={18} />
-          <strong>Vértice Sistemas</strong>
-          <span className="room-pill">Sala: {worldState.roomCode}</span>
-          <span className={`status-dot ${wsConnected ? 'online' : 'offline'}`}>
-            {wsConnected ? 'WS Conectado' : 'Desconectado'}
-          </span>
-          {worldState.activeTicket && (
-            <span className={`ticket-hud ${worldState.activeTicket.status === 'RESUELTO' ? 'ok' : 'err'}`}>
-              <AlertTriangle size={13} /> {worldState.activeTicket.ticketId}: {worldState.activeTicket.status}
-              ({worldState.activeTicket.ventasReachableCount}/{worldState.activeTicket.ventasTotalCount})
-            </span>
-          )}
-        </div>
-
-        <div className="topbar-right">
-          <span className="metric-pill">
-            <Clock size={14} /> Tick {worldState.tickCount}
-          </span>
-          <span className="metric-pill">
-            <Coins size={14} /> ${worldState.balanceMxn.toLocaleString()} MXN
-          </span>
-          <span className="metric-pill" title={players.map((p) => p.playerName).join(', ')}>
-            <Users size={14} /> {players.length}
-          </span>
-          <button className="btn-small" onClick={saveAndExitToMenu} title="Guardar coordenadas y volver al menú">
-            <Save size={13} /> Guardar y Salir
-          </button>
-        </div>
-      </header>
-
       {toast && (
         <div className={`toast ${toast.ok ? 'ok' : 'err'}`}>
           {toast.text}
+        </div>
+      )}
+
+      {powerToast && (
+        <div className="power-alert-toast mm-mono" role="alert">
+          <AlertTriangle size={16} color="#fca5a5" style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1 }}>{powerToast}</span>
+          <button
+            type="button"
+            onClick={() => setPowerToast(null)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#fecaca',
+              cursor: 'pointer',
+              fontWeight: 700,
+              padding: '0 4px',
+            }}
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -255,7 +273,19 @@ export const App: React.FC = () => {
           currentPlayerId={playerId}
           pendingOutletAnim={pendingOutletAnim}
           pendingCable={pendingCable}
-          onCancelCable={() => setPendingCable(null)}
+          pendingUsb={pendingUsb}
+          onSelectUsb={(u) => setPendingUsb(u)}
+          onClearUsb={() => setPendingUsb(null)}
+          onCancelCable={() => {
+            if (pendingCable?.mode === 'connecting') {
+              sendAction('RETURN_PENDING_CABLE_TO_BAG', {
+                faceplateId: pendingCable.faceplateId || '',
+                portId: pendingCable.portId || '',
+                deviceId: pendingCable.deviceId || '',
+              });
+            }
+            setPendingCable(null);
+          }}
           onOutletAnimComplete={(faceplateId, type, extraPayload) => {
             setPendingOutletAnim(null);
             if (extraPayload?.isNewWall) {
@@ -291,10 +321,19 @@ export const App: React.FC = () => {
             if (d && d.osMode === 'firmware') setInspectedDeviceId(devId);
             else setOsModalDeviceId(devId);
           }}
-          onOpenRack={(floor) => {
+          onOpenRack={(floor, rackId) => {
             setRackModalFloor(floor);
+            setRackModalRackId(rackId);
             setRackModalOpen(true);
           }}
+          wsConnected={wsConnected}
+          tickCount={worldState.tickCount}
+          balanceMxn={worldState.balanceMxn}
+          playerCount={players.length}
+          playerNames={players.map((p) => p.playerName).join(', ')}
+          activeTicket={worldState.activeTicket}
+          alerts={worldState.alerts}
+          onSaveAndExit={saveAndExitToMenu}
           onOpenFaceplate={(fpId) => {
             setEmptyWallTarget(null);
             setFaceplateModalId(fpId);
@@ -322,8 +361,12 @@ export const App: React.FC = () => {
           navResult={navResult}
           loginStatus={loginStatus}
           pendingCable={pendingCable}
+          pendingUsb={pendingUsb}
+          sparePatchCables={worldState.playerInventories?.[playerId]?.sparePatchCables ?? 0}
           onStartCable={(c) => setPendingCable(c)}
           onClearCable={() => setPendingCable(null)}
+          onSelectUsb={(u) => setPendingUsb(u)}
+          onClearUsb={() => setPendingUsb(null)}
           onNavigate={sendNavigate}
           onAction={sendAction}
           onExecuteCommand={sendTerminalCommand}
@@ -355,9 +398,12 @@ export const App: React.FC = () => {
       {rackModalOpen && (
         <RackWorkspace
           activeFloor={rackModalFloor}
+          rackId={rackModalRackId}
+          racks={worldState.racks || {}}
           devices={worldState.devices}
           faceplates={worldState.faceplates || {}}
           upsUnits={worldState.upsUnits || {}}
+          handsDeviceId={worldState.playerInventories?.[playerId]?.handsDeviceId || null}
           pendingCable={pendingCable}
           onStartCable={(c) => setPendingCable(c)}
           onClearCable={() => setPendingCable(null)}
@@ -400,6 +446,7 @@ export const App: React.FC = () => {
             faceplates={worldState.faceplates || {}}
             devices={worldState.devices}
             pendingCable={pendingCable}
+            sparePatchCables={worldState.playerInventories?.[playerId]?.sparePatchCables ?? 0}
             onStartCable={(c) => setPendingCable(c)}
             onClearCable={() => setPendingCable(null)}
             onPlayStepAnim={(fpId, type: OutletAnimType, extraPayload?: Record<string, unknown>) => {

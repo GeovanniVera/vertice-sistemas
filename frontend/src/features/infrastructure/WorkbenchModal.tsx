@@ -1,6 +1,7 @@
 import React from 'react';
 import { Cpu, Wrench, X } from 'lucide-react';
 import { AssetTrace, DeviceState, PlayerInventory, WorkbenchState } from '../../types/simulation';
+import { useEscapeToClose } from '../../hooks/useGameHotkeys';
 
 interface WorkbenchModalProps {
   workbench: WorkbenchState;
@@ -19,6 +20,7 @@ const REQUIRED_PC_SLOTS = [
   { slot: 'disk', label: 'SSD' },
   { slot: 'psu', label: 'Fuente PSU' },
   { slot: 'nic', label: 'NIC Red' },
+  { slot: 'gpu', label: 'Tarjeta Video' },
 ];
 
 export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
@@ -29,6 +31,7 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
   onAction,
   onClose,
 }) => {
+  useEscapeToClose(onClose);
   const mountedDev = workbench.assemblySlotDeviceId ? devices[workbench.assemblySlotDeviceId] : null;
   const carryId = inventory?.handsDeviceId || null;
   const carryDev = carryId ? devices[carryId] : null;

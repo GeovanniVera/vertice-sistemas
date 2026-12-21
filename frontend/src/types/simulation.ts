@@ -1,5 +1,8 @@
 export interface NetInterface {
   portId: string;
+  side?: 'FRONT' | 'REAR';
+  media?: 'COPPER_RJ45' | 'COPPER_IDC110' | 'FIBER_LC' | 'POWER_AC' | 'LOGICAL_VLAN';
+  hasSfpModule?: boolean;
   mac: string;
   ip: string | null;
   subnetMask: string;
@@ -8,6 +11,7 @@ export interface NetInterface {
   connectedDeviceId: string | null;
   connectedPortId: string | null;
   linkUp: boolean;
+  cableAttached?: boolean;
 }
 
 export interface ServiceState {
@@ -34,9 +38,18 @@ export interface HardwareComponent {
   capacityValue: number;
 }
 
+export interface UsbMount {
+  serial: string;
+  name: string;
+  iso: string;
+}
+
 export interface BiosState {
   bootOrder: string[];
   usbInserted: string | null;
+  usbSerial?: string | null;
+  usbPort?: string | null;
+  usbPorts?: Record<string, UsbMount>;
   systemDate: string;
   cmosBatteryOk: boolean;
   acPowerRecovery: 'off' | 'on' | 'last';
@@ -48,15 +61,20 @@ export interface BiosState {
 export interface DeviceState {
   deviceId: string;
   name: string;
-  type: 'router' | 'switch' | 'server' | 'pc' | 'patch_panel';
+  type: 'router' | 'switch' | 'server' | 'pc' | 'patch_panel' | 'odf';
   floor: string;
   department: string;
   tx?: number;
   ty?: number;
   mountingState: 'INSTALLED' | 'IN_HANDS' | 'ON_WORKBENCH';
+  rackId?: string | null;
+  rackUnits?: number;
   osMode: 'server' | 'desktop' | 'firmware' | 'passive';
   hostname: string;
   powered: boolean;
+  powerSwitch?: boolean;
+  psuSwitch?: boolean;
+  hasPower?: boolean;
   pduConnected: boolean;
   vgaConnected: boolean;
   cpuLoadPct: number;
@@ -202,6 +220,7 @@ export interface PlayerInventory {
   equippedAccessory?: string | null;
   accessories?: string[];
   spareBreakers?: number;
+  sparePatchCables?: number;
 }
 
 export interface WorkbenchState {
@@ -223,6 +242,21 @@ export interface FaceplatePort {
   cableHealth: number;
   trunkFaceplateId: string | null;
   trunkPortId: string | null;
+  directSwitchWarning?: boolean;
+  cableAttached?: boolean;
+}
+
+export interface RackUnitSlot {
+  uPosition: number;
+  deviceId: string | null;
+}
+
+export interface RackModel {
+  rackId: string;
+  label: string;
+  floor: string;
+  totalUnits: number;
+  slots: RackUnitSlot[];
 }
 
 export interface Faceplate {
@@ -243,6 +277,13 @@ export interface PendingCable {
   portId?: string;
   deviceId?: string;
   label: string;
+  mode?: 'disconnecting' | 'connecting';
+}
+
+export interface PendingUsb {
+  serial: string;
+  name: string;
+  iso: string;
 }
 
 export interface WorldState {
@@ -271,6 +312,7 @@ export interface WorldState {
   breakerBoxes?: Record<string, BreakerBox>;
   upsUnits?: Record<string, UpsUnit>;
   desks?: Record<string, WorkstationDesk>;
+  racks?: Record<string, RackModel>;
 }
 
 export interface WorkstationDesk {
@@ -316,6 +358,8 @@ export interface UpsUnit {
   tx: number;
   ty: number;
   batteryPct: number;
+  capacityWh?: number;
+  loadWatts?: number;
   status: UpsStatus;
   connectedBoxId: string;
   connectedBreakerId: string;

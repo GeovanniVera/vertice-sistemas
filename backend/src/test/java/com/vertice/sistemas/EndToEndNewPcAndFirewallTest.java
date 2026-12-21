@@ -182,7 +182,7 @@ class EndToEndNewPcAndFirewallTest {
         assertTrue(state.devices.get("IDF-P1").powered);
         assertTrue(gameBridge.handleAction(state, room.getLockManager(), "p1", "Inge",
                 "SIMULATE_BREAKER_FAULT", Map.of("boxId", "BOX-P1-IDF", "slotId", "b1", "faultType", "BURNED")).ok());
-        for (int i = 0; i < 60; i++) {
+        for (int i = 0; i < 9000 && !"OFF".equals(state.upsUnits.get("UPS-P1-IDF").status); i++) {
             state.tickCount++;
             hardwareEngine.tick(state);
         }

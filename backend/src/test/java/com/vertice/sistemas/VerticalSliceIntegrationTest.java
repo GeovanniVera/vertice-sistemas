@@ -49,12 +49,12 @@ class VerticalSliceIntegrationTest {
         assertFalse(initialTrace.success());
         assertEquals("NO_LINK", initialTrace.statusCode());
 
-        // 2. Reconnect IDF-P1 uplink to SW-CORE via GameBridge
+        // 2. Reconnect IDF-P1 uplink to ODF-P1:lc1 via GameBridge
         GameBridge.ActionResult cableRes = gameBridge.handleAction(
                 state, room.getLockManager(), "p1", "Inge",
                 "CONNECT_CABLE", Map.of(
                         "devA", "IDF-P1", "portA", "uplink",
-                        "devB", "SW-CORE", "portB", "p3-riser-p1"
+                        "devB", "ODF-P1", "portB", "lc1"
                 ));
         assertTrue(cableRes.ok());
 

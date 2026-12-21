@@ -39,6 +39,41 @@ public class DeviceModel {
         public Map<String, BreakerBox> breakerBoxes = new LinkedHashMap<>();
         public Map<String, UpsUnit> upsUnits = new LinkedHashMap<>();
         public Map<String, WorkstationDesk> desks = new LinkedHashMap<>();
+        public Map<String, RackModel> racks = new LinkedHashMap<>();
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class RackUnitSlot {
+        public int uPosition;
+        public String deviceId; // null when empty
+
+        public RackUnitSlot() {}
+
+        public RackUnitSlot(int uPosition, String deviceId) {
+            this.uPosition = uPosition;
+            this.deviceId = deviceId;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class RackModel {
+        public String rackId;       // RACK-B1, RACK-P1, RACK-P2, RACK-P3
+        public String label;        // MDF Principal (24U), IDF Piso 1 (12U)
+        public String floor;        // B1, P1, P2, P3
+        public int totalUnits = 12; // 24 for B1, 12 for P1/P2/P3
+        public List<RackUnitSlot> slots = new ArrayList<>();
+
+        public RackModel() {}
+
+        public RackModel(String rackId, String label, String floor, int totalUnits) {
+            this.rackId = rackId;
+            this.label = label;
+            this.floor = floor;
+            this.totalUnits = totalUnits;
+            for (int u = 1; u <= totalUnits; u++) {
+                this.slots.add(new RackUnitSlot(u, null));
+            }
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -53,6 +88,7 @@ public class DeviceModel {
         public String equippedAccessory; // max 1 equipped accessory at a time (e.g. xray-glasses)
         public List<String> accessories = new ArrayList<>(List.of("xray-glasses", "builder-kit", "electrician-kit", "cable-tester", "punch-tool"));
         public int spareBreakers = 3; // replacement 20A breakers in backpack
+        public int sparePatchCables = 3; // UTP patch cables in backpack
 
         public PlayerInventory() {}
 
@@ -147,6 +183,17 @@ public class DeviceModel {
         public String status; // EN_ALMACEN, EN_MANO, EN_MANTENIMIENTO, INSTALADO, DANADO, DESECHADO
         public String currentLocation;
         public List<AssetEvent> history = new ArrayList<>();
+
+        public AssetTrace() {}
+
+        public AssetTrace(String serial, String sku, String name, String slot, int capacityValue, String orderId) {
+            this.serial = serial;
+            this.sku = sku;
+            this.name = name;
+            this.slot = slot;
+            this.capacityValue = capacityValue;
+            this.orderId = orderId;
+        }
     }
 
     public record CatalogItem(String sku, String name, String slot, long unitPrice, String sizeCategory, int capacityValue) {}
@@ -249,9 +296,27 @@ public class DeviceModel {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class UsbMount {
+        public String serial;
+        public String name;
+        public String iso;
+
+        public UsbMount() {}
+
+        public UsbMount(String serial, String name, String iso) {
+            this.serial = serial;
+            this.name = name;
+            this.iso = iso;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class BiosState {
         public List<String> bootOrder = new ArrayList<>(List.of("disk", "usb", "pxe"));
         public String usbInserted; // null, "vertice-os-server-iso", "vertice-os-desktop-iso"
+        public String usbSerial;   // active physical serial
+        public String usbPort;     // front1, front2, rear1..rear4
+        public Map<String, UsbMount> usbPorts = new LinkedHashMap<>();
         public String systemDate = "2026-12-18 15:00:00";
         public boolean cmosBatteryOk = true;
         public String acPowerRecovery = "off"; // off, on, last
@@ -281,15 +346,20 @@ public class DeviceModel {
     public static class DeviceState {
         public String deviceId;
         public String name;
-        public String type; // router, switch, server, pc
+        public String type; // router, switch, server, pc, patch_panel, odf
         public String floor; // B1, P1, P2, P3
         public String department; // MDF, Ventas, TI, etc.
         public int tx = -1;
         public int ty = -1;
         public String mountingState = "INSTALLED"; // INSTALLED, IN_HANDS, ON_WORKBENCH
-        public String osMode; // server, desktop, firmware
+        public String rackId; // e.g. RACK-B1, RACK-P1
+        public int rackUnits = 1; // 1U or 2U
+        public String osMode; // server, desktop, firmware, passive
         public String hostname;
         public boolean powered = true;
+        public boolean powerSwitch = true; // User/device power button intention
+        public boolean psuSwitch = true;   // Rear PSU physical I/O rocker switch
+        public boolean hasPower = true;    // Real electrical supply from BreakerBox -> UPS -> PDU -> PSU
         public boolean pduConnected = true;
         public boolean vgaConnected = false;
         public int cpuLoadPct = 10;
@@ -314,6 +384,9 @@ public class DeviceModel {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class NetInterface {
         public String portId;
+        public String side = "FRONT";         // FRONT | REAR
+        public String media = "COPPER_RJ45";  // COPPER_RJ45 | COPPER_IDC110 | FIBER_LC | POWER_AC | LOGICAL_VLAN
+        public boolean hasSfpModule = false;  // SFP+ transceiver installed (for FIBER_LC switch ports)
         public String mac;
         public String ip;
         public String subnetMask = "255.255.255.0";
@@ -322,11 +395,24 @@ public class DeviceModel {
         public String connectedDeviceId;
         public String connectedPortId;
         public boolean linkUp;
+        public boolean cableAttached = false; // true when a patch cable end is plugged in without remote link
 
         public NetInterface() {}
 
         public NetInterface(String portId, String mac, String ip, String gateway, String dnsServer) {
             this.portId = portId;
+            this.mac = mac;
+            this.ip = ip;
+            this.gateway = gateway;
+            this.dnsServer = dnsServer;
+        }
+
+        public NetInterface(String portId, String side, String media, boolean hasSfpModule,
+                            String mac, String ip, String gateway, String dnsServer) {
+            this.portId = portId;
+            this.side = side;
+            this.media = media;
+            this.hasSfpModule = hasSfpModule;
             this.mac = mac;
             this.ip = ip;
             this.gateway = gateway;
@@ -439,6 +525,8 @@ public class DeviceModel {
         public int cableHealth = 100;   // 0..100 (<= 0 means damaged)
         public String trunkFaceplateId; // e.g. FP-RACK-01
         public String trunkPortId;      // e.g. p1 on FP-RACK-01
+        public boolean directSwitchWarning = false; // true if connected directly to switch bypassing patch panel
+        public boolean cableAttached = false; // true when a patch cable end is plugged into this port
 
         public FaceplatePort() {}
 
@@ -450,6 +538,7 @@ public class DeviceModel {
             this.cableHealth = cableHealth;
             this.trunkFaceplateId = trunkFaceplateId;
             this.trunkPortId = trunkPortId;
+            this.cableAttached = deviceId != null;
         }
     }
 
@@ -492,7 +581,7 @@ public class DeviceModel {
         public String label;        // e.g. Fila 1 (y=2), Rack / UPS
         public int rowY;            // target desk row Y (e.g. 2, 4, 6...) or 21 for Rack
         public String status = "ON"; // ON | TRIPPED | BURNED | OFF
-        public int loadWatts = 350;
+        public int loadWatts = 0;
         public int maxWatts = 1800;
 
         public BreakerSlot() {}
@@ -539,6 +628,8 @@ public class DeviceModel {
         public int tx;                    // 26
         public int ty;                    // 21
         public double batteryPct = 100.0; // 0..100
+        public int capacityWh = 100;      // Energy capacity in Wh
+        public int loadWatts = 0;         // Real downstream load in Watts
         public String status = "ONLINE";  // ONLINE | ON_BATTERY | CRITICAL | FAULT | OFF
         public String connectedBoxId;     // BOX-B1-SRV
         public String connectedBreakerId; // b1

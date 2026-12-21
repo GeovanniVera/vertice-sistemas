@@ -1,0 +1,135 @@
+/* Dell OptiPlex MT inspired interactive PC Tower Chassis */
+.opti-body {
+  padding: 6px 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+}
+
+.opti-slot {
+  display: none;
+}
+
+.opti-slot.active {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+svg.opti-chassis {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+  display: block;
+  user-select: none;
+}
+
+.opti-hit {
+  cursor: pointer;
+  transition: opacity 0.15s, filter 0.15s;
+}
+
+.opti-hit:hover {
+  filter: brightness(1.16);
+}
+
+.opti-hit:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.opti-led {
+  transition: fill 0.2s, opacity 0.2s;
+}
+
+.opti-stub {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  transform-origin: center top;
+}
+
+.opti-stub.unplugged {
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+}
+
+.opti-stub.plugged {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.opti-fan {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: opti-spin 1.05s linear infinite;
+  animation-play-state: paused;
+}
+
+.opti-fan.spinning {
+  animation-play-state: running;
+}
+
+@keyframes opti-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.opti-comp {
+  cursor: pointer;
+  transition: filter 0.15s;
+}
+
+.opti-comp:hover {
+  filter: brightness(1.18);
+}
+
+.opti-comp.selected .opti-ring {
+  stroke: #38bdf8;
+  stroke-width: 2;
+}
+
+.opti-comp.dead .opti-ring {
+  stroke: #f85149;
+  stroke-width: 2;
+}
+
+.opti-inspector {
+  margin-top: 8px;
+  padding: 9px 10px;
+  background: #0b0f16;
+  border: 1px solid #263142;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.opti-insp-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #e6edf3;
+}
+
+.opti-insp-sub {
+  font-size: 0.66rem;
+  color: #8b949e;
+  margin-top: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opti-fan {
+    animation: none !important;
+  }
+  .opti-stub,
+  .opti-led,
+  .opti-hit {
+    transition: none !important;
+  }
+}

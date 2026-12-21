@@ -1,6 +1,7 @@
 package com.vertice.sistemas.engine.network;
 
 import com.vertice.sistemas.engine.economy.EconomyEngine;
+import com.vertice.sistemas.engine.hardware.HardwareEngine;
 import com.vertice.sistemas.model.DeviceModel;
 
 import com.vertice.sistemas.model.DeviceModel.*;
@@ -186,6 +187,96 @@ public class MonitoringEngine {
                         true,
                         state.tickCount
                 ));
+            }
+        }
+
+        // Electrical Breaker & UPS early alerts
+        if (state.upsUnits != null) {
+            for (UpsUnit ups : state.upsUnits.values()) {
+                double mins = HardwareEngine.estimateUpsMinutesRemaining(ups);
+                if ("ON_BATTERY".equals(ups.status)) {
+                    currentAlerts.add(new Alert(
+                            "ALT-UPS-BAT-" + ups.upsId,
+                            ups.upsId,
+                            "WARN",
+                            "UPS_ON_BATTERY",
+                            String.format("UPS %s en batería (%.0f%% · ~%.1f min restantes · %dW).",
+                                    ups.upsId, ups.batteryPct, mins, ups.loadWatts),
+                            true,
+                            state.tickCount
+                    ));
+                } else if ("CRITICAL".equals(ups.status)) {
+                    currentAlerts.add(new Alert(
+                            "ALT-UPS-CRIT-" + ups.upsId,
+                            ups.upsId,
+                            "CRITICAL",
+                            "UPS_CRITICAL",
+                            String.format("UPS %s batería crítica (%.0f%% · ~%.1f min restantes).",
+                                    ups.upsId, ups.batteryPct, mins),
+                            true,
+                            state.tickCount
+                    ));
+                } else if ("OFF".equals(ups.status) || "FAULT".equals(ups.status)) {
+                    currentAlerts.add(new Alert(
+                            "ALT-UPS-OFF-" + ups.upsId,
+                            ups.upsId,
+                            "CRITICAL",
+                            "UPS_" + ups.status,
+                            String.format("UPS %s sin salida (%s · %.0f%%).",
+                                    ups.upsId, ups.status, ups.batteryPct),
+                            true,
+                            state.tickCount
+                    ));
+                }
+            }
+        }
+        if (state.breakerBoxes != null) {
+            for (BreakerBox box : state.breakerBoxes.values()) {
+                for (BreakerSlot slot : box.breakers.values()) {
+                    if ("TRIPPED".equals(slot.status)) {
+                        currentAlerts.add(new Alert(
+                                "ALT-BRK-TRIP-" + box.boxId + "-" + slot.slotId,
+                                box.boxId,
+                                "CRITICAL",
+                                "BREAKER_TRIPPED",
+                                String.format("Breaker %s [%s - %s] disparado (TRIPPED · máx %dW).",
+                                        box.label, slot.slotId.toUpperCase(), slot.label, slot.maxWatts),
+                                true,
+                                state.tickCount
+                        ));
+                    } else if ("BURNED".equals(slot.status)) {
+                        currentAlerts.add(new Alert(
+                                "ALT-BRK-BURN-" + box.boxId + "-" + slot.slotId,
+                                box.boxId,
+                                "CRITICAL",
+                                "BREAKER_BURNED",
+                                String.format("Breaker %s [%s - %s] quemado (requiere reemplazo).",
+                                        box.label, slot.slotId.toUpperCase(), slot.label),
+                                true,
+                                state.tickCount
+                        ));
+                    }
+                }
+            }
+        }
+
+        if (state.faceplates != null) {
+            for (Faceplate fp : state.faceplates.values()) {
+                if (!"rack".equals(fp.role)) continue;
+                for (FaceplatePort fpPort : fp.ports.values()) {
+                    if (fpPort.directSwitchWarning && fpPort.connectedTo != null) {
+                        currentAlerts.add(new Alert(
+                                "ALT-CAB-BYPASS-" + fp.faceplateId + "-" + fpPort.portId,
+                                fpPort.deviceId != null ? fpPort.deviceId : fp.faceplateId,
+                                "WARN",
+                                "STRUCTURED_CABLING_BYPASS",
+                                String.format("Conexión directa sin Patch Panel (%s:%s → %s): mala práctica de infraestructura.",
+                                        fp.label, fpPort.portId, fpPort.connectedTo),
+                                true,
+                                state.tickCount
+                        ));
+                    }
+                }
             }
         }
 

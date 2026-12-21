@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Power, Wrench, X, Zap } from 'lucide-react';
 import { BreakerBox, BreakerSlot, PlayerInventory } from '../../types/simulation';
+import { useEscapeToClose } from '../../hooks/useGameHotkeys';
 
 interface BreakerBoxModalProps {
   box: BreakerBox;
@@ -45,6 +46,7 @@ export const BreakerBoxModal: React.FC<BreakerBoxModalProps> = ({
   onAction,
   onClose,
 }) => {
+  useEscapeToClose(onClose);
   const slots = Object.values(box.breakers || {});
   const spareCount = inventory?.spareBreakers ?? 0;
 

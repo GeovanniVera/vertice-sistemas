@@ -144,4 +144,50 @@ class PowerAndAcRecoveryIntegrationTest {
         assertTrue(router06.hasPower);
         assertTrue(router06.powered);
     }
+
+    @Test
+    void p11MainPanelHierarchyPropagatesOutageAndAggregatesWatts() {
+        GameRoom room = roomRegistry.createRoom("PWR-TREE-01", "edificio-operando", 301L);
+        WorldState state = room.getWorldState();
+        hardwareEngine.tick(state);
+
+        var mainBox = state.breakerBoxes.get("BOX-MAIN");
+        assertNotNull(mainBox);
+        assertTrue(mainBox.breakers.get("b-B1").loadWatts > 0);
+        assertTrue(mainBox.breakers.get("b-P1").loadWatts > 0);
+        assertTrue(state.powerLinks.stream().anyMatch(p -> "BOX-MAIN".equals(p.fromId)));
+        assertTrue(state.powerLinks.stream().anyMatch(p -> "PDU-B1-01".equals(p.fromId)));
+
+        DeviceState pcVentas = state.devices.get("PC-VENTAS-01");
+        DeviceState pcTi = state.devices.get("PC-TI-01");
+        UpsUnit mdfUps = state.upsUnits.get("UPS-MDF-01");
+        UpsUnit p1Ups = state.upsUnits.get("UPS-P1-IDF");
+
+        assertTrue(pcVentas.hasPower && pcVentas.powered);
+        assertTrue(pcTi.hasPower && pcTi.powered);
+        assertEquals("ONLINE", mdfUps.status);
+
+        // 1. Cut only P1 feeder on BOX-MAIN: P1 PCs drop, P1 UPS goes ON_BATTERY, P2 PC-TI-01 stays UP
+        gameBridge.handleAction(state, room.getLockManager(), "p1", "Inge",
+                "TOGGLE_BREAKER", Map.of("boxId", "BOX-MAIN", "slotId", "b-P1"));
+        assertFalse(pcVentas.hasPower);
+        assertFalse(pcVentas.powered);
+        assertEquals("ON_BATTERY", p1Ups.status);
+        assertTrue(pcTi.hasPower && pcTi.powered);
+        assertEquals("ONLINE", mdfUps.status);
+
+        // Restore P1 feeder
+        gameBridge.handleAction(state, room.getLockManager(), "p1", "Inge",
+                "TOGGLE_BREAKER", Map.of("boxId", "BOX-MAIN", "slotId", "b-P1"));
+        assertTrue(pcVentas.hasPower);
+        assertEquals("ONLINE", p1Ups.status);
+
+        // 2. Cut BOX-MAIN main switch -> ALL floors lose AC (PCs drop, all UPS go ON_BATTERY)
+        assertTrue(gameBridge.handleAction(state, room.getLockManager(), "p1", "Inge",
+                "TOGGLE_MAIN_SWITCH", Map.of("boxId", "BOX-MAIN")).ok());
+        assertFalse(pcVentas.hasPower);
+        assertFalse(pcTi.hasPower);
+        assertEquals("ON_BATTERY", mdfUps.status);
+        assertEquals("ON_BATTERY", p1Ups.status);
+    }
 }

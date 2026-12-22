@@ -294,6 +294,14 @@ public class ScenarioFactory {
             state.faceplates.put("FP-IDF-P3-R" + n, new Faceplate("FP-IDF-P3-R" + n, "IDF-R" + n, "rack", "P3", rightWallX[k], 0, "EMPTY_WALL", null));
         }
 
+        // Root Main Electrical Panel (127/220V building feeder)
+        BreakerBox mainBox = new BreakerBox("BOX-MAIN", "Tablero Principal (127/220V)", "B1", "SUBESTACION", 2, 18);
+        mainBox.breakers.put("b-B1", new BreakerSlot("b-B1", "Alimentador Piso B1", 0, "ON", 0, 20000));
+        mainBox.breakers.put("b-P1", new BreakerSlot("b-P1", "Alimentador Piso P1", 0, "ON", 0, 20000));
+        mainBox.breakers.put("b-P2", new BreakerSlot("b-P2", "Alimentador Piso P2", 0, "ON", 0, 20000));
+        mainBox.breakers.put("b-P3", new BreakerSlot("b-P3", "Alimentador Piso P3", 0, "ON", 0, 20000));
+        state.breakerBoxes.put("BOX-MAIN", mainBox);
+
         // Electrical Breaker Boxes (1 per dept at right wall row 1 y=10, plus IDF rooms & B1 MDF)
         state.breakerBoxes.put("BOX-P1-VEN", makeDeptBreakerBox("BOX-P1-VEN", "CC-VENTAS", "P1", "VENTAS", 16, 10, 10));
         state.breakerBoxes.put("BOX-P1-RH", makeDeptBreakerBox("BOX-P1-RH", "CC-RH", "P1", "RH", 32, 10, 10));
@@ -303,6 +311,8 @@ public class ScenarioFactory {
         state.breakerBoxes.put("BOX-P3-DIR", makeDeptBreakerBox("BOX-P3-DIR", "CC-DIR", "P3", "DIRECCION", 32, 10, 10));
         state.breakerBoxes.put("BOX-B1-ALM", makeDeptBreakerBox("BOX-B1-ALM", "CC-ALMACEN", "B1", "ALMACEN", 16, 2, 2));
         BreakerBox srvBox = new BreakerBox("BOX-B1-SRV", "CC-SERVIDORES", "B1", "SERVIDORES", 32, 18);
+        srvBox.parentBoxId = "BOX-MAIN";
+        srvBox.parentBreakerId = "b-B1";
         srvBox.breakers.put("b1", new BreakerSlot("b1", "UPS / Rack Principal", 21, "ON", 0, 2400));
         srvBox.breakers.put("b2", new BreakerSlot("b2", "Clima / Enfriamiento", 23, "ON", 820, 2400));
         srvBox.breakers.put("b3", new BreakerSlot("b3", "Iluminación MDF", 25, "ON", 210, 1800));
@@ -325,6 +335,8 @@ public class ScenarioFactory {
         // Top IDF Rooms across P1, P2, P3: BreakerBox (32,2), PDU (U10, 1U) + UPS (U11-U12, 2U) inside Rack
         for (String fl : List.of("P1", "P2", "P3")) {
             BreakerBox idfBox = new BreakerBox("BOX-" + fl + "-IDF", "CC-IDF-" + fl, fl, "IDF-" + fl, 32, 2);
+            idfBox.parentBoxId = "BOX-MAIN";
+            idfBox.parentBreakerId = "b-" + fl;
             idfBox.breakers.put("b1", new BreakerSlot("b1", "Switches IDF / UPS", 4, "ON", 0, 2400));
             state.breakerBoxes.put(idfBox.boxId, idfBox);
             UpsUnit idfUps = new UpsUnit("UPS-" + fl + "-IDF", "UPS IDF " + fl, fl, "IDF-" + fl, -1, -1, idfBox.boxId, "b1");
@@ -336,6 +348,36 @@ public class ScenarioFactory {
             PduUnit idfPdu = new PduUnit("PDU-" + fl + "-01", "PDU-" + fl + "-01 (1U)", fl, "RACK-" + fl, 10, "UPS", idfUps.upsId + ":out1");
             idfPdu.connectOutlet("c1", "IDF-" + fl);
             state.pduUnits.put(idfPdu.pduId, idfPdu);
+        }
+
+        // Bind explicit electrical circuit (powerBoxId, powerBreakerId) for every workstation PC
+        for (DeviceState dev : state.devices.values()) {
+            if (!"pc".equals(dev.type) || dev.floor == null) continue;
+            for (BreakerBox box : state.breakerBoxes.values()) {
+                if (!dev.floor.equals(box.floor) || box.room == null || box.room.startsWith("IDF") || "BOX-MAIN".equals(box.boxId)) continue;
+                boolean sameSide = (dev.tx >= 16) == (box.tx >= 20);
+                boolean sameHalf = !"B1".equals(dev.floor) || (dev.ty >= 16) == (box.ty >= 16);
+                if (!sameSide || !sameHalf) continue;
+                dev.powerBoxId = box.boxId;
+                for (BreakerSlot slot : box.breakers.values()) {
+                    if (slot.rowY == dev.ty) {
+                        dev.powerBreakerId = slot.slotId;
+                        break;
+                    }
+                }
+                if (dev.powerBreakerId == null && dev.deviceId != null && dev.deviceId.startsWith("PC-VENTAS-")) {
+                    try {
+                        int n = Integer.parseInt(dev.deviceId.substring("PC-VENTAS-".length()));
+                        int rowIdx = ((n - 1) / 7) + 1;
+                        String sid = "b" + Math.min(6, Math.max(1, rowIdx));
+                        if (box.breakers.containsKey(sid)) dev.powerBreakerId = sid;
+                    } catch (NumberFormatException ignored) {}
+                }
+                if (dev.powerBreakerId == null && !box.breakers.isEmpty()) {
+                    dev.powerBreakerId = box.breakers.keySet().iterator().next();
+                }
+                break;
+            }
         }
 
         if ("vertical-slice-ventas".equals(state.scenarioId)) {
@@ -490,6 +532,8 @@ public class ScenarioFactory {
 
     private BreakerBox makeDeptBreakerBox(String boxId, String label, String floor, String room, int tx, int ty, int firstRowY) {
         BreakerBox box = new BreakerBox(boxId, label, floor, room, tx, ty);
+        box.parentBoxId = "BOX-MAIN";
+        box.parentBreakerId = "b-" + floor;
         int[] rows = firstRowY == 10
                 ? new int[]{10, 12, 14, 18, 20, 22}
                 : new int[]{2, 4, 6, 10, 12, 14};

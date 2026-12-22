@@ -9,7 +9,9 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Models physical hardware health, PDU/VGA connections, thermals, throttling,
@@ -125,15 +127,25 @@ public class HardwareEngine {
         return null;
     }
 
-    /** Single-responsibility check: is a breaker box main switch ON and target slot ON? */
+    /** Recursive check: is a breaker box (and all upstream parent feeders) ON and target slot ON? */
     public boolean isBreakerLineEnergized(WorldState state, String boxId, String breakerId) {
+        return isBreakerLineEnergized(state, boxId, breakerId, new HashSet<>());
+    }
+
+    private boolean isBreakerLineEnergized(WorldState state, String boxId, String breakerId, Set<String> visited) {
         if (state == null || state.breakerBoxes == null || boxId == null) return true;
+        if (!visited.add(boxId)) return false; // cycle guard
         BreakerBox box = state.breakerBoxes.get(boxId);
         if (box == null) return true;
         if (!box.mainSwitchOn) return false;
-        if (breakerId == null || breakerId.isBlank()) return true;
-        BreakerSlot slot = box.breakers != null ? box.breakers.get(breakerId) : null;
-        return slot == null || "ON".equals(slot.status);
+        if (breakerId != null && !breakerId.isBlank()) {
+            BreakerSlot slot = box.breakers != null ? box.breakers.get(breakerId) : null;
+            if (slot != null && !"ON".equals(slot.status)) return false;
+        }
+        if (box.parentBoxId != null && !box.parentBoxId.isBlank()) {
+            return isBreakerLineEnergized(state, box.parentBoxId, box.parentBreakerId, visited);
+        }
+        return true;
     }
 
     /** Single-responsibility check: is an UPS delivering AC/battery power? */
@@ -239,14 +251,16 @@ public class HardwareEngine {
         return isBreakerLineEnergized(state, boxId, "b1");
     }
 
-    /** Resolves PC workstation line supply directly from its floor breaker slot. */
+    /** Resolves PC workstation line supply directly from its explicit or inferred floor breaker slot. */
     private boolean resolvePcLineEnergized(WorldState state, DeviceState dev) {
         if (state == null || state.breakerBoxes == null || state.breakerBoxes.isEmpty()) return true;
+        if (dev.powerBoxId != null && !dev.powerBoxId.isBlank()) {
+            return isBreakerLineEnergized(state, dev.powerBoxId, dev.powerBreakerId);
+        }
         BreakerBox pcBox = findDeptBoxForPc(state, dev);
         if (pcBox == null) return true;
-        if (!pcBox.mainSwitchOn) return false;
         BreakerSlot slot = findBreakerSlotForPc(pcBox, dev);
-        return slot == null || "ON".equals(slot.status);
+        return isBreakerLineEnergized(state, pcBox.boxId, slot != null ? slot.slotId : null);
     }
 
     /** Unified dispatcher: routes to Rack (UPS -> PDU) or PC (Breaker) line resolution. */
@@ -413,11 +427,9 @@ public class HardwareEngine {
                     boxId = parts[0];
                     breakerId = parts[1];
                 }
-                BreakerBox box = (state.breakerBoxes != null && boxId != null) ? state.breakerBoxes.get(boxId) : null;
-                BreakerSlot slot = (box != null && breakerId != null) ? box.breakers.get(breakerId) : null;
                 boolean hasInputConn = boxId != null && !boxId.isBlank() && breakerId != null && !breakerId.isBlank();
                 boolean acOk = !ups.internalBreakerTripped && (hasInputConn
-                        ? (box == null || (box.mainSwitchOn && (slot == null || "ON".equals(slot.status))))
+                        ? isBreakerLineEnergized(state, boxId, breakerId)
                         : (ups.inputBreakerId == null || ups.inputBreakerId.isBlank() ? false : true));
                 if (ups.inputBreakerId == null && boxId == null) {
                     acOk = false;
@@ -543,6 +555,7 @@ public class HardwareEngine {
             applyDevicePowerStates(state);
         }
         recomputeBreakerLoadsAndOverloads(state);
+        recomputePowerLinks(state);
     }
 
     private void applyDevicePowerStates(WorldState state) {
@@ -580,14 +593,26 @@ public class HardwareEngine {
         }
 
         boolean trippedAny = false;
+        // Pass 1: compute loads for leaf BreakerBoxes (skip root boxes that aggregate child boxes)
+        Set<String> parentBoxIds = new HashSet<>();
+        for (BreakerBox b : state.breakerBoxes.values()) {
+            if (b.parentBoxId != null && !b.parentBoxId.isBlank()) {
+                parentBoxIds.add(b.parentBoxId);
+            }
+        }
+
         for (BreakerBox box : state.breakerBoxes.values()) {
+            if (parentBoxIds.contains(box.boxId)) continue;
             for (BreakerSlot slot : box.breakers.values()) {
                 boolean isNonItFacility = "BOX-B1-SRV".equals(box.boxId)
                         && ("b2".equals(slot.slotId) || "b3".equals(slot.slotId));
                 if (isNonItFacility) {
+                    if (!isBreakerLineEnergized(state, box.boxId, slot.slotId)) {
+                        slot.loadWatts = 0;
+                    }
                     continue;
                 }
-                if (!box.mainSwitchOn || !"ON".equals(slot.status)) {
+                if (!isBreakerLineEnergized(state, box.boxId, slot.slotId)) {
                     slot.loadWatts = 0;
                     continue;
                 }
@@ -596,9 +621,13 @@ public class HardwareEngine {
                 // Add operational PCs assigned to this (box, slot)
                 for (DeviceState dev : state.devices.values()) {
                     if ("pc".equals(dev.type) && dev.floor != null) {
-                        BreakerBox pcBox = findDeptBoxForPc(state, dev);
+                        BreakerBox pcBox = (dev.powerBoxId != null && state.breakerBoxes.containsKey(dev.powerBoxId))
+                                ? state.breakerBoxes.get(dev.powerBoxId)
+                                : findDeptBoxForPc(state, dev);
                         if (pcBox == box) {
-                            BreakerSlot pcSlot = findBreakerSlotForPc(box, dev);
+                            BreakerSlot pcSlot = (dev.powerBreakerId != null && box.breakers.containsKey(dev.powerBreakerId))
+                                    ? box.breakers.get(dev.powerBreakerId)
+                                    : findBreakerSlotForPc(box, dev);
                             if (pcSlot == slot) {
                                 watts += getDeviceWatts(dev);
                             }
@@ -626,19 +655,147 @@ public class HardwareEngine {
             }
         }
 
+        // Pass 2: aggregate child BreakerBox loads into parent boxes (e.g. BOX-MAIN)
+        for (String parentId : parentBoxIds) {
+            BreakerBox parent = state.breakerBoxes.get(parentId);
+            if (parent == null) continue;
+            for (BreakerSlot slot : parent.breakers.values()) {
+                if (!isBreakerLineEnergized(state, parent.boxId, slot.slotId)) {
+                    slot.loadWatts = 0;
+                    continue;
+                }
+                int watts = 0;
+                for (BreakerBox child : state.breakerBoxes.values()) {
+                    if (parent.boxId.equals(child.parentBoxId) && slot.slotId.equals(child.parentBreakerId)) {
+                        for (BreakerSlot childSlot : child.breakers.values()) {
+                            watts += childSlot.loadWatts;
+                        }
+                    }
+                }
+                slot.loadWatts = watts;
+                if (slot.loadWatts > slot.maxWatts) {
+                    slot.status = "TRIPPED";
+                    slot.loadWatts = 0;
+                    trippedAny = true;
+                    MonitoringEngine.appendEvent(state, String.format(
+                            "[tick=%d] SOBRECARGA: %s (%s) disparado (TRIPPED) — carga %dW > %dW.",
+                            state.tickCount, parent.label, slot.label, watts, slot.maxWatts));
+                }
+            }
+        }
+
         if (trippedAny) {
             // Propagate immediate power cut to downstream UPS and devices
             if (state.upsUnits != null) {
                 for (UpsUnit ups : state.upsUnits.values()) {
-                    BreakerBox box = state.breakerBoxes.get(ups.connectedBoxId);
-                    BreakerSlot slot = box != null ? box.breakers.get(ups.connectedBreakerId) : null;
-                    boolean acOk = box == null || (box.mainSwitchOn && (slot == null || "ON".equals(slot.status)));
+                    boolean acOk = isBreakerLineEnergized(state, ups.connectedBoxId, ups.connectedBreakerId);
                     if (!acOk && !"OFF".equals(ups.status) && !"FAULT".equals(ups.status)) {
                         ups.status = ups.batteryPct <= 25.0 ? "CRITICAL" : "ON_BATTERY";
                     }
                 }
             }
             applyDevicePowerStates(state);
+        }
+    }
+
+    public void recomputePowerLinks(WorldState state) {
+        if (state == null) return;
+        if (state.powerLinks == null) {
+            state.powerLinks = new ArrayList<>();
+        } else {
+            state.powerLinks.clear();
+        }
+
+        // 1. Parent BreakerBox -> Child BreakerBox (e.g. BOX-MAIN:b-P1 -> BOX-P1-VEN:AC-IN)
+        if (state.breakerBoxes != null) {
+            for (BreakerBox box : state.breakerBoxes.values()) {
+                if (box.parentBoxId == null || box.parentBoxId.isBlank()) continue;
+                boolean up = isBreakerLineEnergized(state, box.parentBoxId, box.parentBreakerId);
+                String fromPort = box.parentBreakerId != null ? box.parentBreakerId : "main";
+                state.powerLinks.add(new PowerLinkEdge(
+                        "pwr-" + box.parentBoxId + "-" + box.boxId,
+                        box.parentBoxId, fromPort, box.boxId, "AC-IN", up,
+                        box.parentBoxId + ":" + fromPort + " → " + box.label));
+            }
+        }
+
+        // 2. BreakerBox -> UPS, and direct UPS -> Device (excluding PDUs handled in step 3)
+        if (state.upsUnits != null) {
+            for (UpsUnit ups : state.upsUnits.values()) {
+                if (ups.connectedBoxId != null && !ups.connectedBoxId.isBlank()) {
+                    boolean acOk = isBreakerLineEnergized(state, ups.connectedBoxId, ups.connectedBreakerId);
+                    String fromPort = ups.connectedBreakerId != null ? ups.connectedBreakerId : "main";
+                    state.powerLinks.add(new PowerLinkEdge(
+                            "pwr-" + ups.connectedBoxId + "-" + ups.upsId,
+                            ups.connectedBoxId, fromPort, ups.upsId, "AC-IN", acOk,
+                            ups.connectedBoxId + ":" + fromPort + " → " + ups.upsId));
+                }
+                if (ups.outlets != null) {
+                    boolean upsUp = isUpsSupplyActive(ups);
+                    for (UpsOutlet o : ups.outlets) {
+                        if (o.connectedDeviceId == null || o.connectedDeviceId.isBlank()) continue;
+                        if (state.pduUnits != null && state.pduUnits.containsKey(o.connectedDeviceId)) continue;
+                        String baseId = baseDeviceId(o.connectedDeviceId);
+                        DeviceState dev = state.devices != null ? state.devices.get(baseId) : null;
+                        if (dev == null) continue;
+                        String toPort = o.connectedDeviceId.contains(":") ? o.connectedDeviceId.split(":", 2)[1] : "psuA";
+                        state.powerLinks.add(new PowerLinkEdge(
+                                "pwr-" + ups.upsId + "-" + o.outletId + "-" + baseId,
+                                ups.upsId, o.outletId, baseId, toPort, upsUp && dev.hasPower,
+                                ups.upsId + ":" + o.outletId + " → " + o.connectedDeviceId));
+                    }
+                }
+            }
+        }
+
+        // 3. UPS/Breaker -> PDU -> Device
+        if (state.pduUnits != null) {
+            for (PduUnit pdu : state.pduUnits.values()) {
+                if (pdu.sourceRef != null && pdu.sourceRef.contains(":")) {
+                    String[] parts = pdu.sourceRef.split(":", 2);
+                    boolean srcUp = "UPS".equals(pdu.sourceType)
+                            ? (state.upsUnits != null && isUpsSupplyActive(state.upsUnits.get(parts[0])))
+                            : isBreakerLineEnergized(state, parts[0], parts[1]);
+                    state.powerLinks.add(new PowerLinkEdge(
+                            "pwr-" + parts[0] + "-" + pdu.pduId,
+                            parts[0], parts[1], pdu.pduId, "AC-IN", srcUp,
+                            pdu.sourceRef + " → " + pdu.pduId));
+                }
+                if (pdu.outlets != null) {
+                    boolean pduUp = isPduEnergized(state, pdu);
+                    for (PduOutlet o : pdu.outlets) {
+                        if (o.connectedDeviceId == null || o.connectedDeviceId.isBlank()) continue;
+                        String baseId = baseDeviceId(o.connectedDeviceId);
+                        DeviceState dev = state.devices != null ? state.devices.get(baseId) : null;
+                        if (dev == null) continue;
+                        String toPort = o.connectedDeviceId.contains(":") ? o.connectedDeviceId.split(":", 2)[1] : "psuA";
+                        state.powerLinks.add(new PowerLinkEdge(
+                                "pwr-" + pdu.pduId + "-" + o.outletId + "-" + baseId,
+                                pdu.pduId, o.outletId, baseId, toPort, pduUp && dev.hasPower,
+                                pdu.pduId + ":" + o.outletId + " → " + o.connectedDeviceId));
+                    }
+                }
+            }
+        }
+
+        // 4. BreakerBox -> PC
+        if (state.devices != null && state.breakerBoxes != null) {
+            for (DeviceState dev : state.devices.values()) {
+                if (!"pc".equals(dev.type)) continue;
+                BreakerBox box = (dev.powerBoxId != null && state.breakerBoxes.containsKey(dev.powerBoxId))
+                        ? state.breakerBoxes.get(dev.powerBoxId)
+                        : findDeptBoxForPc(state, dev);
+                if (box == null) continue;
+                BreakerSlot slot = (dev.powerBreakerId != null && box.breakers.containsKey(dev.powerBreakerId))
+                        ? box.breakers.get(dev.powerBreakerId)
+                        : findBreakerSlotForPc(box, dev);
+                String slotId = slot != null ? slot.slotId : "main";
+                boolean up = isBreakerLineEnergized(state, box.boxId, slot != null ? slot.slotId : null) && dev.hasPower;
+                state.powerLinks.add(new PowerLinkEdge(
+                        "pwr-" + box.boxId + "-" + dev.deviceId,
+                        box.boxId, slotId, dev.deviceId, "AC", up,
+                        box.label + ":" + slotId + " → " + dev.deviceId));
+            }
         }
     }
 

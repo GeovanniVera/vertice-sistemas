@@ -42,6 +42,31 @@ public class DeviceModel {
         public Map<String, WorkstationDesk> desks = new LinkedHashMap<>();
         public Map<String, RackModel> racks = new LinkedHashMap<>();
         public List<L1LinkPath> l1Links = new ArrayList<>();
+        public List<PowerLinkEdge> powerLinks = new ArrayList<>();
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class PowerLinkEdge {
+        public String linkId;
+        public String fromId;
+        public String fromPort;
+        public String toId;
+        public String toPort;
+        public boolean energized;
+        public String note;
+
+        public PowerLinkEdge() {}
+
+        public PowerLinkEdge(String linkId, String fromId, String fromPort,
+                             String toId, String toPort, boolean energized, String note) {
+            this.linkId = linkId;
+            this.fromId = fromId;
+            this.fromPort = fromPort;
+            this.toId = toId;
+            this.toPort = toPort;
+            this.energized = energized;
+            this.note = note;
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -427,6 +452,8 @@ public class DeviceModel {
         public boolean psuSwitch = true;   // Rear PSU physical I/O rocker switch
         public boolean hasPower = true;    // Real electrical supply from BreakerBox -> UPS -> PDU -> PSU
         public boolean pduConnected = true;
+        public String powerBoxId;     // Explicit BreakerBox ID for workstation PCs
+        public String powerBreakerId; // Explicit BreakerSlot ID for workstation PCs
         public boolean psuAOn = true;      // Dual PSU slot A (used by SW-CORE)
         public boolean psuBOn = true;      // Dual PSU slot B (used by SW-CORE)
         public boolean vgaConnected = false;
@@ -675,6 +702,8 @@ public class DeviceModel {
         public String room;        // VENTAS, RH, TI, SERVIDORES, etc.
         public int tx;             // 16 or 32
         public int ty;             // 2 or 18
+        public String parentBoxId;     // e.g. BOX-MAIN
+        public String parentBreakerId; // e.g. b-P1
         public boolean mainSwitchOn = true;
         public Map<String, BreakerSlot> breakers = new LinkedHashMap<>();
 

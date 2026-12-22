@@ -4,6 +4,7 @@ import {
   Faceplate,
   L1LinkPath,
   NetInterface,
+  PowerLinkEdge,
   UpsUnit,
 } from '../../types/simulation';
 
@@ -69,10 +70,11 @@ export function buildTopologyEdges(params: {
   devices: Record<string, DeviceState>;
   faceplates: Record<string, Faceplate>;
   l1Links?: L1LinkPath[];
+  powerLinks?: PowerLinkEdge[];
   upsUnits: Record<string, UpsUnit>;
   breakerBoxes: Record<string, BreakerBox>;
 }): TopoEdge[] {
-  const { devices, faceplates, l1Links, upsUnits, breakerBoxes } = params;
+  const { devices, faceplates, l1Links, powerLinks, upsUnits, breakerBoxes } = params;
   const edges: TopoEdge[] = [];
   const seenDirect = new Set<string>();
 
@@ -307,8 +309,23 @@ export function buildTopologyEdges(params: {
     }
   }
 
-  // 4. Power topology: BreakerBox -> UPS -> Devices
-  for (const ups of Object.values(upsUnits)) {
+  // 4. Power topology: authoritative powerLinks (MainPanel -> BreakerBox -> UPS -> PDU -> Devices)
+  if (powerLinks && powerLinks.length > 0) {
+    for (const pwr of powerLinks) {
+      edges.push({
+        id: pwr.linkId,
+        fromId: pwr.fromId,
+        fromPort: pwr.fromPort,
+        toId: pwr.toId,
+        toPort: pwr.toPort,
+        layer: 'power',
+        status: pwr.energized ? 'LINK_UP' : 'DISCONNECTED',
+        note: pwr.note || undefined,
+      });
+    }
+  } else {
+    // Legacy fallback: BreakerBox -> UPS -> Devices
+    for (const ups of Object.values(upsUnits)) {
     const box = breakerBoxes[ups.connectedBoxId];
     if (box) {
       const slot = box.breakers?.[ups.connectedBreakerId];
@@ -366,6 +383,7 @@ export function buildTopologyEdges(params: {
         status: up ? 'LINK_UP' : 'DISCONNECTED',
       });
     }
+  }
   }
 
   return edges;

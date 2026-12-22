@@ -86,6 +86,8 @@ export interface DeviceState {
   psuSwitch?: boolean;
   hasPower?: boolean;
   pduConnected: boolean;
+  powerBoxId?: string | null;
+  powerBreakerId?: string | null;
   psuAOn?: boolean;
   psuBOn?: boolean;
   vgaConnected: boolean;
@@ -315,6 +317,16 @@ export interface L1LinkPath {
   note?: string | null;
 }
 
+export interface PowerLinkEdge {
+  linkId: string;
+  fromId: string;
+  fromPort: string;
+  toId: string;
+  toPort: string;
+  energized: boolean;
+  note?: string | null;
+}
+
 export interface WorldState {
   roomCode: string;
   scenarioId: string;
@@ -344,6 +356,7 @@ export interface WorldState {
   desks?: Record<string, WorkstationDesk>;
   racks?: Record<string, RackModel>;
   l1Links?: L1LinkPath[];
+  powerLinks?: PowerLinkEdge[];
 }
 
 export interface WorkstationDesk {
@@ -378,6 +391,8 @@ export interface BreakerBox {
   room: string;
   tx: number;
   ty: number;
+  parentBoxId?: string | null;
+  parentBreakerId?: string | null;
   mainSwitchOn: boolean;
   breakers: Record<string, BreakerSlot>;
 }

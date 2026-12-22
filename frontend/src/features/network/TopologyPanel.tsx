@@ -18,6 +18,8 @@ import {
   Faceplate,
   L1LinkPath,
   LockInfo,
+  PduUnit,
+  PowerLinkEdge,
   RackModel,
   UpsUnit,
 } from '../../types/simulation';
@@ -36,7 +38,9 @@ interface TopologyPanelProps {
   devices: Record<string, DeviceState>;
   faceplates?: Record<string, Faceplate>;
   l1Links?: L1LinkPath[];
+  powerLinks?: PowerLinkEdge[];
   upsUnits?: Record<string, UpsUnit>;
+  pduUnits?: Record<string, PduUnit>;
   breakerBoxes?: Record<string, BreakerBox>;
   racks?: Record<string, RackModel>;
   locks: Record<string, LockInfo>;
@@ -50,7 +54,9 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
   devices,
   faceplates = {},
   l1Links,
+  powerLinks,
   upsUnits = {},
+  pduUnits = {},
   breakerBoxes = {},
 }) => {
   const [floorFilter, setFloorFilter] = useState<FloorFilter>('ALL');
@@ -129,8 +135,8 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
 
   const allDevices = useMemo(() => Object.values(devices || {}), [devices]);
   const rawEdges = useMemo(
-    () => buildTopologyEdges({ devices, faceplates, l1Links, upsUnits, breakerBoxes }),
-    [devices, faceplates, l1Links, upsUnits, breakerBoxes]
+    () => buildTopologyEdges({ devices, faceplates, l1Links, powerLinks, upsUnits, breakerBoxes }),
+    [devices, faceplates, l1Links, powerLinks, upsUnits, breakerBoxes]
   );
 
   const pingResult = useMemo(() => {
@@ -174,13 +180,14 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
         devices,
         faceplates,
         upsUnits,
+        pduUnits,
         breakerBoxes,
         floorFilter,
         showPower,
         expandedGroups,
         customPositions,
       }),
-    [allDevices, devices, faceplates, upsUnits, breakerBoxes, floorFilter, showPower, expandedGroups, customPositions]
+    [allDevices, devices, faceplates, upsUnits, pduUnits, breakerBoxes, floorFilter, showPower, expandedGroups, customPositions]
   );
 
   const visibleEdges = useMemo(
@@ -196,6 +203,7 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
 
   const renderNodeIcon = (node: CanvasNode) => {
     if (node.kind === 'ups') return <BatteryCharging size={14} color={node.powered ? '#4ade80' : '#ef4444'} />;
+    if (node.kind === 'pdu') return <Zap size={14} color={node.powered ? '#f59e0b' : '#ef4444'} />;
     if (node.kind === 'breaker') return <Zap size={14} color={node.powered ? '#facc15' : '#ef4444'} />;
     if (node.kind === 'fp_group') return <ChevronRight size={14} color="#38bdf8" />;
     const d = node.device!;

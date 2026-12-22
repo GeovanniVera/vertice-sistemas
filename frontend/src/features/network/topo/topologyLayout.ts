@@ -2,6 +2,7 @@ import {
   BreakerBox,
   DeviceState,
   Faceplate,
+  PduUnit,
   UpsUnit,
 } from '../../../types/simulation';
 import { LinkLayer, TopoEdge } from '../topologyGraph';
@@ -15,13 +16,14 @@ export interface CanvasNode {
   label: string;
   sublabel: string;
   floor: string;
-  kind: 'device' | 'ups' | 'breaker' | 'fp_group';
+  kind: 'device' | 'ups' | 'pdu' | 'breaker' | 'fp_group';
   x: number;
   y: number;
   powered: boolean;
   hasPower: boolean;
   device?: DeviceState;
   ups?: UpsUnit;
+  pdu?: PduUnit;
   breaker?: BreakerBox;
   childDeviceIds?: string[];
   expanded?: boolean;
@@ -42,6 +44,7 @@ interface BuildLayoutParams {
   devices: Record<string, DeviceState>;
   faceplates: Record<string, Faceplate>;
   upsUnits: Record<string, UpsUnit>;
+  pduUnits?: Record<string, PduUnit>;
   breakerBoxes: Record<string, BreakerBox>;
   floorFilter: FloorFilter;
   showPower: boolean;
@@ -66,6 +69,7 @@ export function buildTopologyLayout({
   devices,
   faceplates,
   upsUnits,
+  pduUnits = {},
   breakerBoxes,
   floorFilter,
   showPower,
@@ -86,24 +90,31 @@ export function buildTopologyLayout({
       .sort((a, b) => INFRA_ORDER(a) - INFRA_ORDER(b) || a.deviceId.localeCompare(b.deviceId));
     const pcs = floorDevs.filter((d) => d.type === 'pc');
 
-    let infraX = showPower ? 260 : 40;
+    let infraX = showPower ? 430 : 40;
     const infraY = cursorY + 28;
 
     if (showPower) {
       const floorBoxes = Object.values(breakerBoxes).filter((b) => b.floor === fl);
       const floorUps = Object.values(upsUnits).filter((u) => u.floor === fl);
+      const floorPdus = Object.values(pduUnits).filter((p) => p.floor === fl);
       floorBoxes.forEach((b, i) => {
-        const allOn = b.mainSwitchOn && Object.values(b.breakers || {}).some((s) => s.status === 'ON');
+        const parentBox = b.parentBoxId ? breakerBoxes[b.parentBoxId] : null;
+        const parentSlot =
+          parentBox && b.parentBreakerId ? parentBox.breakers?.[b.parentBreakerId] : null;
+        const parentUp = !parentBox || (parentBox.mainSwitchOn && (!parentSlot || parentSlot.status === 'ON'));
+        const allOn =
+          parentUp && b.mainSwitchOn && Object.values(b.breakers || {}).some((s) => s.status === 'ON');
+        const totalWatts = Object.values(b.breakers || {}).reduce((sum, s) => sum + (s.loadWatts ?? 0), 0);
         const node: CanvasNode = {
           id: b.boxId,
           label: b.label,
-          sublabel: `${b.boxId} · ${b.mainSwitchOn ? 'MAIN ON' : 'MAIN OFF'}`,
+          sublabel: `${b.boxId} · ${parentUp && b.mainSwitchOn ? `${totalWatts}W` : 'SIN AC'}`,
           floor: fl,
           kind: 'breaker',
           x: 24,
           y: infraY + i * 64,
           powered: allOn,
-          hasPower: b.mainSwitchOn,
+          hasPower: parentUp && b.mainSwitchOn,
           breaker: b,
         };
         list.push(node);
@@ -117,11 +128,28 @@ export function buildTopologyLayout({
           sublabel: `${u.status} · ${u.batteryPct.toFixed(0)}% · ${u.loadWatts ?? 0}W`,
           floor: fl,
           kind: 'ups',
-          x: 140,
+          x: 160,
           y: infraY + i * 64,
           powered: up,
           hasPower: up,
           ups: u,
+        };
+        list.push(node);
+        map.set(node.id, node);
+      });
+      floorPdus.forEach((p, i) => {
+        const up = p.powerOn && !p.tripped;
+        const node: CanvasNode = {
+          id: p.pduId,
+          label: p.pduId,
+          sublabel: `${p.tripped ? 'TRIPPED' : p.powerOn ? 'ON' : 'OFF'} · ${p.loadWatts ?? 0}W`,
+          floor: fl,
+          kind: 'pdu',
+          x: 296,
+          y: infraY + i * 64,
+          powered: up,
+          hasPower: up,
+          pdu: p,
         };
         list.push(node);
         map.set(node.id, node);
@@ -174,7 +202,7 @@ export function buildTopologyLayout({
         fpGroups.set(`UNGROUPED-${fl}`, { label: 'Sin Roseta', pcs: ungrouped });
       }
 
-      let gx = showPower ? 260 : 40;
+      let gx = showPower ? 430 : 40;
       let gy = infraY + 120;
       const autoExpand = pcs.length <= 4;
 
@@ -203,7 +231,7 @@ export function buildTopologyLayout({
           }
           gx += 160;
           if (gx > 1020) {
-            gx = showPower ? 260 : 40;
+            gx = showPower ? 430 : 40;
             gy += 78;
           }
         } else {
@@ -227,7 +255,7 @@ export function buildTopologyLayout({
             map.set(node.id, node);
             gx += 148;
             if (gx > 1020) {
-              gx = showPower ? 260 : 40;
+              gx = showPower ? 430 : 40;
               gy += 74;
             }
           }
@@ -239,7 +267,8 @@ export function buildTopologyLayout({
     if (showPower) {
       const powerCount = Math.max(
         Object.values(breakerBoxes).filter((b) => b.floor === fl).length,
-        Object.values(upsUnits).filter((u) => u.floor === fl).length
+        Object.values(upsUnits).filter((u) => u.floor === fl).length,
+        Object.values(pduUnits).filter((p) => p.floor === fl).length
       );
       rowBottom = Math.max(rowBottom, infraY + powerCount * 64 + 30);
     }

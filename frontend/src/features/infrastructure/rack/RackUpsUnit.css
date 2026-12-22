@@ -1,0 +1,439 @@
+/* UPS-2U Hardware Front & Rear Chassis (Realistic APC/Eaton style) */
+
+.ups-front-chassis {
+  display: flex;
+  min-height: 186px;
+  background: #15171a;
+  border: 2px solid #555c64;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.ups-ear {
+  width: 32px;
+  background: linear-gradient(90deg, #6e757c, #9aa1a8, #6e757c);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 0;
+  flex-shrink: 0;
+}
+
+.ups-ear-label {
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: #11161d;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  letter-spacing: 0.06em;
+}
+
+.ups-screw {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d6dbe0, #4a5057);
+  border: 1px solid #2b3036;
+}
+
+.ups-front-body {
+  flex: 1;
+  padding: 10px 12px;
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.ups-cover-btn {
+  flex: 1;
+  border: 1px solid #3c4248;
+  border-radius: 6px;
+  color: #cfd5db;
+  background: repeating-linear-gradient(90deg, #1c1f23 0 8px, #0a0c0e 8px 14px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ups-cover-btn span {
+  background: #15171a;
+  border: 1px solid #474e56;
+  padding: 9px 14px;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.ups-cover-btn:hover span {
+  border-color: #9cc9ff;
+  color: #ffffff;
+}
+
+.ups-bat-bay {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  background: #07080a;
+  border-radius: 4px;
+  padding: 7px;
+  border: 1px solid #2b3036;
+}
+
+.ups-bat-card {
+  flex: 1;
+  border-radius: 4px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ups-bat-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+}
+
+.ups-bat-mid {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.72rem;
+  color: #cfd5db;
+}
+
+.ups-plug-icon {
+  width: 26px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.ups-bat-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.ups-btn-primary {
+  flex: 1;
+  height: 30px;
+  border: 0;
+  border-radius: 4px;
+  background: #e8ebee;
+  color: #111;
+  font-weight: 700;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.ups-btn-ghost {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #6b727a;
+  border-radius: 4px;
+  background: transparent;
+  color: #fff;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.ups-close-cover {
+  width: 58px;
+  border: 1px solid #555c64;
+  border-radius: 4px;
+  background: #22262a;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* LCD & Controls */
+.ups-lcd {
+  width: 245px;
+  padding: 10px 12px;
+  color: #06231d;
+  border: 6px solid #08090a;
+  border-radius: 8px;
+  font-family: "Courier New", Courier, monospace;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.ups-lcd-mode {
+  font-size: 1rem;
+  line-height: 1.1;
+}
+
+.ups-lcd-lines {
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.ups-lcd-footer {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.68rem;
+}
+
+.ups-controls {
+  width: 174px;
+  padding: 8px;
+  background: #22262b;
+  border: 1px solid #474e56;
+  border-radius: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  align-content: space-between;
+  flex-shrink: 0;
+}
+
+.ups-ctrl-btn {
+  height: 36px;
+  border-radius: 6px;
+  background: #101215;
+  color: #fff;
+  border: 1px solid #777f88;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ups-ctrl-pwr {
+  border-radius: 24px;
+  border-width: 3px;
+}
+
+.ups-ctrl-nav {
+  height: 30px;
+  background: #343a41;
+}
+
+.ups-leds {
+  grid-column: 1 / 3;
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.58rem;
+  text-align: center;
+  color: #cfd5db;
+}
+
+.ups-led-dot {
+  display: block;
+  margin: 0 auto 3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+}
+
+/* REAR CHASSIS */
+.ups-rear-wrap {
+  background: #1c2127;
+  border: 1px solid #3c4248;
+  border-radius: 10px;
+  padding: 18px 22px;
+  color: #eef1f4;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.ups-rear-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.ups-chassis-rear {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  min-height: 195px;
+  padding: 14px 20px;
+  background: linear-gradient(#b9bfc5, #949ba2);
+  color: #14171a;
+  border-radius: 4px;
+  border: 2px solid #60676e;
+  position: relative;
+  flex-wrap: wrap;
+}
+
+.ups-fan {
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, #111 0 7px, #6d747b 7px 11px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ups-fan span {
+  background: #111;
+  color: #fff;
+  border-radius: 20px;
+  padding: 5px 10px;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.ups-ac-block {
+  width: 140px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.ups-outlet-btn {
+  position: relative;
+  width: 86px;
+  height: 94px;
+  background: #e9e6dc;
+  border: 4px solid #4a5057;
+  border-radius: 12px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ups-slots {
+  display: flex;
+  gap: 18px;
+}
+
+.ups-slot-l {
+  width: 6px;
+  height: 22px;
+  background: #111;
+  border-radius: 1px;
+}
+
+.ups-slot-r {
+  width: 6px;
+  height: 28px;
+  background: #111;
+  border-radius: 1px;
+}
+
+.ups-ground {
+  width: 16px;
+  height: 16px;
+  border-radius: 50% 50% 4px 4px;
+  background: #111;
+  margin-top: 8px;
+}
+
+.ups-ac-plug {
+  position: absolute;
+  inset: 5px;
+  border-radius: 24px 24px 10px 10px;
+  background: #17191c;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 5px 10px rgba(0, 0, 0, 0.5);
+}
+
+.ups-brk-btn {
+  margin-top: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 18px;
+  border: 2px solid #2b3036;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ups-out-block {
+  width: 118px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.ups-plug-cap {
+  position: absolute;
+  inset: 5px;
+  border-radius: 10px;
+  background: #17191c;
+  box-shadow: 0 5px 10px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+}
+
+.ups-cable-tail {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 78px;
+  width: 14px;
+  height: 76px;
+  border-radius: 8px;
+  z-index: 3;
+}
+
+.ups-cable-tag {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 138px;
+  width: 102px;
+  padding: 3px 4px;
+  background: #fff;
+  color: #111;
+  border-radius: 3px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  z-index: 4;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ups-tray {
+  margin-top: 52px;
+}
+
+.ups-cables-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ups-cable-pill {
+  height: 38px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 20px;
+  background: #15171a;
+  color: #fff;
+  border: 2px solid #555c64;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ups-cable-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}

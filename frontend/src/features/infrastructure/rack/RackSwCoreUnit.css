@@ -1,0 +1,158 @@
+/* SW-CORE (MDF Core Layer 2 Switch - 24x 1G RJ45 + 8x 10G SFP+ + Dual PSU) */
+
+.swc-chasis {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 2px solid #60676e;
+  border-radius: 4px;
+  border-inline: 22px solid #8d949b;
+  background: #1b252d;
+  color: #eef1f4;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.swc-atras {
+  background: #949ba2;
+  color: #111;
+  justify-content: space-between;
+}
+
+.swc-sys {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.swc-sys-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.swc-con-btn {
+  margin-top: 3px;
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #fff;
+  background: #15171a;
+  border: 2px solid #555c64;
+  border-radius: 4px;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.swc-con-btn.active {
+  border-color: #4fc3ff;
+  color: #bae6fd;
+}
+
+.swc-puertos {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(28px, 1fr));
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.swc-sfps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(36px, 1fr));
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.swc-p {
+  padding: 2px 1px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  color: #eef1f4;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.swc-p:hover {
+  border-color: #64748b;
+}
+
+.swc-p.sel {
+  border-color: #4fc3ff;
+  background: rgba(79, 195, 255, 0.12);
+}
+
+.swc-led {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3a444c;
+}
+
+.swc-p .swc-led {
+  display: block;
+  margin: 0 auto 2px;
+}
+
+.swc-led.ok {
+  background: #3fd28b;
+}
+
+.swc-led.x {
+  background: #ffb347;
+}
+
+.swc-led.mal {
+  background: #ff4d5e;
+}
+
+.swc-jack {
+  display: block;
+  width: 22px;
+  height: 20px;
+  margin: 0 auto 2px;
+  background: #000;
+  border: 2px solid #aab2b9;
+}
+
+.swc-c14 {
+  width: 96px;
+  height: 62px;
+  border-radius: 6px 6px 20px 20px;
+  background: #08090a;
+  color: #fff;
+  border: 2px solid #555c64;
+  font-weight: 700;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.swc-c14.on {
+  border-color: #3fd28b;
+}
+
+.swc-fan {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: repeating-radial-gradient(#111 0 6px, #6d747b 6px 9px);
+  flex-shrink: 0;
+}
+
+.swc-console-box {
+  margin-top: 6px;
+  background: #0f1317;
+  border: 1px solid #3c4248;
+  border-radius: 5px;
+  padding: 10px 12px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: #8fe3c4;
+  white-space: pre-wrap;
+}

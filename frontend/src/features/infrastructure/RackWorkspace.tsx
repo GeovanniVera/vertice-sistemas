@@ -1,12 +1,19 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Cable } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Cable, Monitor } from 'lucide-react';
 import {
+  AssetTrace,
+  BreakerBox,
+  CatalogItem,
   DeviceState,
   Faceplate,
+  PduUnit,
   PendingCable,
+  PendingUsb,
   RackModel,
   UpsUnit,
+  WorldState,
 } from '../../types/simulation';
+import { DesktopOsModal, NavResult } from '../os/DesktopOsModal';
 import {
   buildAvailableRearTargets,
   buildRearPatchMap,
@@ -21,6 +28,9 @@ import { RackEar } from './rack/RackPortButton';
 import { RackDeviceUnit } from './rack/RackDeviceUnit';
 import { RackRearView } from './rack/RackRearView';
 import { RackPortInspector } from './rack/RackPortInspector';
+import { RackUpsRearPanel, RackUpsUnit } from './rack/RackUpsUnit';
+import { RackPduUnit } from './rack/RackPduUnit';
+import { useTwoPointConnection } from './rack/useTwoPointConnection';
 
 interface RackWorkspaceProps {
   activeFloor: 'B1' | 'P1' | 'P2' | 'P3';
@@ -29,10 +39,22 @@ interface RackWorkspaceProps {
   devices: Record<string, DeviceState>;
   faceplates: Record<string, Faceplate>;
   upsUnits?: Record<string, UpsUnit>;
+  pduUnits?: Record<string, PduUnit>;
+  breakerBoxes?: Record<string, BreakerBox>;
+  worldState?: WorldState;
+  catalog?: CatalogItem[];
+  navResult?: NavResult | null;
+  loginStatus?: { ok: boolean; message: string; seq: number } | null;
+  lastTermOutput?: { deviceId: string; output: string; seq: number } | null;
+  onNavigate?: (sourceDeviceId: string, url: string) => void;
+  onExecuteCommand?: (deviceId: string, command: string) => void;
   handsDeviceId?: string | null;
   pendingCable?: PendingCable | null;
+  pendingUsb?: PendingUsb | null;
   onStartCable?: (cable: PendingCable) => void;
   onClearCable?: () => void;
+  onSelectUsb?: (usb: PendingUsb | null) => void;
+  onClearUsb?: () => void;
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onSelectDevice: (deviceId: string) => void;
   onInspectHardware?: (deviceId: string) => void;
@@ -46,19 +68,38 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
   devices,
   faceplates,
   upsUnits = {},
+  pduUnits = {},
+  breakerBoxes = {},
+  worldState,
+  catalog = [],
+  navResult = null,
+  loginStatus = null,
+  lastTermOutput = null,
+  onNavigate,
+  onExecuteCommand,
   handsDeviceId = null,
   pendingCable,
+  pendingUsb = null,
+  onStartCable,
   onClearCable,
+  onSelectUsb,
+  onClearUsb,
   onAction,
   onSelectDevice,
   onInspectHardware,
   onClose,
 }) => {
-  const [viewMode, setViewMode] = useState<'front' | 'rear'>('front');
+  const [viewMode, setViewMode] = useState<'front' | 'rear' | 'monitor'>(() =>
+    pendingCable?.fromKind === 'rack_faceplate_port' || pendingCable?.fromKind === 'patch_panel'
+      ? 'rear'
+      : 'front'
+  );
   const [selectedPort, setSelectedPort] = useState<SelectedRackPort | null>(null);
   const [selectedRearTargetByPort, setSelectedRearTargetByPort] = useState<Record<string, string>>({});
   const [svgLines, setSvgLines] = useState<SvgCableLine[]>([]);
   const [selectedRackFpId, setSelectedRackFpId] = useState<string>('');
+  const [inspectedUpsId, setInspectedUpsId] = useState<string | null>(null);
+  const dataConn = useTwoPointConnection<SelectedRackPort>();
 
   const rackContainerRef = useRef<HTMLDivElement | null>(null);
   const portRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -72,6 +113,30 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
     () => resolveRackEntries(activeRack, devices, allDevices, activeFloor, isMdf),
     [activeRack, devices, allDevices, activeFloor, isMdf]
   );
+
+  const connectedVgaDevice = useMemo(
+    () => rackDevices.find((d) => d.vgaConnected) || null,
+    [rackDevices]
+  );
+
+  const bagDisks = useMemo(() => {
+    if (!worldState) return [];
+    const inv = Object.values(worldState.playerInventories || {})[0];
+    const serials = inv?.bagSerials || [];
+    return serials
+      .map((s) => worldState.assetTraces?.[s])
+      .filter((t): t is AssetTrace => Boolean(t && t.slot === 'disk'));
+  }, [worldState]);
+
+  const { sparePatchCables, spareFiberJumpers, sparePowerCables } = useMemo(() => {
+    if (!worldState) return { sparePatchCables: 6, spareFiberJumpers: 6, sparePowerCables: 10 };
+    const inv = Object.values(worldState.playerInventories || {})[0];
+    return {
+      sparePatchCables: inv?.sparePatchCables ?? 6,
+      spareFiberJumpers: inv?.spareFiberJumpers ?? 6,
+      sparePowerCables: inv?.sparePowerCables ?? 10,
+    };
+  }, [worldState]);
 
   const floorPatchPanel = useMemo(
     () =>
@@ -96,6 +161,23 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
     () => Object.values(upsUnits || {}).filter((u) => u.floor === activeFloor),
     [upsUnits, activeFloor]
   );
+
+  const rackUps = useMemo(
+    () => floorUps.find((u) => !activeRack || !u.rackId || u.rackId === activeRack.rackId) || floorUps[0] || null,
+    [floorUps, activeRack]
+  );
+
+  const floorPdus = useMemo(
+    () => Object.values(pduUnits || {}).filter((p) => p.floor === activeFloor),
+    [pduUnits, activeFloor]
+  );
+
+  const rackPdu = useMemo(
+    () => floorPdus.find((p) => p.rackId && (p.startU ?? 0) > 0 && (!activeRack || p.rackId === activeRack.rackId)) || null,
+    [floorPdus, activeRack]
+  );
+
+  const inspectedUps = inspectedUpsId ? (upsUnits[inspectedUpsId] || rackUps) : null;
 
   const rackFaceplates = useMemo(
     () =>
@@ -149,6 +231,63 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
+
+  const handleRackPortClick = (port: SelectedRackPort) => {
+    const targetDev = devices[port.deviceId];
+    const targetIface = targetDev?.interfaces?.[port.portId];
+    if (!targetDev || !targetIface) {
+      setSelectedPort(port);
+      return;
+    }
+    if (
+      pendingCable?.fromKind === 'rack_faceplate_port' &&
+      pendingCable.faceplateId &&
+      pendingCable.portId &&
+      !targetIface.connectedDeviceId &&
+      !rearPatchMap.has(`${port.deviceId}:${port.portId}`) &&
+      (targetDev.type === 'switch' || targetDev.type === 'patch_panel') &&
+      targetIface.media === 'COPPER_RJ45'
+    ) {
+      onAction('CONNECT_RACK_FACEPLATE_PATCH', {
+        rackFaceplateId: pendingCable.faceplateId,
+        rackPortId: pendingCable.portId,
+        targetDeviceId: port.deviceId,
+        patchPortId: port.portId,
+      });
+      onClearCable?.();
+      return;
+    }
+    dataConn.handlePortClick(port, {
+      isSame: (a, b) => a.deviceId === b.deviceId && a.portId === b.portId,
+      isPlugged: (p) => Boolean(devices[p.deviceId]?.interfaces?.[p.portId]?.connectedDeviceId),
+      isCompatible: (src, dst) => {
+        const srcDev = devices[src.deviceId];
+        const srcIface = srcDev?.interfaces?.[src.portId];
+        if (!srcDev || !srcIface) return false;
+        const targets = findCompatibleTargets(src, srcIface, isFiberPort(srcIface), rackDevices, allDevices);
+        return targets.some((t) => t.deviceId === dst.deviceId && t.portId === dst.portId);
+      },
+      hasInventory: (p) => {
+        const iface = devices[p.deviceId]?.interfaces?.[p.portId];
+        return iface && isFiberPort(iface) ? spareFiberJumpers > 0 : sparePatchCables > 0;
+      },
+      missingMessage: (p) => {
+        const iface = devices[p.deviceId]?.interfaces?.[p.portId];
+        return iface && isFiberPort(iface)
+          ? 'No tienes jumpers de fibra LC disponibles en tu mochila.'
+          : 'No tienes cables RJ45 Cat6 disponibles en tu mochila.';
+      },
+      onSelect: (p) => setSelectedPort(p),
+      onConnect: (src, dst) => {
+        onAction('CONNECT_CABLE', {
+          devA: src.deviceId,
+          portA: src.portId,
+          devB: dst.deviceId,
+          portB: dst.portId,
+        });
+      },
+    });
+  };
 
   const registerPortRef = (deviceId: string, portId: string) => (el: HTMLButtonElement | null) => {
     const key = `${deviceId}:${portId}`;
@@ -290,6 +429,68 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
             </div>
           )}
 
+          {dataConn.source && (
+            <div
+              className="mm-mono"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '5px 10px',
+                borderRadius: 6,
+                background: 'rgba(56, 189, 248, 0.14)',
+                border: '1px solid rgba(56, 189, 248, 0.4)',
+                fontSize: '0.74rem',
+                color: '#7dd3fc',
+              }}
+            >
+              <Cable size={14} /> Origen: {dataConn.source.deviceId}:{dataConn.source.portId} (toca destino)
+              <button className="btn-small" onClick={dataConn.clear} style={{ padding: '2px 6px' }}>
+                Soltar
+              </button>
+            </div>
+          )}
+
+          {dataConn.warning && (
+            <div
+              className="mm-mono"
+              style={{
+                padding: '5px 10px',
+                borderRadius: 6,
+                background: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                fontSize: '0.74rem',
+                color: '#fca5a5',
+              }}
+            >
+              {dataConn.warning}
+            </div>
+          )}
+
+          {pendingUsb && (
+            <div
+              className="mm-mono"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '5px 10px',
+                borderRadius: 6,
+                background: 'rgba(56, 189, 248, 0.14)',
+                border: '1px solid rgba(56, 189, 248, 0.4)',
+                fontSize: '0.74rem',
+                color: '#7dd3fc',
+              }}
+            >
+              USB en mano: {pendingUsb.name}
+              {onClearUsb && (
+                <button className="btn-small" onClick={onClearUsb} style={{ padding: '2px 6px' }}>
+                  Soltar
+                </button>
+              )}
+            </div>
+          )}
+
           <div style={{ display: 'inline-flex', background: '#13171d', border: '1px solid #262e36', borderRadius: 6, padding: 3, gap: 4 }}>
             <button
               className={`btn-small mm-mono ${viewMode === 'front' ? 'mm-btn-primary' : ''}`}
@@ -303,12 +504,88 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
               onClick={() => setViewMode('rear')}
               style={{ padding: '6px 14px', width: 'auto' }}
             >
-              Trasera
+              Trasero
+            </button>
+            <button
+              className={`btn-small mm-mono ${viewMode === 'monitor' ? 'mm-btn-primary' : ''}`}
+              onClick={() => setViewMode('monitor')}
+              style={{ padding: '6px 14px', width: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              title={
+                connectedVgaDevice
+                  ? `Monitor conectado a ${connectedVgaDevice.deviceId}`
+                  : 'Monitor del rack sin señal VGA'
+              }
+            >
+              <Monitor size={13} />
+              Monitor{connectedVgaDevice ? ` (${connectedVgaDevice.deviceId})` : ''}
             </button>
           </div>
         </div>
       </header>
 
+      {viewMode === 'monitor' ? (
+        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#070a0e' }}>
+          {connectedVgaDevice && worldState && onNavigate && onExecuteCommand ? (
+            <DesktopOsModal
+              key={connectedVgaDevice.deviceId}
+              device={connectedVgaDevice}
+              worldState={worldState}
+              catalog={catalog}
+              navResult={navResult}
+              loginStatus={loginStatus}
+              pendingUsb={pendingUsb}
+              onSelectUsb={onSelectUsb}
+              onClearUsb={onClearUsb}
+              onNavigate={onNavigate}
+              onAction={onAction}
+              onExecuteCommand={onExecuteCommand}
+              lastTermOutput={lastTermOutput}
+              embeddedMonitorOnly
+              onOpenHardwareBios={() => onInspectHardware?.(connectedVgaDevice.deviceId)}
+              onClose={() => setViewMode('front')}
+            />
+          ) : (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+              <div
+                className="mm-mono"
+                style={{
+                  width: '100%',
+                  maxWidth: 760,
+                  aspectRatio: '16 / 9',
+                  background: '#05070a',
+                  border: '10px solid #1c222b',
+                  borderRadius: 12,
+                  boxShadow: '0 24px 60px rgba(0, 0, 0, 0.7)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 14,
+                  padding: 28,
+                  textAlign: 'center',
+                }}
+              >
+                <Monitor size={44} color="#475569" />
+                <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#e2e8f0' }}>
+                  SIN SEÑAL VGA
+                </div>
+                <div style={{ fontSize: '0.82rem', color: '#94a3b8', maxWidth: 460, lineHeight: 1.55 }}>
+                  No hay ningún servidor conectado al monitor de este rack. Solo se permite una conexión VGA a la vez.
+                  Ve a la vista <strong>Trasero</strong> y conecta el puerto VGA del servidor que deseas administrar.
+                </div>
+                <button
+                  type="button"
+                  className="btn-small mm-btn-primary mm-mono"
+                  style={{ width: 'auto', padding: '8px 16px' }}
+                  onClick={() => setViewMode('rear')}
+                >
+                  Ir a vista Trasero
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
       <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', minHeight: 0, overflow: 'hidden' }}>
         <div style={{ padding: 20, overflowY: 'auto', position: 'relative' }}>
           {directSwitchWarnings.length > 0 && (
@@ -367,15 +644,60 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
                 </span>
               </div>
 
-              {rackEntries.map((entry) =>
-                entry.device ? (
+              {rackEntries.map((entry) => {
+                const pduStart = rackPdu
+                  ? (rackPdu.startU && rackPdu.startU > 0 ? rackPdu.startU : (activeRack ? activeRack.totalUnits - 2 : 0))
+                  : 0;
+                const upsStart = rackUps
+                  ? (rackUps.startU && rackUps.startU > 0 ? rackUps.startU : (activeRack ? activeRack.totalUnits - 1 : 0))
+                  : 0;
+
+                if (rackPdu && pduStart > 0 && entry.uPosition === pduStart && !entry.device) {
+                  return (
+                    <RackPduUnit
+                      key={`front-pdu-${rackPdu.pduId}`}
+                      pdu={rackPdu}
+                      unitLabel={`${pduStart}U`}
+                      upsUnits={upsUnits}
+                      breakerBoxes={breakerBoxes}
+                      onAction={onAction}
+                    />
+                  );
+                }
+
+                if (rackUps && upsStart > 0 && !entry.device) {
+                  if (entry.uPosition === upsStart) {
+                    return (
+                      <RackUpsUnit
+                        key={`front-ups-${rackUps.upsId}`}
+                        ups={rackUps}
+                        unitLabel={`${upsStart}U-${upsStart + 1}U`}
+                        rackDevices={rackDevices}
+                        breakerBoxes={breakerBoxes}
+                        onAction={onAction}
+                        onOpenRearPanel={() => setInspectedUpsId(rackUps.upsId)}
+                      />
+                    );
+                  }
+                  if (entry.uPosition === upsStart + 1) {
+                    return null;
+                  }
+                }
+
+                return entry.device ? (
                   <RackDeviceUnit
                     key={entry.device.deviceId}
                     dev={entry.device}
                     unitLabel={entry.uLabel}
                     selectedPort={selectedPort}
+                    rearPatchMap={rearPatchMap}
+                    allDevices={allDevices}
+                    bagDisks={bagDisks}
+                    pendingUsb={pendingUsb}
+                    onSelectUsb={onSelectUsb}
+                    onClearUsb={onClearUsb}
                     registerPortRef={registerPortRef}
-                    onSelectPort={setSelectedPort}
+                    onSelectPort={handleRackPortClick}
                     onAction={onAction}
                     onSelectDevice={onSelectDevice}
                     onInspectHardware={onInspectHardware}
@@ -385,7 +707,7 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
                     key={`empty-${entry.uPosition}`}
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '42px 1fr 22px',
+                      gridTemplateColumns: '28px 1fr 28px',
                       background: '#0c1014',
                       border: '1px dashed #1f2730',
                       borderRadius: 4,
@@ -415,8 +737,8 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
                     </div>
                     <RackEar side="right" />
                   </div>
-                )
-              )}
+                );
+              })}
 
               <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible', zIndex: 4 }}>
                 {svgLines.map((line) => {
@@ -440,10 +762,18 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
           ) : (
             <RackRearView
               activeFloor={activeFloor}
+              activeRack={activeRack}
+              rackEntries={rackEntries}
+              rackPdu={rackPdu}
+              rackUps={rackUps}
               floorPatchPanel={floorPatchPanel}
               floorOdf={floorOdf}
               floorUps={floorUps}
+              floorPdus={floorPdus}
+              upsUnits={upsUnits}
+              breakerBoxes={breakerBoxes}
               rackDevices={rackDevices}
+              allDevices={allDevices}
               rackFaceplates={rackFaceplates}
               activeRackFp={activeRackFp}
               deptFaceplates={deptFaceplates}
@@ -454,6 +784,13 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
                 setSelectedRearTargetByPort((prev) => ({ ...prev, [pid]: target }))
               }
               onSelectPort={setSelectedPort}
+              sparePowerCables={sparePowerCables}
+              pendingCable={pendingCable}
+              onStartCable={onStartCable}
+              onClearCable={onClearCable}
+              pendingUsb={pendingUsb}
+              onSelectUsb={onSelectUsb}
+              onClearUsb={onClearUsb}
               onAction={onAction}
             />
           )}
@@ -469,6 +806,26 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
           onAction={onAction}
         />
       </div>
+      )}
+
+      {inspectedUps && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 980 }}
+          onClick={() => setInspectedUpsId(null)}
+        >
+          <div style={{ width: 'min(860px, 94vw)' }} onClick={(e) => e.stopPropagation()}>
+            <RackUpsRearPanel
+              ups={inspectedUps}
+              rackDevices={rackDevices}
+              floorPdus={floorPdus}
+              breakerBoxes={breakerBoxes}
+              onAction={onAction}
+              onClose={() => setInspectedUpsId(null)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

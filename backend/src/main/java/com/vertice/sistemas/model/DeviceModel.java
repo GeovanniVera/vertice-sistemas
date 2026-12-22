@@ -38,6 +38,7 @@ public class DeviceModel {
         public Map<String, Faceplate> faceplates = new LinkedHashMap<>();
         public Map<String, BreakerBox> breakerBoxes = new LinkedHashMap<>();
         public Map<String, UpsUnit> upsUnits = new LinkedHashMap<>();
+        public Map<String, PduUnit> pduUnits = new LinkedHashMap<>();
         public Map<String, WorkstationDesk> desks = new LinkedHashMap<>();
         public Map<String, RackModel> racks = new LinkedHashMap<>();
     }
@@ -88,7 +89,9 @@ public class DeviceModel {
         public String equippedAccessory; // max 1 equipped accessory at a time (e.g. xray-glasses)
         public List<String> accessories = new ArrayList<>(List.of("xray-glasses", "builder-kit", "electrician-kit", "cable-tester", "punch-tool"));
         public int spareBreakers = 3; // replacement 20A breakers in backpack
-        public int sparePatchCables = 3; // UTP patch cables in backpack
+        public int sparePatchCables = 6; // UTP patch cables in backpack
+        public int spareFiberJumpers = 6; // LC fiber jumpers in backpack
+        public int sparePowerCables = 10; // IEC C13 power cables in backpack
 
         public PlayerInventory() {}
 
@@ -182,6 +185,7 @@ public class DeviceModel {
         public String orderId;
         public String status; // EN_ALMACEN, EN_MANO, EN_MANTENIMIENTO, INSTALADO, DANADO, DESECHADO
         public String currentLocation;
+        public int health = 100;
         public List<AssetEvent> history = new ArrayList<>();
 
         public AssetTrace() {}
@@ -296,6 +300,36 @@ public class DeviceModel {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class StorageBay {
+        public int bayIndex;
+        public String slotState = "BLANK";   // BLANK, EMPTY, OCCUPIED
+        public String latchState = "LOCKED"; // LOCKED, OPEN, PULLED
+        public String diskSerial;
+        public String diskModel;
+        public int diskHealth = 100;         // 0..100 (50..100 Saludable, 0..49 Dañado)
+        public int capacityGb = 0;
+
+        public StorageBay() {}
+
+        public StorageBay(
+                int bayIndex,
+                String slotState,
+                String latchState,
+                String diskSerial,
+                String diskModel,
+                int diskHealth,
+                int capacityGb) {
+            this.bayIndex = bayIndex;
+            this.slotState = slotState;
+            this.latchState = latchState;
+            this.diskSerial = diskSerial;
+            this.diskModel = diskModel;
+            this.diskHealth = diskHealth;
+            this.capacityGb = capacityGb;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class UsbMount {
         public String serial;
         public String name;
@@ -361,6 +395,8 @@ public class DeviceModel {
         public boolean psuSwitch = true;   // Rear PSU physical I/O rocker switch
         public boolean hasPower = true;    // Real electrical supply from BreakerBox -> UPS -> PDU -> PSU
         public boolean pduConnected = true;
+        public boolean psuAOn = true;      // Dual PSU slot A (used by SW-CORE)
+        public boolean psuBOn = true;      // Dual PSU slot B (used by SW-CORE)
         public boolean vgaConnected = false;
         public int cpuLoadPct = 10;
         public int ramUsedMb = 256;
@@ -371,6 +407,7 @@ public class DeviceModel {
         public double thermalThresholdC = 80.0;
         public boolean throttling = false;
         public Map<String, HardwareComponent> components = new LinkedHashMap<>();
+        public List<StorageBay> storageBays = new ArrayList<>();
         public BiosState bios = new BiosState();
         public List<OsUser> users = new ArrayList<>();
         public Map<String, NetInterface> interfaces = new LinkedHashMap<>();
@@ -583,6 +620,7 @@ public class DeviceModel {
         public String status = "ON"; // ON | TRIPPED | BURNED | OFF
         public int loadWatts = 0;
         public int maxWatts = 1800;
+        public int amperage = 15;   // 15A (1800W) or 20A (2400W) at 127V
 
         public BreakerSlot() {}
 
@@ -593,6 +631,7 @@ public class DeviceModel {
             this.status = status;
             this.loadWatts = loadWatts;
             this.maxWatts = maxWatts;
+            this.amperage = maxWatts >= 2400 ? 20 : 15;
         }
     }
 
@@ -620,13 +659,55 @@ public class DeviceModel {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class UpsOutlet {
+        public String outletId;          // out1..out4
+        public String group = "Group 1"; // Group 1 | Group 2
+        public String connectedDeviceId; // null if free
+
+        public UpsOutlet() {}
+
+        public UpsOutlet(String outletId, String group, String connectedDeviceId) {
+            this.outletId = outletId;
+            this.group = group;
+            this.connectedDeviceId = connectedDeviceId;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class UpsBatterySlot {
+        public int slotIndex;            // 0 or 1
+        public String serial;            // e.g. BAT-UPS-MDF-01-1
+        public String status = "CONNECTED"; // CONNECTED | DISCONNECTED | EMPTY
+        public double health = 100.0;    // 0..100
+
+        public UpsBatterySlot() {}
+
+        public UpsBatterySlot(int slotIndex, String serial, String status, double health) {
+            this.slotIndex = slotIndex;
+            this.serial = serial;
+            this.status = status;
+            this.health = health;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class UpsUnit {
         public String upsId;              // e.g. UPS-MDF-01
         public String label;              // e.g. UPS 5kVA (Rack)
         public String floor;              // B1
         public String room;               // SERVIDORES
-        public int tx;                    // 26
-        public int ty;                    // 21
+        public int tx;                    // legacy map coordinate
+        public int ty;                    // legacy map coordinate
+        public String rackId;             // e.g. RACK-B1 (null if unmounted)
+        public int startU = 0;            // 2U position inside rack (e.g. 23 in 24U, 11 in 12U)
+        public int rackUnits = 2;
+        public int capacityVa = 5000;
+        public int maxWatts = 4000;
+        public String inputBreakerId;     // e.g. BOX-B1-SRV:b1
+        public boolean manualOff = false;
+        public boolean internalBreakerTripped = false;
+        public List<UpsOutlet> outlets = new ArrayList<>();
+        public List<UpsBatterySlot> batteries = new ArrayList<>();
         public double batteryPct = 100.0; // 0..100
         public int capacityWh = 100;      // Energy capacity in Wh
         public int loadWatts = 0;         // Real downstream load in Watts
@@ -646,6 +727,78 @@ public class DeviceModel {
             this.ty = ty;
             this.connectedBoxId = connectedBoxId;
             this.connectedBreakerId = connectedBreakerId;
+            if (connectedBoxId != null && connectedBreakerId != null) {
+                this.inputBreakerId = connectedBoxId + ":" + connectedBreakerId;
+            }
+            this.outlets.add(new UpsOutlet("out1", "Group 1", null));
+            this.outlets.add(new UpsOutlet("out2", "Group 1", null));
+            this.outlets.add(new UpsOutlet("out3", "Group 2", null));
+            this.outlets.add(new UpsOutlet("out4", "Group 2", null));
+            this.batteries.add(new UpsBatterySlot(0, "BAT-" + upsId + "-1", "CONNECTED", 100.0));
+            this.batteries.add(new UpsBatterySlot(1, "BAT-" + upsId + "-2", "CONNECTED", 100.0));
+        }
+
+        public void connectOutlet(String outletId, String deviceId) {
+            for (UpsOutlet o : outlets) {
+                if (o.outletId.equals(outletId)) {
+                    o.connectedDeviceId = deviceId;
+                    return;
+                }
+            }
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class PduOutlet {
+        public String outletId;          // c1..c8
+        public String connectedDeviceId; // null if free
+
+        public PduOutlet() {}
+
+        public PduOutlet(String outletId, String connectedDeviceId) {
+            this.outletId = outletId;
+            this.connectedDeviceId = connectedDeviceId;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class PduUnit {
+        public String pduId;             // e.g. PDU-B1-01, PDU-P1-01
+        public String label;
+        public String floor;             // B1, P1, P2, P3
+        public String rackId;            // e.g. RACK-B1
+        public int startU = 0;           // 1U position (e.g. 22 in B1, 10 in P1..P3)
+        public int maxWatts = 1800;
+        public int loadWatts = 0;
+        public boolean powerOn = true;
+        public boolean tripped = false;
+        public String sourceType = "UPS"; // UPS | BREAKER | NONE
+        public String sourceRef;          // e.g. UPS-MDF-01:out1 or BOX-B1-SRV:b1
+        public List<PduOutlet> outlets = new ArrayList<>();
+
+        public PduUnit() {}
+
+        public PduUnit(String pduId, String label, String floor, String rackId, int startU,
+                       String sourceType, String sourceRef) {
+            this.pduId = pduId;
+            this.label = label;
+            this.floor = floor;
+            this.rackId = rackId;
+            this.startU = startU;
+            this.sourceType = sourceType;
+            this.sourceRef = sourceRef;
+            for (int i = 1; i <= 8; i++) {
+                this.outlets.add(new PduOutlet("c" + i, null));
+            }
+        }
+
+        public void connectOutlet(String outletId, String deviceId) {
+            for (PduOutlet o : outlets) {
+                if (o.outletId.equals(outletId)) {
+                    o.connectedDeviceId = deviceId;
+                    return;
+                }
+            }
         }
     }
 

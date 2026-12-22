@@ -67,19 +67,29 @@ public class ScenarioFactory {
 
         DeviceState router06 = makeDevice("ROUTER-06", "ROUTER-06 (Gateway)", "router", "B1", "MDF", "firmware", "router-06", 2048);
         router06.interfaces.put("eth0", new NetInterface("eth0", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:00", "10.0.100.1", null, null));
+        router06.interfaces.put("eth1", new NetInterface("eth1", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:01", null, null, null));
+        router06.interfaces.put("eth2", new NetInterface("eth2", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:02", null, null, null));
+        router06.interfaces.put("eth3", new NetInterface("eth3", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:03", null, null, null));
         router06.interfaces.put("vlan10", new NetInterface("vlan10", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:10", "10.0.10.1", null, null));
         router06.interfaces.put("vlan50", new NetInterface("vlan50", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:50", "10.0.50.1", null, null));
         mountInRack(rackB1, router06, 4);
         state.devices.put(router06.deviceId, router06);
 
         DeviceState swCore = makeDevice("SW-CORE", "SW-CORE (MDF Core)", "switch", "B1", "MDF", "firmware", "sw-core", 1024);
-        swCore.interfaces.put("p1-gw", new NetInterface("p1-gw", "FRONT", "COPPER_RJ45", false, "02:00:00:00:05:01", null, null, null));
-        swCore.interfaces.put("p2-srv", new NetInterface("p2-srv", "FRONT", "COPPER_RJ45", false, "02:00:00:00:05:02", null, null, null));
-        swCore.interfaces.put("p5-nas", new NetInterface("p5-nas", "FRONT", "COPPER_RJ45", false, "02:00:00:00:05:05", null, null, null));
-        swCore.interfaces.put("sfp1", new NetInterface("sfp1", "FRONT", "FIBER_LC", true, "02:00:00:00:05:11", null, null, null));
-        swCore.interfaces.put("sfp2", new NetInterface("sfp2", "FRONT", "FIBER_LC", true, "02:00:00:00:05:12", null, null, null));
-        swCore.interfaces.put("sfp3", new NetInterface("sfp3", "FRONT", "FIBER_LC", true, "02:00:00:00:05:13", null, null, null));
-        swCore.interfaces.put("sfp4", new NetInterface("sfp4", "FRONT", "FIBER_LC", false, "02:00:00:00:05:14", null, null, null));
+        for (int i = 1; i <= 24; i++) {
+            String pid = switch (i) {
+                case 1 -> "p1-gw";
+                case 2 -> "p2-srv";
+                case 5 -> "p5-nas";
+                default -> "p" + i;
+            };
+            swCore.interfaces.put(pid, new NetInterface(pid, "FRONT", "COPPER_RJ45", false,
+                    String.format("02:1A:00:00:00:%02x", i), null, null, null));
+        }
+        for (int i = 1; i <= 8; i++) {
+            swCore.interfaces.put("sfp" + i, new NetInterface("sfp" + i, "FRONT", "FIBER_LC", i <= 3,
+                    String.format("02:1A:00:00:01:%02x", i), null, null, null));
+        }
         mountInRack(rackB1, swCore, 3);
         state.devices.put(swCore.deviceId, swCore);
 
@@ -98,6 +108,7 @@ public class ScenarioFactory {
         srv04.logs.put("auth.log", new java.util.ArrayList<>());
         srv04.logs.put("backup.log", new java.util.ArrayList<>());
         srv04.cronJobs.add("0 2 * * * /usr/local/bin/backup-ventas.sh");
+        initServerStorageBays(state, srv04, 8, 3, "SSD 1 TB", 1000, -1);
         mountInRack(rackB1, srv04, 5);
         state.devices.put(srv04.deviceId, srv04);
 
@@ -113,8 +124,17 @@ public class ScenarioFactory {
         srvBackup.firewallRules.add(new FirewallRule("R-1", "ALLOW", "ANY", 873, "tcp"));
         srvBackup.firewallRules.add(new FirewallRule("R-2", "ALLOW", "ANY", 22, "tcp"));
         srvBackup.logs.put("syslog", new java.util.ArrayList<>(List.of("[tick=0] backup-daemon: NAS storage pool mounted (200 GB).")));
+        initServerStorageBays(state, srvBackup, 12, 5, "HDD 8 TB", 8000, 2);
         mountInRack(rackB1, srvBackup, 7);
         state.devices.put(srvBackup.deviceId, srvBackup);
+
+        DeviceState fw01 = makeDevice("FW-01", "FW-01 (Firewall Perimetral)", "firewall", "B1", "MDF", "firmware", "fw-01", 2048);
+        fw01.interfaces.put("wan0", new NetInterface("wan0", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:00", null, null, null));
+        fw01.interfaces.put("lan0", new NetInterface("lan0", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:01", null, null, null));
+        fw01.interfaces.put("opt1", new NetInterface("opt1", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:02", null, null, null));
+        fw01.interfaces.put("opt2", new NetInterface("opt2", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:03", null, null, null));
+        mountInRack(rackB1, fw01, 9);
+        state.devices.put(fw01.deviceId, fw01);
 
         state.backupJobs.add(new BackupJob("JOB-SQL-VENTAS", "SRV-04", "SRV-BACKUP", "sql", "*/30 * * * *", 3, 15));
         state.backupJobs.add(new BackupJob("JOB-SYS-SRV04", "SRV-04", "SRV-BACKUP", "system", "0 * * * *", 2, 10));
@@ -203,6 +223,7 @@ public class ScenarioFactory {
         state.devices.put(pcTi.deviceId, pcTi);
 
         // Wire MDF copper cables
+        networkEngine.connectCable(state, "FW-01", "lan0", "ROUTER-06", "eth1");
         networkEngine.connectCable(state, "ROUTER-06", "eth0", "SW-CORE", "p1-gw");
         networkEngine.connectCable(state, "SRV-04", "eth0", "SW-CORE", "p2-srv");
         networkEngine.connectCable(state, "SRV-BACKUP", "eth0", "SW-CORE", "p5-nas");
@@ -287,14 +308,34 @@ public class ScenarioFactory {
         srvBox.breakers.put("b3", new BreakerSlot("b3", "Iluminación MDF", 25, "ON", 210, 1800));
         state.breakerBoxes.put("BOX-B1-SRV", srvBox);
 
-        state.upsUnits.put("UPS-MDF-01", new UpsUnit("UPS-MDF-01", "UPS 5kVA (Rack)", "B1", "SERVIDORES", 26, 21, "BOX-B1-SRV", "b1"));
+        UpsUnit mdfUps = new UpsUnit("UPS-MDF-01", "UPS 5kVA (Rack)", "B1", "SERVIDORES", -1, -1, "BOX-B1-SRV", "b1");
+        mdfUps.rackId = "RACK-B1";
+        mdfUps.startU = 23;
+        mdfUps.connectOutlet("out1", "PDU-B1-01");
+        state.upsUnits.put("UPS-MDF-01", mdfUps);
 
-        // Top IDF Rooms across P1, P2, P3 (full width x=0..32, y=0..8): BreakerBox (32,2), UPS (16,4)
+        PduUnit b1Pdu = new PduUnit("PDU-B1-01", "PDU-B1-01 (1U)", "B1", "RACK-B1", 22, "UPS", "UPS-MDF-01:out1");
+        b1Pdu.connectOutlet("c1", "SW-CORE");
+        b1Pdu.connectOutlet("c2", "ROUTER-06");
+        b1Pdu.connectOutlet("c3", "SRV-04");
+        b1Pdu.connectOutlet("c4", "SRV-BACKUP");
+        b1Pdu.connectOutlet("c5", "FW-01");
+        state.pduUnits.put("PDU-B1-01", b1Pdu);
+
+        // Top IDF Rooms across P1, P2, P3: BreakerBox (32,2), PDU (U10, 1U) + UPS (U11-U12, 2U) inside Rack
         for (String fl : List.of("P1", "P2", "P3")) {
             BreakerBox idfBox = new BreakerBox("BOX-" + fl + "-IDF", "CC-IDF-" + fl, fl, "IDF-" + fl, 32, 2);
             idfBox.breakers.put("b1", new BreakerSlot("b1", "Switches IDF / UPS", 4, "ON", 0, 2400));
             state.breakerBoxes.put(idfBox.boxId, idfBox);
-            state.upsUnits.put("UPS-" + fl + "-IDF", new UpsUnit("UPS-" + fl + "-IDF", "UPS IDF " + fl, fl, "IDF-" + fl, 16, 4, idfBox.boxId, "b1"));
+            UpsUnit idfUps = new UpsUnit("UPS-" + fl + "-IDF", "UPS IDF " + fl, fl, "IDF-" + fl, -1, -1, idfBox.boxId, "b1");
+            idfUps.rackId = "RACK-" + fl;
+            idfUps.startU = 11;
+            idfUps.connectOutlet("out1", "PDU-" + fl + "-01");
+            state.upsUnits.put(idfUps.upsId, idfUps);
+
+            PduUnit idfPdu = new PduUnit("PDU-" + fl + "-01", "PDU-" + fl + "-01 (1U)", fl, "RACK-" + fl, 10, "UPS", idfUps.upsId + ":out1");
+            idfPdu.connectOutlet("c1", "IDF-" + fl);
+            state.pduUnits.put(idfPdu.pduId, idfPdu);
         }
 
         if ("vertical-slice-ventas".equals(state.scenarioId)) {
@@ -353,6 +394,47 @@ public class ScenarioFactory {
             odf.interfaces.put("riser" + i, new NetInterface("riser" + i, "REAR", "FIBER_LC", false, null, null, null, null));
         }
         return odf;
+    }
+
+    public static void ensureServerStorageBays(WorldState state, DeviceState server) {
+        if (server == null) return;
+        if (server.storageBays != null && !server.storageBays.isEmpty()) return;
+        boolean isBackup = "SRV-BACKUP".equals(server.deviceId)
+                || (server.name != null && server.name.toUpperCase().contains("BACKUP"));
+        if (isBackup) {
+            initServerStorageBays(state, server, 12, 5, "HDD 8 TB", 8000, 2);
+        } else {
+            initServerStorageBays(state, server, 8, 3, "SSD 1 TB", 1000, -1);
+        }
+    }
+
+    public static void initServerStorageBays(
+            WorldState state,
+            DeviceState server,
+            int totalBays,
+            int occupiedCount,
+            String diskModel,
+            int capacityGb,
+            int degradedBayIndex) {
+        if (server.storageBays == null) {
+            server.storageBays = new java.util.ArrayList<>();
+        } else {
+            server.storageBays.clear();
+        }
+        for (int i = 0; i < totalBays; i++) {
+            if (i < occupiedCount) {
+                String serial = String.format("SN-%s-BAY%02d", server.deviceId, i + 1);
+                int health = (i == degradedBayIndex) ? 31 : 100;
+                server.storageBays.add(new StorageBay(i, "OCCUPIED", "LOCKED", serial, diskModel, health, capacityGb));
+                AssetTrace trace = new AssetTrace(serial, "disk-500", diskModel, "disk", capacityGb, "INIT");
+                trace.status = health < 50 ? "DANADO" : "INSTALADO";
+                trace.currentLocation = server.deviceId + " Bahía " + String.format("%02d", i + 1);
+                trace.health = health;
+                state.assetTraces.putIfAbsent(serial, trace);
+            } else {
+                server.storageBays.add(new StorageBay(i, "BLANK", "LOCKED", null, null, 0, 0));
+            }
+        }
     }
 
     private void mountInRack(RackModel rack, DeviceState dev, int startU) {

@@ -1,14 +1,48 @@
-import React from 'react';
-import { BatteryCharging, Cable, Monitor, Plug, Unplug, Zap } from 'lucide-react';
-import { DeviceState, Faceplate, FaceplatePort, UpsUnit } from '../../../types/simulation';
+import React, { useState } from 'react';
+import { Monitor, Plug, Zap } from 'lucide-react';
+import {
+  BreakerBox,
+  DeviceState,
+  Faceplate,
+  PduUnit,
+  PendingCable,
+  PendingUsb,
+  RackModel,
+  UpsUnit,
+} from '../../../types/simulation';
 import { RearTargetOption, SelectedRackPort } from './rackHelpers';
+import { useTwoPointConnection } from './useTwoPointConnection';
+import { RackEar } from './RackPortButton';
+import { RackUpsRearPanel } from './RackUpsUnit';
+import { RackPduRearPanel } from './RackPduUnit';
+import { RackPatchPanelRear } from './RackPatchPanel';
+import { RackOdfRear } from './RackOdfUnit';
+import { RackSwCoreRear } from './RackSwCoreUnit';
+import { RackIdfSwitchRear } from './RackIdfSwitchUnit';
+import { RackRouterRear } from './RackRouterUnit';
+import { RackServerRear } from './RackServerUnit';
+import { RackFirewallRear } from './RackFirewallUnit';
+
+interface RackEntryItem {
+  uPosition: number;
+  uLabel: string;
+  device: DeviceState | null;
+}
 
 interface RackRearViewProps {
   activeFloor: 'B1' | 'P1' | 'P2' | 'P3';
+  activeRack?: RackModel | null;
+  rackEntries?: RackEntryItem[];
+  rackPdu?: PduUnit | null;
+  rackUps?: UpsUnit | null;
   floorPatchPanel: DeviceState | null;
   floorOdf: DeviceState | null;
   floorUps: UpsUnit[];
+  floorPdus?: PduUnit[];
+  upsUnits?: Record<string, UpsUnit>;
+  breakerBoxes?: Record<string, BreakerBox>;
   rackDevices: DeviceState[];
+  allDevices?: DeviceState[];
   rackFaceplates: Faceplate[];
   activeRackFp: Faceplate | null;
   deptFaceplates: Faceplate[];
@@ -17,389 +51,389 @@ interface RackRearViewProps {
   onSelectRackFpId: (id: string) => void;
   onSelectRearTarget: (portId: string, target: string) => void;
   onSelectPort: (port: SelectedRackPort) => void;
+  sparePowerCables?: number;
+  pendingCable?: PendingCable | null;
+  onStartCable?: (cable: PendingCable) => void;
+  onClearCable?: () => void;
+  pendingUsb?: PendingUsb | null;
+  onSelectUsb?: (usb: PendingUsb | null) => void;
+  onClearUsb?: () => void;
   onAction: (action: string, payload: Record<string, unknown>) => void;
 }
 
 /**
- * Renders the rear rack view: wall faceplates -> IDC110/Switch, ODF fiber riser, and PDU/UPS power.
+ * Renders the rear rack view mirroring the exact 1..N U layout of the front rack:
+ * U1 stays at the top, U12/U24 stays at the bottom.
  */
 export const RackRearView: React.FC<RackRearViewProps> = ({
-  activeFloor,
-  floorPatchPanel,
-  floorOdf,
+  activeRack,
+  rackEntries = [],
+  rackPdu,
+  rackUps,
   floorUps,
+  floorPdus = [],
+  upsUnits = {},
+  breakerBoxes = {},
   rackDevices,
+  allDevices = [],
   rackFaceplates,
-  activeRackFp,
   deptFaceplates,
-  availableRearTargets,
-  selectedRearTargetByPort,
-  onSelectRackFpId,
-  onSelectRearTarget,
   onSelectPort,
+  sparePowerCables = 0,
+  pendingCable = null,
+  onStartCable,
+  onClearCable,
+  pendingUsb,
+  onSelectUsb,
+  onClearUsb,
   onAction,
 }) => {
-  let freeRowCursor = 0;
+  const [selectedPduInputId, setSelectedPduInputId] = useState<string | null>(null);
+  const powerConn = useTwoPointConnection<string>();
+  const selectedPowerDeviceId = powerConn.source;
+  const powerWarn = powerConn.warning;
 
-  return (
-    <div style={{ maxWidth: 980, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Rear Wall Faceplates -> Patch Panel IDC110 or Direct Switch */}
+  const handlePowerInletClick = (dev: DeviceState, isPlugged: boolean, psuIndex?: number) => {
+    const ref = psuIndex === 0 ? `${dev.deviceId}:psuA` : psuIndex === 1 ? `${dev.deviceId}:psuB` : dev.deviceId;
+    setSelectedPduInputId(null);
+    powerConn.handlePortClick(ref, {
+      isSame: (a, b) => a === b,
+      isPlugged: () => isPlugged,
+      isCompatible: () => false,
+      hasInventory: () => sparePowerCables > 0,
+      missingMessage: () => `Sin cables C13 en mochila para conectar ${dev.deviceId}.`,
+      onConnect: () => {},
+      onDisconnect: (r) => onAction('UNPLUG_DEVICE_POWER', { deviceId: r }),
+    });
+  };
+
+  const pduStartU = rackPdu
+    ? (rackPdu.startU && rackPdu.startU > 0 ? rackPdu.startU : (activeRack ? activeRack.totalUnits - 2 : 0))
+    : 0;
+  const upsStartU = rackUps
+    ? (rackUps.startU && rackUps.startU > 0 ? rackUps.startU : (activeRack ? activeRack.totalUnits - 1 : 0))
+    : 0;
+
+  const renderRearDeviceChassis = (dev: DeviceState, uLabel: string) => {
+    if (dev.type === 'patch_panel') {
+      return (
+        <RackPatchPanelRear
+          key={dev.deviceId}
+          patchPanel={dev}
+          uLabel={uLabel}
+          rackFaceplates={rackFaceplates}
+          deptFaceplates={deptFaceplates}
+          pendingCable={pendingCable}
+          onStartCable={onStartCable}
+          onClearCable={onClearCable}
+          onAction={onAction}
+        />
+      );
+    }
+
+    if (dev.type === 'odf') {
+      const portCount = dev.floor === 'B1' || dev.deviceId === 'ODF-B1' ? 12 : 6;
+      return (
+        <RackOdfRear
+          key={dev.deviceId}
+          odf={dev}
+          uLabel={uLabel}
+          portCount={portCount}
+          allDevices={allDevices}
+          onSelectPort={onSelectPort}
+          onAction={onAction}
+        />
+      );
+    }
+
+    const findOutletFor = (predicate: (connectedId: string | null | undefined) => boolean) => {
+      const pduMatch = floorPdus
+        .filter((p) => p.rackId && (p.startU ?? 0) > 0)
+        .flatMap((p) => (p.outlets || []).map((o) => ({ sourceId: p.pduId, o })))
+        .find((x) => predicate(x.o.connectedDeviceId));
+      if (pduMatch) return pduMatch;
+      return floorUps
+        .flatMap((u) => (u.outlets || []).map((o) => ({ sourceId: u.upsId, o })))
+        .find((x) => predicate(x.o.connectedDeviceId));
+    };
+
+    const psuALink = findOutletFor((id) => id === dev.deviceId || id === `${dev.deviceId}:psuA`);
+    const psuBLink = findOutletFor((id) => id === `${dev.deviceId}:psuB`);
+    const isPluggedToOutlet = Boolean(psuALink || psuBLink);
+    const psuASourceText = psuALink ? `${psuALink.sourceId}:${psuALink.o.outletId.toUpperCase()}` : 'Sin toma AC';
+    const psuBSourceText = psuBLink ? `${psuBLink.sourceId}:${psuBLink.o.outletId.toUpperCase()}` : 'Sin toma AC';
+    const powerSourceText = psuALink
+      ? psuASourceText
+      : psuBLink
+        ? psuBSourceText
+        : 'Sin toma AC';
+
+    if (dev.type === 'switch' && dev.deviceId === 'SW-CORE') {
+      return (
+        <RackSwCoreRear
+          key={dev.deviceId}
+          dev={dev}
+          uLabel={uLabel}
+          psuAPlugged={Boolean(psuALink)}
+          psuBPlugged={Boolean(psuBLink)}
+          psuASourceText={psuASourceText}
+          psuBSourceText={psuBSourceText}
+          selectedPowerDeviceId={selectedPowerDeviceId}
+          onPowerInletClick={(d, plugged, idx) => handlePowerInletClick(d, plugged, idx)}
+          onAction={onAction}
+        />
+      );
+    }
+
+    if (dev.type === 'switch' && dev.deviceId !== 'SW-CORE') {
+      return (
+        <RackIdfSwitchRear
+          key={dev.deviceId}
+          dev={dev}
+          uLabel={uLabel}
+          isPlugged={isPluggedToOutlet}
+          powerSourceText={powerSourceText}
+          selectedPowerDeviceId={selectedPowerDeviceId}
+          onPowerInletClick={() => handlePowerInletClick(dev, isPluggedToOutlet)}
+          onAction={onAction}
+        />
+      );
+    }
+
+    if (dev.type === 'router') {
+      return (
+        <RackRouterRear
+          key={dev.deviceId}
+          dev={dev}
+          uLabel={uLabel}
+          isPlugged={isPluggedToOutlet}
+          powerSourceText={powerSourceText}
+          selectedPowerDeviceId={selectedPowerDeviceId}
+          onPowerInletClick={() => handlePowerInletClick(dev, isPluggedToOutlet)}
+          onAction={onAction}
+        />
+      );
+    }
+
+    if (dev.type === 'firewall' || dev.deviceId === 'FW-01') {
+      return (
+        <RackFirewallRear
+          key={dev.deviceId}
+          dev={dev}
+          uLabel={uLabel}
+          isPlugged={isPluggedToOutlet}
+          powerSourceText={powerSourceText}
+          selectedPowerDeviceId={selectedPowerDeviceId}
+          onPowerInletClick={() => handlePowerInletClick(dev, isPluggedToOutlet)}
+          onAction={onAction}
+        />
+      );
+    }
+
+    if (dev.osMode === 'server' || dev.type === 'server') {
+      return (
+        <RackServerRear
+          key={dev.deviceId}
+          dev={dev}
+          uLabel={uLabel}
+          psuAPlugged={Boolean(psuALink)}
+          psuBPlugged={Boolean(psuBLink)}
+          psuASourceText={psuASourceText}
+          psuBSourceText={psuBSourceText}
+          selectedPowerDeviceId={selectedPowerDeviceId}
+          onPowerInletClick={(d, plugged, idx) => handlePowerInletClick(d, plugged, idx)}
+          pendingUsb={pendingUsb}
+          onSelectUsb={onSelectUsb}
+          onClearUsb={onClearUsb}
+          onSelectPort={onSelectPort}
+          onAction={onAction}
+        />
+      );
+    }
+
+    // Fallback generic active device rear view
+
+    return (
       <div
+        key={dev.deviceId}
         style={{
-          background: '#0d1116',
-          border: '1px solid #262e36',
-          borderRadius: 8,
-          padding: 14,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
+          display: 'grid',
+          gridTemplateColumns: '42px 1fr 22px',
+          background: '#11161d',
+          border: '1px solid #2a333d',
+          borderRadius: 6,
+          minHeight: (dev.rackUnits || 1) > 1 ? 82 : 52,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div>
-            <h3 className="mm-mono" style={{ margin: 0, fontSize: '0.9rem', color: '#f1f5f9' }}>
-              PARTE TRASERA ({activeFloor}) — ROSETAS → {floorPatchPanel?.deviceId || 'PATCH PANEL'}
-            </h3>
-            <span className="mm-mono" style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-              Conecta las rosetas de pared al bloque IDC 110 del Patch Panel (o directo al switch con advertencia)
-            </span>
-          </div>
-          {rackFaceplates.length > 0 && (
-            <select
-              className="clean-input mm-mono"
-              style={{ fontSize: '0.76rem', padding: '5px 10px' }}
-              value={activeRackFp?.faceplateId || ''}
-              onChange={(e) => onSelectRackFpId(e.target.value)}
-            >
-              {rackFaceplates.map((rf) => (
-                <option key={rf.faceplateId} value={rf.faceplateId}>
-                  {rf.label} ({rf.faceplateId} · {rf.floor})
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {!activeRackFp ? (
-          <div className="mm-mono" style={{ fontSize: '0.78rem', color: '#64748b' }}>
-            No hay Faceplates de salida instalados en {activeFloor}.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((pid) => {
-              const rPort: FaceplatePort = activeRackFp.ports?.[pid] || {
-                portId: pid,
-                deviceId: null,
-                connectedTo: null,
-                cableHealth: 100,
-                trunkFaceplateId: null,
-                trunkPortId: null,
-              };
-              const connectedRef = rPort.connectedTo;
-
-              let incomingLabel = 'Ducto libre';
-              for (const dfp of deptFaceplates) {
-                const match = Object.values(dfp.ports || {}).find(
-                  (p) =>
-                    p.trunkPortId === pid &&
-                    (!p.trunkFaceplateId || p.trunkFaceplateId === activeRackFp.faceplateId)
-                );
-                if (match) {
-                  incomingLabel = `${dfp.label}:${match.portId} (${match.deviceId || 'Sin PC'})`;
-                  break;
-                }
-              }
-
-              const suggestedTarget =
-                !connectedRef && rPort.cableHealth > 0
-                  ? availableRearTargets[freeRowCursor++] || availableRearTargets[0]
-                  : undefined;
-              const chosenValue =
-                selectedRearTargetByPort[pid] &&
-                availableRearTargets.some((t) => t.value === selectedRearTargetByPort[pid])
-                  ? selectedRearTargetByPort[pid]
-                  : suggestedTarget?.value || '';
-
-              return (
-                <div
-                  key={pid}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: '10px 12px',
-                    background: '#13171d',
-                    border: rPort.directSwitchWarning
-                      ? '1px solid rgba(245, 158, 11, 0.5)'
-                      : '1px solid #242b33',
-                    borderRadius: 6,
-                  }}
-                >
-                  <div className="mm-mono" style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: '0.82rem',
-                        fontWeight: 700,
-                        color: '#f1f5f9',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {activeRackFp.label}:{pid.toUpperCase()} ← {incomingLabel}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.72rem',
-                        color: rPort.directSwitchWarning ? '#fbbf24' : '#94a3b8',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {rPort.cableHealth <= 0
-                        ? 'Cable dañado (0%)'
-                        : connectedRef
-                          ? `Conectado a ${connectedRef}${rPort.directSwitchWarning ? ' (⚠️ sin Patch Panel)' : ''}`
-                          : 'Sin conexión en rack'}
-                    </div>
-                  </div>
-
-                  {connectedRef ? (
-                    <button
-                      className="btn-warn mm-mono"
-                      style={{
-                        width: 'auto',
-                        flexShrink: 0,
-                        whiteSpace: 'nowrap',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: '0.74rem',
-                      }}
-                      onClick={() => {
-                        onSelectRearTarget(pid, connectedRef);
-                        onAction('DISCONNECT_RACK_FACEPLATE_PATCH', {
-                          rackFaceplateId: activeRackFp.faceplateId,
-                          rackPortId: pid,
-                        });
-                      }}
-                    >
-                      <Unplug size={13} /> Desconectar
-                    </button>
-                  ) : chosenValue && rPort.cableHealth > 0 ? (
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                      <select
-                        className="clean-input mm-mono"
-                        style={{ fontSize: '0.72rem', padding: '5px 7px', width: 'auto', maxWidth: 230 }}
-                        value={chosenValue}
-                        onChange={(e) => onSelectRearTarget(pid, e.target.value)}
-                      >
-                        {availableRearTargets.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        className="btn-small mm-btn-primary mm-mono"
-                        style={{
-                          width: 'auto',
-                          flexShrink: 0,
-                          whiteSpace: 'nowrap',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          fontSize: '0.74rem',
-                          padding: '6px 11px',
-                        }}
-                        onClick={() => {
-                          const [targetDeviceId, patchPortId] = chosenValue.split(':');
-                          onAction('CONNECT_RACK_FACEPLATE_PATCH', {
-                            rackFaceplateId: activeRackFp.faceplateId,
-                            rackPortId: pid,
-                            targetDeviceId,
-                            patchPortId,
-                          });
-                        }}
-                      >
-                        <Cable size={13} /> Conectar
-                      </button>
-                    </div>
-                  ) : (
-                    <span className="mm-mono" style={{ fontSize: '0.72rem', color: '#64748b', whiteSpace: 'nowrap' }}>
-                      {rPort.cableHealth <= 0 ? 'Cable dañado' : 'Sin puertos libres'}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Rear ODF Vertical Fiber Riser */}
-      {floorOdf && (
+        <RackEar side="left" label={uLabel} />
         <div
           style={{
-            background: '#0d1116',
-            border: '1px solid rgba(234, 179, 8, 0.35)',
-            borderRadius: 8,
-            padding: 14,
+            padding: '8px 14px',
             display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
           }}
         >
-          <h3 className="mm-mono" style={{ margin: 0, fontSize: '0.9rem', color: '#fde047' }}>
-            FIBRA ÓPTICA TRONCAL (RISER TRASERO) — {floorOdf.deviceId}
-          </h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {Object.values(floorOdf.interfaces || {})
-              .filter((i) => i.side === 'REAR' || i.portId.startsWith('riser'))
-              .map((rIface) => {
-                const frontIface = floorOdf.interfaces?.[rIface.portId.replace(/^riser/, 'lc')];
-                return (
-                  <div
-                    key={rIface.portId}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '8px 12px',
-                      background: '#13171d',
-                      border: '1px solid #242b33',
-                      borderRadius: 6,
-                    }}
-                  >
-                    <div className="mm-mono" style={{ fontSize: '0.78rem' }}>
-                      <strong style={{ color: '#fde047' }}>
-                        {floorOdf.deviceId}:{rIface.portId}
-                      </strong>{' '}
-                      <span style={{ color: '#94a3b8' }}>
-                        (Frente:{' '}
-                        {frontIface?.connectedDeviceId
-                          ? `${frontIface.connectedDeviceId}:${frontIface.connectedPortId}`
-                          : 'Libre'}
-                        ) ·{' '}
-                      </span>
-                      <span
-                        style={{
-                          color: rIface.linkUp ? '#4ade80' : rIface.connectedDeviceId ? '#fb923c' : '#64748b',
-                        }}
-                      >
-                        {rIface.connectedDeviceId
-                          ? `↔ ${rIface.connectedDeviceId}:${rIface.connectedPortId} (${rIface.linkUp ? 'LINK UP' : 'SIN ENLACE'})`
-                          : 'Riser desconectado'}
-                      </span>
-                    </div>
-                    {rIface.connectedDeviceId ? (
-                      <button
-                        className="btn-warn mm-mono"
-                        style={{ width: 'auto', fontSize: '0.72rem' }}
-                        onClick={() =>
-                          onAction('DISCONNECT_CABLE', { deviceId: floorOdf.deviceId, portId: rIface.portId })
-                        }
-                      >
-                        <Unplug size={12} /> Cortar fibra
-                      </button>
-                    ) : (
-                      <button
-                        className="btn-small mm-mono"
-                        style={{ width: 'auto', fontSize: '0.72rem' }}
-                        onClick={() => onSelectPort({ deviceId: floorOdf.deviceId, portId: rIface.portId })}
-                      >
-                        <Cable size={12} /> Seleccionar para conectar
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+          <div className="mm-mono" style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: '0.78rem' }}>
+            <strong style={{ color: '#f1f5f9' }}>{dev.deviceId}</strong>
+            <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>
+              Temp: {dev.cpuTempC.toFixed(1)}°C
+            </span>
+            <span
+              style={{
+                padding: '2px 8px',
+                borderRadius: 4,
+                fontSize: '0.7rem',
+                background: '#090c10',
+                border: `1px solid ${isPluggedToOutlet ? '#334155' : '#7f1d1d'}`,
+                color: isPluggedToOutlet ? '#4ade80' : '#f87171',
+              }}
+            >
+              AC: {powerSourceText}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {isPluggedToOutlet && (
+              <button className="btn-small mm-mono" onClick={() => onAction('TOGGLE_PDU', { deviceId: dev.deviceId })}>
+                <Plug size={12} /> Cable AC: {dev.pduConnected ? 'Enchufado' : 'Desenchufado'}
+              </button>
+            )}
+            <button className="btn-small mm-mono" onClick={() => onAction('TOGGLE_VGA', { deviceId: dev.deviceId })}>
+              <Monitor size={12} /> VGA: {dev.vgaConnected ? 'Conectado' : 'Libre'}
+            </button>
+            <button
+              className={`btn-small mm-mono ${dev.powered ? 'power-on' : 'power-off'}`}
+              onClick={() => onAction('TOGGLE_POWER', { deviceId: dev.deviceId })}
+            >
+              <Zap size={12} /> {dev.powered ? 'ON' : 'OFF'}
+            </button>
           </div>
         </div>
-      )}
+        <RackEar side="right" />
+      </div>
+    );
+  };
 
-      {/* Rear Power / PDU / UPS Panel */}
+  return (
+    <div
+      style={{
+        position: 'relative',
+        maxWidth: 980,
+        margin: '0 auto',
+        background: '#0b0e12',
+        border: '2px solid #262f38',
+        borderRadius: 10,
+        padding: 14,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+      }}
+    >
       <div
+        className="mm-mono"
         style={{
-          background: '#0d1116',
-          border: '1px solid #262e36',
-          borderRadius: 8,
-          padding: 14,
+          position: 'sticky',
+          top: -20,
+          zIndex: 25,
+          background: '#0b0e12',
           display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          fontSize: '0.72rem',
+          color: '#94a3b8',
+          borderBottom: '1px solid #1c222a',
+          padding: '8px 4px',
+          flexWrap: 'wrap',
+          gap: 8,
         }}
       >
-        <h3 className="mm-mono" style={{ margin: 0, fontSize: '0.9rem', color: '#f1f5f9' }}>
-          ENERGÍA TRASERA (PDU / UPS / CONSOLA VGA)
-        </h3>
-
-        {floorUps.length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {floorUps.map((ups) => (
-              <div
-                key={ups.upsId}
-                className="mm-mono"
-                style={{
-                  padding: '8px 12px',
-                  background: '#13171d',
-                  border: '1px solid #2a333d',
-                  borderRadius: 6,
-                  fontSize: '0.75rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <BatteryCharging size={15} color={ups.status === 'ONLINE' ? '#4ade80' : '#f59e0b'} />
-                <span>
-                  <strong>{ups.upsId}</strong> ({ups.label}) · {ups.status} · {ups.batteryPct.toFixed(0)}%
-                  {typeof ups.loadWatts === 'number' ? ` · ${ups.loadWatts}W` : ''}
-                </span>
-              </div>
-            ))}
-          </div>
+        <span>VISTA TRASERA DEL RACK · ORDEN REAL (1U ARRIBA → {activeRack?.totalUnits ?? 12}U ABAJO) · Cables C13: {sparePowerCables}</span>
+        {selectedPduInputId && (
+          <span style={{ color: '#38bdf8', fontWeight: 700 }}>
+            Cable en mano: {selectedPduInputId} (Toca un OUT1..OUT4 del UPS)
+          </span>
         )}
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {rackDevices
-            .filter((d) => d.osMode !== 'passive' && d.type !== 'patch_panel' && d.type !== 'odf')
-            .map((dev) => (
-              <div
-                key={dev.deviceId}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 10,
-                  padding: '8px 12px',
-                  background: '#13171d',
-                  border: '1px solid #242b33',
-                  borderRadius: 6,
-                }}
-              >
-                <div className="mm-mono" style={{ fontSize: '0.78rem' }}>
-                  <strong>{dev.deviceId}</strong> · Temp: {dev.cpuTempC.toFixed(1)}°C
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <button className="btn-small mm-mono" onClick={() => onAction('TOGGLE_PDU', { deviceId: dev.deviceId })}>
-                    <Plug size={12} /> PDU: {dev.pduConnected ? 'Conectado' : 'Desconectado'}
-                  </button>
-                  <button className="btn-small mm-mono" onClick={() => onAction('TOGGLE_VGA', { deviceId: dev.deviceId })}>
-                    <Monitor size={12} /> VGA: {dev.vgaConnected ? 'Conectado' : 'Libre'}
-                  </button>
-                  <button
-                    className={`btn-small mm-mono ${dev.powered ? 'power-on' : 'power-off'}`}
-                    onClick={() => onAction('TOGGLE_POWER', { deviceId: dev.deviceId })}
-                  >
-                    <Zap size={12} /> {dev.powered ? 'ON' : 'OFF'}
-                  </button>
-                </div>
-              </div>
-            ))}
-        </div>
+        {selectedPowerDeviceId && (
+          <span style={{ color: '#38bdf8', fontWeight: 700 }}>
+            Cable C13 en mano ({selectedPowerDeviceId}): toca una toma iluminada en la PDU o UPS
+          </span>
+        )}
+        {powerWarn && (
+          <span style={{ color: '#f87171', fontWeight: 700 }}>{powerWarn}</span>
+        )}
       </div>
+
+      {rackEntries.map((entry) => {
+        if (rackPdu && pduStartU > 0 && entry.uPosition === pduStartU && !entry.device) {
+          return (
+            <RackPduRearPanel
+              key={`rear-pdu-${rackPdu.pduId}`}
+              pdu={rackPdu}
+              uLabel={`${pduStartU}U`}
+              rackDevices={rackDevices}
+              upsUnits={upsUnits}
+              breakerBoxes={breakerBoxes}
+              selectedPduInputId={selectedPduInputId}
+              onSelectPduInput={setSelectedPduInputId}
+              selectedPowerDeviceId={selectedPowerDeviceId}
+              onClearPowerDevice={powerConn.clear}
+              onAction={onAction}
+            />
+          );
+        }
+
+        if (rackUps && upsStartU > 0 && !entry.device) {
+          if (entry.uPosition === upsStartU) {
+            return (
+              <RackUpsRearPanel
+                key={`rear-ups-${rackUps.upsId}`}
+                ups={rackUps}
+                uLabel={`${upsStartU}U-${upsStartU + 1}U`}
+                rackDevices={rackDevices}
+                floorPdus={floorPdus}
+                breakerBoxes={breakerBoxes}
+                selectedPduInputId={selectedPduInputId}
+                onClearPduInput={() => setSelectedPduInputId(null)}
+                selectedPowerDeviceId={selectedPowerDeviceId}
+                onClearPowerDevice={powerConn.clear}
+                onAction={onAction}
+              />
+            );
+          }
+          if (entry.uPosition === upsStartU + 1) {
+            return null;
+          }
+        }
+
+        if (entry.device) {
+          return renderRearDeviceChassis(entry.device, entry.uLabel);
+        }
+
+        return (
+          <div
+            key={`rear-empty-${entry.uPosition}`}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '28px 1fr 28px',
+              background: '#0c1014',
+              border: '1px dashed #1f2730',
+              borderRadius: 4,
+              minHeight: 32,
+            }}
+          >
+            <RackEar side="left" label={entry.uLabel} />
+            <div style={{ padding: '4px 12px', display: 'flex', alignItems: 'center' }}>
+              <span className="mm-mono" style={{ fontSize: '0.7rem', color: '#475569' }}>
+                Slot {entry.uLabel} disponible (Trasera)
+              </span>
+            </div>
+            <RackEar side="right" />
+          </div>
+        );
+      })}
     </div>
   );
 };

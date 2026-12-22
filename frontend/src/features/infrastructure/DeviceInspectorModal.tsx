@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { DeviceState } from '../../types/simulation';
 import { useEscapeToClose } from '../../hooks/useGameHotkeys';
-import { Cpu, HardDrive, Plug, Monitor, Usb, Wrench, X } from 'lucide-react';
+import { Cpu, HardDrive, Plug, Monitor, Usb, X } from 'lucide-react';
 
 interface DeviceInspectorModalProps {
   device: DeviceState;
@@ -79,20 +79,9 @@ export const DeviceInspectorModal: React.FC<DeviceInspectorModalProps> = ({
                     <span>{c.health}%</span>
                   </div>
                   <div className="comp-meta">{c.modelName} · {c.serial}</div>
-                  <button
-                    disabled={lockedByOther || device.powered || c.health === 100}
-                    className="btn-small"
-                    onClick={() =>
-                      onAction('REPLACE_COMPONENT', {
-                        deviceId: device.deviceId,
-                        slot: c.slot,
-                        modelName: c.modelName,
-                        capacityValue: c.capacityValue,
-                      })
-                    }
-                  >
-                    <Wrench size={12} /> Reemplazar
-                  </button>
+                  <div className="comp-meta" style={{ color: c.health < 100 ? '#fbbf24' : '#64748b' }}>
+                    {c.health < 100 ? 'Requiere Mesa de Ensamblaje (P2)' : 'Estado óptimo'}
+                  </div>
                 </div>
               ))}
             </div>

@@ -34,7 +34,8 @@ public class StoreInventoryEngine {
             new CatalogItem("monitor-24", "Monitor LED 24\"", "monitor", 2100, "heavy", 1),
             new CatalogItem("peripherals-kit", "Kit Teclado + Mouse", "peripherals", 450, "small", 1),
             new CatalogItem("usb-iso", "USB Vértice OS ISO", "usb", 250, "small", 1),
-            new CatalogItem("breaker-20a", "Pastilla Termomagnética 20A", "breaker", 180, "small", 20)
+            new CatalogItem("breaker-20a", "Pastilla Termomagnética 20A", "breaker", 180, "small", 20),
+            new CatalogItem("ups-battery", "Módulo Batería UPS Hot-Swap", "upsBattery", 1600, "small", 100)
     );
 
     public StoreInventoryEngine(EconomyEngine economyEngine, NetworkEngine networkEngine) {

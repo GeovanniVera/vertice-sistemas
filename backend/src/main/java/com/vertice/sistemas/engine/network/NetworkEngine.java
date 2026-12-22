@@ -190,11 +190,13 @@ public class NetworkEngine {
             return new FaceplateLink(pcDev, pcPort, rackFp, rackPort, null, null, targetDev, swPort);
         }
 
-        // Option A (recommended): Patch Panel rear IDC110 (idcX) or front (ppX) -> Switch
+        // Option A (recommended): Patch Panel rear IDC110 (idcX) -> front (ppX) -> Switch
+        // Front (ppX) plugged directly with wall cable fits physically, but has no rear IDC punch-down so no link.
         rackPort.directSwitchWarning = false;
         String rawPort = targetParts[1];
+        if (!rawPort.startsWith("idc")) return null;
         NetInterface ppRearPort = targetDev.interfaces.get(rawPort);
-        String frontPortId = rawPort.startsWith("idc") ? "pp" + rawPort.substring(3) : rawPort;
+        String frontPortId = "pp" + rawPort.substring(3);
         NetInterface ppFrontPort = targetDev.interfaces.get(frontPortId);
         if (ppFrontPort == null || ppFrontPort.connectedDeviceId == null || ppFrontPort.connectedPortId == null) return null;
 

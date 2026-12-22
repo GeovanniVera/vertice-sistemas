@@ -1,0 +1,1253 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vértice Sistemas · Rack 19" Modular (Prototipo)</title>
+<style>
+  :root {
+    --bg: #090c10;
+    --surface: #0f141c;
+    --surface-2: #151c27;
+    --surface-3: #1b2432;
+    --line: #263142;
+    --ink: #e6edf3;
+    --muted: #8b949e;
+    --ok: #3fb950;
+    --warn: #f0883e;
+    --err: #f85149;
+    --hi: #facc15;
+    --accent: #38bdf8;
+    --mono: ui-monospace, "Cascadia Mono", "Courier New", monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 20% 10%, #131b29 0%, var(--bg) 65%);
+    color: var(--ink);
+    font-family: var(--sans);
+    padding: 16px;
+  }
+
+  .app {
+    max-width: 1460px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Top Header */
+  .topbar {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+  .brand h1 {
+    margin: 0;
+    font: 700 14px/1.2 var(--mono);
+    letter-spacing: 0.04em;
+  }
+  .brand small {
+    display: block;
+    font: 500 11px/1.2 var(--mono);
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    border-radius: 7px;
+    padding: 7px 11px;
+    font: 600 11px/1 var(--mono);
+    cursor: pointer;
+    transition: border-color .15s, background .15s, color .15s;
+  }
+  .btn:hover { border-color: #465a77; background: var(--surface-3); }
+  .btn.active {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.14);
+    color: #e0f2fe;
+  }
+  .btn.danger:hover { border-color: var(--err); color: #fecaca; }
+
+  .color-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font: 600 11px/1 var(--mono);
+    color: var(--muted);
+  }
+  .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: transform .12s;
+  }
+  .swatch:hover { transform: scale(1.15); }
+  .swatch.active { border-color: #fff; box-shadow: 0 0 6px rgba(255,255,255,0.5); }
+
+  /* Main Workspace Grid: Front Rack | Rear Rack | Inspector/Tray */
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr 1fr 310px;
+    gap: 14px;
+    align-items: start;
+  }
+
+  @media (max-width: 1180px) {
+    .workspace { grid-template-columns: 1fr 1fr; }
+    .side-panel { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  }
+  @media (max-width: 820px) {
+    .workspace { grid-template-columns: 1fr; }
+    .side-panel { grid-template-columns: 1fr; }
+  }
+
+  .rack-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  }
+
+  .rack-head {
+    padding: 10px 14px;
+    background: #0b0f16;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font: 700 12px/1 var(--mono);
+  }
+  .rack-badge {
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .rack-badge.front { color: var(--accent); border-color: rgba(56,189,248,.4); }
+  .rack-badge.rear { color: var(--warn); border-color: rgba(240,136,62,.4); }
+
+  .rack-svg-wrap {
+    padding: 10px;
+    background: #070a0f;
+  }
+
+  svg.rack-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    user-select: none;
+  }
+
+  /* Interactive SVG classes */
+  .hit { cursor: pointer; transition: filter .12s, opacity .12s; }
+  .hit:hover { filter: brightness(1.22); }
+  .slot-drop { cursor: pointer; }
+  .slot-drop:hover rect.slot-bg { stroke: var(--accent); stroke-dasharray: 4 3; }
+
+  .cable-path {
+    fill: none;
+    stroke-linecap: round;
+    cursor: pointer;
+    transition: opacity .15s, stroke-width .12s;
+  }
+  .cable-path:hover {
+    stroke-width: 5 !important;
+    filter: drop-shadow(0 0 4px rgba(255,255,255,0.45));
+  }
+  .cables-dim .cable-path { opacity: 0.24; }
+  .cables-dim .cable-path:hover { opacity: 1; }
+
+  /* Side Panel */
+  .side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .card h2 {
+    margin: 0 0 10px;
+    font: 700 11.5px/1 var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .status-banner {
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    font: 500 11.5px/1.45 var(--mono);
+    color: var(--ink);
+    margin-bottom: 10px;
+  }
+  .status-banner.pending {
+    border-color: var(--hi);
+    background: rgba(250, 204, 21, 0.08);
+    color: #fef08a;
+  }
+
+  .pdu-meter {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font: 600 11px/1 var(--mono);
+  }
+  .pdu-bar-bg {
+    height: 8px;
+    background: #0b0f16;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .pdu-bar-fill {
+    height: 100%;
+    background: var(--ok);
+    transition: width .25s ease, background .25s ease;
+  }
+
+  /* Module Tray */
+  .tray-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .tray-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .tray-item:hover { border-color: #465a77; }
+  .tray-item.selected {
+    border-color: var(--ok);
+    background: rgba(63, 185, 80, 0.12);
+  }
+  .tray-name {
+    font: 700 12px/1.2 var(--mono);
+    color: var(--ink);
+  }
+  .tray-meta {
+    font: 500 10.5px/1.2 var(--mono);
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .u-tag {
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: #0b0f16;
+    border: 1px solid var(--line);
+    font: 700 10.5px/1 var(--mono);
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  /* Log */
+  .log-box {
+    max-height: 170px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font: 500 11px/1.35 var(--mono);
+  }
+  .log-entry {
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: #0b0f16;
+    border-left: 3px solid var(--line);
+    color: var(--muted);
+  }
+  .log-entry.ok { border-left-color: var(--ok); color: #d1fae5; }
+  .log-entry.warn { border-left-color: var(--warn); color: #fed7aa; }
+  .log-entry.info { border-left-color: var(--accent); color: #e0f2fe; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>VÉRTICE SISTEMAS · RACK 19" MODULAR (10U)</h1>
+        <small>Frente (Izquierda) · Parte Trasera (Derecha) · Módulos desmontables · PDU &amp; Patching Ethernet</small>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="color-picker" title="Color del próximo cable Ethernet">
+        <span>Cable:</span>
+        <button class="swatch active" data-color="#38bdf8" style="background:#38bdf8" title="Cat6 Cyan"></button>
+        <button class="swatch" data-color="#facc15" style="background:#facc15" title="Cat6 Amarillo"></button>
+        <button class="swatch" data-color="#3fb950" style="background:#3fb950" title="Cat6 Verde"></button>
+        <button class="swatch" data-color="#f0883e" style="background:#f0883e" title="Fibra / Uplink Naranja"></button>
+      </div>
+      <button class="btn" id="btn-dim-cables">Atenuar cables</button>
+      <button class="btn" id="btn-autocable">Auto-cablear demo</button>
+      <button class="btn danger" id="btn-reset">Reiniciar rack</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT: FRONT VIEW -->
+    <section class="rack-card">
+      <div class="rack-head">
+        <span>VISTA FRONTAL · RACK-B1</span>
+        <span class="rack-badge front">FRENTE (IZQUIERDA)</span>
+      </div>
+      <div class="rack-svg-wrap">
+        <svg id="svg-front" class="rack-svg" viewBox="0 0 600 690" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+    </section>
+
+    <!-- RIGHT: REAR VIEW -->
+    <section class="rack-card">
+      <div class="rack-head">
+        <span>VISTA TRASERA · ENERGÍA &amp; UPLINKS</span>
+        <span class="rack-badge rear">TRASERO (DERECHA)</span>
+      </div>
+      <div class="rack-svg-wrap">
+        <svg id="svg-rear" class="rack-svg" viewBox="0 0 600 690" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+    </section>
+
+    <!-- SIDEBAR: INTERACTION, PDU & TRAY -->
+    <aside class="side-panel">
+      <div class="card">
+        <h2>
+          <span>Estado de Interacción</span>
+          <button class="btn" id="btn-cancel-sel" style="padding:3px 7px;display:none">Cancelar</button>
+        </h2>
+        <div id="action-hint" class="status-banner">
+          Haz clic en cualquier puerto Ethernet o toma de poder para enchufar/desenchufar, o usa [×] para quitar un módulo.
+        </div>
+
+        <div class="pdu-meter">
+          <div style="display:flex;justify-content:space-between">
+            <span>Carga PDU Rack</span>
+            <span id="pdu-watts-label">0W / 1800W</span>
+          </div>
+          <div class="pdu-bar-bg">
+            <div id="pdu-bar-fill" class="pdu-bar-fill" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Módulos Disponibles</span>
+          <span id="tray-count" style="color:var(--muted)">0</span>
+        </h2>
+        <div id="tray-list" class="tray-list"></div>
+      </div>
+
+      <div class="card">
+        <h2><span>Registro de Rack</span></h2>
+        <div id="log-box" class="log-box"></div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+(() => {
+  const TOTAL_U = 10;
+  const U_H = 60;
+  const TOP_Y = 48;
+  const RACK_X = 68;
+  const RACK_W = 464;
+  const INNER_X = 88;
+  const INNER_W = 424;
+
+  const CATALOG = {
+    patch: {
+      id: 'patch',
+      name: 'Patch Panel 24P Cat6',
+      short: 'PATCH-PANEL-01',
+      uHeight: 1,
+      watts: 0,
+      needsPower: false,
+      portsFront: 24,
+      portsRear: 4, // 4 trunk bundles / rear terminations
+    },
+    router: {
+      id: 'router',
+      name: 'Router / Firewall 1U',
+      short: 'RTR-EDGE-01',
+      uHeight: 1,
+      watts: 65,
+      needsPower: true,
+      portsFront: 8, // WAN1, WAN2, LAN1-4, SFP1-2
+      portsRear: 2, // MGMT, AUX
+    },
+    switch: {
+      id: 'switch',
+      name: 'Switch Core 24P + 2 SFP+',
+      short: 'SW-CORE-01',
+      uHeight: 1,
+      watts: 120,
+      needsPower: true,
+      portsFront: 26, // 24 RJ45 + 2 SFP+
+      portsRear: 1,  // CONSOLE/MGMT
+    },
+    server: {
+      id: 'server',
+      name: 'Servidor Rack 2U',
+      short: 'SRV-APP-01',
+      uHeight: 2,
+      watts: 320,
+      needsPower: true,
+      portsFront: 0,
+      portsRear: 4, // eth0..eth3
+    },
+    pdu: {
+      id: 'pdu',
+      name: 'PDU 1U (8 Tomas C13)',
+      short: 'PDU-RACK-01',
+      uHeight: 1,
+      watts: 5,
+      needsPower: false,
+      isPdu: true,
+      outletsRear: 6,
+      outletsFront: 2,
+    },
+  };
+
+  let state = {};
+  let pendingModuleToInstall = null; // module instance id from tray
+  let pendingPort = null; // { side, moduleId, portId, label }
+  let pendingPower = null; // { kind: 'in'|'outlet', moduleId, outletId? }
+  let selectedCableColor = '#38bdf8';
+  let dimCables = false;
+  const logs = [];
+
+  function addLog(msg, kind = 'info') {
+    const time = new Date().toTimeString().slice(0, 8);
+    logs.unshift({ time, msg, kind });
+    if (logs.length > 30) logs.pop();
+    renderLog();
+  }
+
+  function createInitialState() {
+    return {
+      modules: [
+        { uid: 'mod-patch-1', type: 'patch', startU: 1, powerOn: true },
+        { uid: 'mod-router-1', type: 'router', startU: 3, powerOn: true },
+        { uid: 'mod-switch-1', type: 'switch', startU: 4, powerOn: true },
+        { uid: 'mod-server-1', type: 'server', startU: 6, powerOn: true }, // occupies U6 & U7
+        { uid: 'mod-pdu-1', type: 'pdu', startU: 10, powerOn: true },
+      ],
+      tray: [
+        // Extra spare module ready to mount
+        { uid: 'mod-switch-2', type: 'switch', startU: null, powerOn: true },
+      ],
+      // Ethernet cables: { id, side: 'front'|'rear', a: { moduleId, portId }, b: { moduleId, portId }, color }
+      ethCables: [
+        { id: 'c1', side: 'front', a: { moduleId: 'mod-patch-1', portId: 'F-1' }, b: { moduleId: 'mod-switch-1', portId: 'F-1' }, color: '#38bdf8' },
+        { id: 'c2', side: 'front', a: { moduleId: 'mod-patch-1', portId: 'F-2' }, b: { moduleId: 'mod-switch-1', portId: 'F-2' }, color: '#38bdf8' },
+        { id: 'c3', side: 'front', a: { moduleId: 'mod-router-1', portId: 'F-3' }, b: { moduleId: 'mod-switch-1', portId: 'F-25' }, color: '#f0883e' },
+        { id: 'c4', side: 'rear', a: { moduleId: 'mod-server-1', portId: 'R-1' }, b: { moduleId: 'mod-patch-1', portId: 'R-1' }, color: '#3fb950' },
+      ],
+      // Power cables: { id, deviceUid, pduUid, outletId }
+      powerCables: [
+        { id: 'p1', deviceUid: 'mod-router-1', pduUid: 'mod-pdu-1', outletId: 'OUT-1' },
+        { id: 'p2', deviceUid: 'mod-switch-1', pduUid: 'mod-pdu-1', outletId: 'OUT-2' },
+        { id: 'p3', deviceUid: 'mod-server-1', pduUid: 'mod-pdu-1', outletId: 'OUT-3' },
+      ],
+    };
+  }
+
+  function findModule(uid) {
+    return state.modules.find((m) => m.uid === uid) || state.tray.find((m) => m.uid === uid);
+  }
+
+  function getOccupiedUMap() {
+    const map = {};
+    for (const m of state.modules) {
+      const spec = CATALOG[m.type];
+      for (let u = m.startU; u < m.startU + spec.uHeight; u++) {
+        map[u] = m;
+      }
+    }
+    return map;
+  }
+
+  function canFitModuleAt(type, startU) {
+    const spec = CATALOG[type];
+    if (startU < 1 || startU + spec.uHeight - 1 > TOTAL_U) return false;
+    const map = getOccupiedUMap();
+    for (let u = startU; u < startU + spec.uHeight; u++) {
+      if (map[u]) return false;
+    }
+    return true;
+  }
+
+  function isDevicePowered(mod) {
+    const spec = CATALOG[mod.type];
+    if (!spec.needsPower) return mod.type === 'pdu' ? mod.powerOn : true;
+    const pc = state.powerCables.find((c) => c.deviceUid === mod.uid);
+    if (!pc) return false;
+    const pdu = state.modules.find((m) => m.uid === pc.pduUid);
+    if (!pdu || !pdu.powerOn) return false;
+    return mod.powerOn !== false;
+  }
+
+  function isPortLinked(side, moduleId, portId) {
+    const cable = state.ethCables.find(
+      (c) => c.side === side &&
+        ((c.a.moduleId === moduleId && c.a.portId === portId) ||
+         (c.b.moduleId === moduleId && c.b.portId === portId))
+    );
+    if (!cable) return false;
+    const mA = state.modules.find((m) => m.uid === cable.a.moduleId);
+    const mB = state.modules.find((m) => m.uid === cable.b.moduleId);
+    if (!mA || !mB) return false;
+    const okA = mA.type === 'patch' ? true : isDevicePowered(mA);
+    const okB = mB.type === 'patch' ? true : isDevicePowered(mB);
+    return okA && okB;
+  }
+
+  function removeModule(uid) {
+    const idx = state.modules.findIndex((m) => m.uid === uid);
+    if (idx === -1) return;
+    const [mod] = state.modules.splice(idx, 1);
+    mod.startU = null;
+    state.tray.push(mod);
+
+    // Unplug all cables attached to this module
+    const beforeEth = state.ethCables.length;
+    state.ethCables = state.ethCables.filter((c) => c.a.moduleId !== uid && c.b.moduleId !== uid);
+    const beforePwr = state.powerCables.length;
+    state.powerCables = state.powerCables.filter((c) => c.deviceUid !== uid && c.pduUid !== uid);
+
+    clearPending();
+    addLog(`Desmontado ${CATALOG[mod.type].short} (-${beforeEth - state.ethCables.length} eth, -${beforePwr - state.powerCables.length} AC)`, 'warn');
+    renderAll();
+  }
+
+  function installModuleAt(uid, startU) {
+    const idx = state.tray.findIndex((m) => m.uid === uid);
+    if (idx === -1) return;
+    const mod = state.tray[idx];
+    if (!canFitModuleAt(mod.type, startU)) {
+      addLog(`No cabe ${CATALOG[mod.type].short} (${CATALOG[mod.type].uHeight}U) en U${startU}`, 'warn');
+      return;
+    }
+    state.tray.splice(idx, 1);
+    mod.startU = startU;
+    state.modules.push(mod);
+    clearPending();
+    addLog(`Montado ${CATALOG[mod.type].short} en U${startU}`, 'ok');
+    renderAll();
+  }
+
+  function clearPending() {
+    pendingModuleToInstall = null;
+    pendingPort = null;
+    pendingPower = null;
+  }
+
+  function handlePortClick(side, moduleId, portId, label) {
+    pendingModuleToInstall = null;
+    pendingPower = null;
+
+    // Check if port already has a cable -> unplug it
+    const existingIdx = state.ethCables.findIndex(
+      (c) => c.side === side &&
+        ((c.a.moduleId === moduleId && c.a.portId === portId) ||
+         (c.b.moduleId === moduleId && c.b.portId === portId))
+    );
+    if (existingIdx !== -1 && !pendingPort) {
+      const [removed] = state.ethCables.splice(existingIdx, 1);
+      addLog(`Cable Ethernet desenchufado (${removed.a.portId} ↔ ${removed.b.portId})`, 'warn');
+      renderAll();
+      return;
+    }
+
+    if (!pendingPort) {
+      pendingPort = { side, moduleId, portId, label };
+      renderAll();
+      return;
+    }
+
+    if (pendingPort.side !== side) {
+      addLog('Conecta puertos del mismo lado del rack (Frente con Frente o Trasero con Trasero)', 'warn');
+      pendingPort = null;
+      renderAll();
+      return;
+    }
+
+    if (pendingPort.moduleId === moduleId && pendingPort.portId === portId) {
+      pendingPort = null;
+      renderAll();
+      return;
+    }
+
+    if (existingIdx !== -1) {
+      addLog('Ese puerto ya está ocupado; desenchúfalo primero.', 'warn');
+      return;
+    }
+
+    state.ethCables.push({
+      id: 'eth-' + Math.random().toString(36).slice(2, 8),
+      side,
+      a: { moduleId: pendingPort.moduleId, portId: pendingPort.portId },
+      b: { moduleId, portId },
+      color: selectedCableColor,
+    });
+    addLog(`Ethernet conectado: ${pendingPort.label} → ${label}`, 'ok');
+    pendingPort = null;
+    renderAll();
+  }
+
+  function handlePowerInClick(deviceUid) {
+    pendingModuleToInstall = null;
+    pendingPort = null;
+
+    const existingIdx = state.powerCables.findIndex((c) => c.deviceUid === deviceUid);
+    if (existingIdx !== -1 && !pendingPower) {
+      const [removed] = state.powerCables.splice(existingIdx, 1);
+      addLog(`Cable AC desenchufado de ${CATALOG[findModule(deviceUid).type].short} (${removed.outletId})`, 'warn');
+      renderAll();
+      return;
+    }
+
+    if (pendingPower && pendingPower.kind === 'outlet') {
+      if (existingIdx !== -1) {
+        addLog('Este equipo ya tiene cable AC conectado.', 'warn');
+        return;
+      }
+      state.powerCables.push({
+        id: 'pwr-' + Math.random().toString(36).slice(2, 8),
+        deviceUid,
+        pduUid: pendingPower.moduleId,
+        outletId: pendingPower.outletId,
+      });
+      addLog(`AC conectado: ${CATALOG[findModule(deviceUid).type].short} → ${pendingPower.outletId}`, 'ok');
+      pendingPower = null;
+      renderAll();
+      return;
+    }
+
+    pendingPower = { kind: 'in', moduleId: deviceUid };
+    renderAll();
+  }
+
+  function handlePduOutletClick(pduUid, outletId) {
+    pendingModuleToInstall = null;
+    pendingPort = null;
+
+    const existingIdx = state.powerCables.findIndex((c) => c.pduUid === pduUid && c.outletId === outletId);
+    if (existingIdx !== -1 && !pendingPower) {
+      const [removed] = state.powerCables.splice(existingIdx, 1);
+      addLog(`Desenchufado ${removed.outletId} de la PDU`, 'warn');
+      renderAll();
+      return;
+    }
+
+    if (pendingPower && pendingPower.kind === 'in') {
+      if (existingIdx !== -1) {
+        addLog(`La toma ${outletId} ya está ocupada.`, 'warn');
+        return;
+      }
+      state.powerCables.push({
+        id: 'pwr-' + Math.random().toString(36).slice(2, 8),
+        deviceUid: pendingPower.moduleId,
+        pduUid,
+        outletId,
+      });
+      addLog(`AC conectado: ${CATALOG[findModule(pendingPower.moduleId).type].short} → ${outletId}`, 'ok');
+      pendingPower = null;
+      renderAll();
+      return;
+    }
+
+    pendingPower = { kind: 'outlet', moduleId: pduUid, outletId };
+    renderAll();
+  }
+
+  // ---- SVG Helpers ----
+  function el(tag, attrs = {}, parent = null) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      node.setAttribute(k, String(v));
+    }
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  function drawRackFrame(svg, sideLabel) {
+    svg.innerHTML = '';
+
+    // Outer Cabinet
+    el('rect', { x: 10, y: 12, width: 580, height: 664, rx: 10, fill: '#0b0f16', stroke: '#263142', 'stroke-width': 2 }, svg);
+
+    // Side Cable Management Channels (Left & Right)
+    el('rect', { x: 20, y: TOP_Y, width: 42, height: TOTAL_U * U_H, rx: 4, fill: '#070a0f', stroke: '#1d2736' }, svg);
+    el('rect', { x: 538, y: TOP_Y, width: 42, height: TOTAL_U * U_H, rx: 4, fill: '#070a0f', stroke: '#1d2736' }, svg);
+    el('text', { x: 41, y: 34, fill: '#64748b', 'font-size': 9, 'font-family': 'monospace', 'text-anchor': 'middle' }, svg).textContent = 'CABLE';
+    el('text', { x: 559, y: 34, fill: '#64748b', 'font-size': 9, 'font-family': 'monospace', 'text-anchor': 'middle' }, svg).textContent = sideLabel === 'rear' ? 'PDU/AC' : 'CABLE';
+
+    // Vertical 19" Rails
+    el('rect', { x: RACK_X, y: TOP_Y, width: 18, height: TOTAL_U * U_H, fill: '#151c27', stroke: '#263142' }, svg);
+    el('rect', { x: RACK_X + RACK_W - 18, y: TOP_Y, width: 18, height: TOTAL_U * U_H, fill: '#151c27', stroke: '#263142' }, svg);
+
+    const occupied = getOccupiedUMap();
+
+    // U slots + cage nut holes
+    for (let u = 1; u <= TOTAL_U; u++) {
+      const y = TOP_Y + (u - 1) * U_H;
+      // U number label
+      el('text', { x: 77, y: y + 34, fill: '#64748b', 'font-size': 10, 'font-family': 'monospace', 'text-anchor': 'middle' }, svg).textContent = `U${u}`;
+
+      // Rail holes
+      for (const dy of [12, 30, 48]) {
+        el('rect', { x: RACK_X + RACK_W - 12, y: y + dy - 2, width: 6, height: 4, rx: 1, fill: '#090c10' }, svg);
+      }
+
+      if (!occupied[u]) {
+        const g = el('g', { class: 'slot-drop' }, svg);
+        const canDrop = pendingModuleToInstall && canFitModuleAt(findModule(pendingModuleToInstall).type, u);
+        el('rect', {
+          class: 'slot-bg',
+          x: INNER_X,
+          y: y + 2,
+          width: INNER_W,
+          height: U_H - 4,
+          rx: 4,
+          fill: canDrop ? 'rgba(63, 185, 80, 0.14)' : '#090d14',
+          stroke: canDrop ? '#3fb950' : '#1b2432',
+          'stroke-dasharray': canDrop ? '5 3' : '2 3',
+        }, g);
+        el('text', {
+          x: INNER_X + INNER_W / 2,
+          y: y + 34,
+          fill: canDrop ? '#86efac' : '#334155',
+          'font-size': 11,
+          'font-family': 'monospace',
+          'text-anchor': 'middle',
+        }, g).textContent = canDrop ? `+ Montar aquí (U${u})` : `ESPACIO LIBRE · U${u}`;
+
+        if (pendingModuleToInstall) {
+          g.addEventListener('click', () => installModuleAt(pendingModuleToInstall, u));
+        }
+      }
+    }
+  }
+
+  // Track port coordinates for cable drawing: portCoords[side][`${moduleId}:${portId}`] = { x, y }
+  let portCoords = { front: {}, rear: {} };
+  let powerCoords = {}; // `in:${uid}` or `out:${pduUid}:${outletId}`
+
+  function drawRemoveButton(g, x, y, mod) {
+    const btn = el('g', { class: 'hit' }, g);
+    el('rect', { x, y, width: 20, height: 16, rx: 3, fill: '#1e293b', stroke: '#475569' }, btn);
+    el('text', { x: x + 10, y: y + 11.5, fill: '#f87171', 'font-size': 11, 'font-family': 'monospace', 'font-weight': 700, 'text-anchor': 'middle' }, btn).textContent = '×';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeModule(mod.uid);
+    });
+  }
+
+  function drawRj45Port(g, x, y, side, moduleId, portId, label, isSfp = false) {
+    const linked = isPortLinked(side, moduleId, portId);
+    const isPending = pendingPort && pendingPort.side === side && pendingPort.moduleId === moduleId && pendingPort.portId === portId;
+    const w = isSfp ? 16 : 13;
+    const h = 13;
+
+    const pg = el('g', { class: 'hit' }, g);
+    el('rect', {
+      x,
+      y,
+      width: w,
+      height: h,
+      rx: 2,
+      fill: '#070a0f',
+      stroke: isPending ? '#facc15' : linked ? '#3fb950' : '#475569',
+      'stroke-width': isPending ? 2 : 1.2,
+    }, pg);
+
+    // Link LED
+    el('circle', {
+      cx: x + w / 2,
+      cy: y - 3,
+      r: 2,
+      fill: linked ? '#3fb950' : '#1e293b',
+    }, pg);
+
+    portCoords[side][`${moduleId}:${portId}`] = { x: x + w / 2, y: y + h / 2 };
+
+    pg.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handlePortClick(side, moduleId, portId, label);
+    });
+  }
+
+  function renderFrontModules(svg) {
+    portCoords.front = {};
+    for (const mod of state.modules) {
+      const spec = CATALOG[mod.type];
+      const y = TOP_Y + (mod.startU - 1) * U_H + 2;
+      const h = spec.uHeight * U_H - 4;
+      const powered = isDevicePowered(mod);
+
+      const g = el('g', {}, svg);
+      // Chassis plate
+      el('rect', {
+        x: INNER_X,
+        y,
+        width: INNER_W,
+        height: h,
+        rx: 4,
+        fill: mod.type === 'server' ? '#131a24' : '#161e2b',
+        stroke: '#334155',
+        'stroke-width': 1.5,
+      }, g);
+
+      // Rack ears
+      el('rect', { x: INNER_X - 10, y: y + 4, width: 10, height: h - 8, rx: 2, fill: '#1e293b', stroke: '#475569' }, g);
+      el('rect', { x: INNER_X + INNER_W, y: y + 4, width: 10, height: h - 8, rx: 2, fill: '#1e293b', stroke: '#475569' }, g);
+
+      // Module Tag
+      el('text', { x: INNER_X + 10, y: y + 15, fill: '#cbd5e1', 'font-size': 10, 'font-family': 'monospace', 'font-weight': 700 }, g).textContent = spec.short;
+      drawRemoveButton(g, INNER_X + INNER_W - 26, y + 5, mod);
+
+      if (mod.type === 'patch') {
+        for (let i = 0; i < 24; i++) {
+          const groupGap = Math.floor(i / 6) * 8;
+          const px = INNER_X + 16 + i * 15 + groupGap;
+          drawRj45Port(g, px, y + 29, 'front', mod.uid, `F-${i + 1}`, `PATCH P${i + 1}`);
+        }
+      } else if (mod.type === 'switch') {
+        // Status LEDs
+        el('circle', { cx: INNER_X + 98, cy: y + 12, r: 3.5, fill: powered ? '#3fb950' : '#475569' }, g);
+        el('text', { x: INNER_X + 106, y: y + 15, fill: powered ? '#86efac' : '#64748b', 'font-size': 9, 'font-family': 'monospace' }, g).textContent = powered ? 'PWR OK' : 'SIN ENERGÍA';
+
+        // 24 RJ45 (2 rows of 12)
+        for (let i = 0; i < 24; i++) {
+          const col = i % 12;
+          const row = Math.floor(i / 12);
+          const px = INNER_X + 16 + col * 19 + Math.floor(col / 4) * 5;
+          const py = y + 23 + row * 17;
+          drawRj45Port(g, px, py, 'front', mod.uid, `F-${i + 1}`, `SW Gi1/${i + 1}`);
+        }
+        // 2 SFP+
+        drawRj45Port(g, INNER_X + 290, y + 28, 'front', mod.uid, 'F-25', 'SW SFP+1', true);
+        drawRj45Port(g, INNER_X + 314, y + 28, 'front', mod.uid, 'F-26', 'SW SFP+2', true);
+        el('text', { x: INNER_X + 290, y: y + 50, fill: '#f0883e', 'font-size': 8.5, 'font-family': 'monospace' }, g).textContent = 'SFP+';
+      } else if (mod.type === 'router') {
+        el('circle', { cx: INNER_X + 98, cy: y + 12, r: 3.5, fill: powered ? '#3fb950' : '#475569' }, g);
+        el('text', { x: INNER_X + 106, y: y + 15, fill: powered ? '#86efac' : '#64748b', 'font-size': 9, 'font-family': 'monospace' }, g).textContent = powered ? 'ONLINE' : 'OFFLINE';
+
+        const labels = ['WAN1', 'WAN2', 'LAN1', 'LAN2', 'LAN3', 'LAN4', 'SFP1', 'SFP2'];
+        for (let i = 0; i < 8; i++) {
+          const px = INNER_X + 24 + i * 38;
+          drawRj45Port(g, px, y + 26, 'front', mod.uid, `F-${i + 1}`, `RTR ${labels[i]}`, i >= 6);
+          el('text', { x: px + 6, y: y + 49, fill: '#94a3b8', 'font-size': 8, 'font-family': 'monospace', 'text-anchor': 'middle' }, g).textContent = labels[i];
+        }
+      } else if (mod.type === 'server') {
+        // 8 Hot-swap drive bays (4x2)
+        for (let i = 0; i < 8; i++) {
+          const col = i % 4;
+          const row = Math.floor(i / 4);
+          const bx = INNER_X + 16 + col * 72;
+          const by = y + 24 + row * 42;
+          el('rect', { x: bx, y: by, width: 66, height: 34, rx: 3, fill: '#0b0f16', stroke: '#334155' }, g);
+          el('rect', { x: bx + 6, y: by + 8, width: 42, height: 18, rx: 2, fill: '#1e293b' }, g);
+          el('circle', { cx: bx + 56, cy: by + 17, r: 3, fill: powered ? (i < 4 ? '#3fb950' : '#38bdf8') : '#334155' }, g);
+        }
+        // Power button on right
+        const pwrBtn = el('g', { class: 'hit' }, g);
+        el('rect', { x: INNER_X + 320, y: y + 36, width: 78, height: 30, rx: 5, fill: '#0b0f16', stroke: powered ? '#3fb950' : '#475569' }, pwrBtn);
+        el('circle', { cx: INNER_X + 336, cy: y + 51, r: 5, fill: powered ? '#3fb950' : '#ef4444' }, pwrBtn);
+        el('text', { x: INNER_X + 347, y: y + 54, fill: '#e2e8f0', 'font-size': 10, 'font-family': 'monospace' }, pwrBtn).textContent = mod.powerOn ? 'ON' : 'OFF';
+        pwrBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          mod.powerOn = !mod.powerOn;
+          addLog(`Servidor ${mod.powerOn ? 'encendido' : 'apagado'} desde botón frontal`, mod.powerOn ? 'ok' : 'warn');
+          renderAll();
+        });
+      } else if (mod.type === 'pdu') {
+        // Master Breaker Switch
+        const sw = el('g', { class: 'hit' }, g);
+        el('rect', { x: INNER_X + 120, y: y + 14, width: 64, height: 28, rx: 4, fill: mod.powerOn ? 'rgba(63,185,80,0.16)' : 'rgba(248,81,73,0.16)', stroke: mod.powerOn ? '#3fb950' : '#f85149' }, sw);
+        el('text', { x: INNER_X + 152, y: y + 32, fill: mod.powerOn ? '#86efac' : '#fca5a5', 'font-size': 11, 'font-family': 'monospace', 'font-weight': 700, 'text-anchor': 'middle' }, sw).textContent = mod.powerOn ? 'PDU ON' : 'PDU OFF';
+        sw.addEventListener('click', (e) => {
+          e.stopPropagation();
+          mod.powerOn = !mod.powerOn;
+          addLog(`PDU Maestro ${mod.powerOn ? 'ENCENDIDA' : 'APAGADA'}`, mod.powerOn ? 'ok' : 'warn');
+          renderAll();
+        });
+
+        // 2 Front service outlets (visual)
+        for (let i = 0; i < 2; i++) {
+          const ox = INNER_X + 220 + i * 38;
+          el('rect', { x: ox, y: y + 16, width: 26, height: 24, rx: 3, fill: '#070a0f', stroke: '#475569' }, g);
+          el('circle', { cx: ox + 13, cy: y + 28, r: 3, fill: mod.powerOn ? '#3fb950' : '#334155' }, g);
+        }
+        el('text', { x: INNER_X + 305, y: y + 32, fill: '#94a3b8', 'font-size': 10, 'font-family': 'monospace' }, g).textContent = '120V · 15A PROTEGIDO';
+      }
+    }
+  }
+
+  function renderRearModules(svg) {
+    portCoords.rear = {};
+    powerCoords = {};
+
+    for (const mod of state.modules) {
+      const spec = CATALOG[mod.type];
+      const y = TOP_Y + (mod.startU - 1) * U_H + 2;
+      const h = spec.uHeight * U_H - 4;
+      const powered = isDevicePowered(mod);
+
+      const g = el('g', {}, svg);
+      el('rect', {
+        x: INNER_X,
+        y,
+        width: INNER_W,
+        height: h,
+        rx: 4,
+        fill: '#111722',
+        stroke: '#334155',
+        'stroke-width': 1.5,
+      }, g);
+
+      el('text', { x: INNER_X + 10, y: y + 15, fill: '#94a3b8', 'font-size': 10, 'font-family': 'monospace', 'font-weight': 700 }, g).textContent = `${spec.short} (TRASERO)`;
+
+      // Power Inlet C14 for active devices
+      if (spec.needsPower) {
+        const hasPwr = state.powerCables.some((c) => c.deviceUid === mod.uid);
+        const isPend = pendingPower && pendingPower.kind === 'in' && pendingPower.moduleId === mod.uid;
+        const px = INNER_X + INNER_W - 64;
+        const py = y + 16;
+        const pg = el('g', { class: 'hit' }, g);
+        el('rect', {
+          x: px,
+          y: py,
+          width: 44,
+          height: 26,
+          rx: 4,
+          fill: '#070a0f',
+          stroke: isPend ? '#facc15' : hasPwr ? '#f0883e' : '#475569',
+          'stroke-width': isPend ? 2 : 1.5,
+        }, pg);
+        el('text', { x: px + 22, y: py + 16, fill: hasPwr ? '#fed7aa' : '#64748b', 'font-size': 9, 'font-family': 'monospace', 'text-anchor': 'middle' }, pg).textContent = hasPwr ? 'AC IN ●' : 'AC IN';
+        powerCoords[`in:${mod.uid}`] = { x: px + 44, y: py + 13 };
+        pg.addEventListener('click', (e) => {
+          e.stopPropagation();
+          handlePowerInClick(mod.uid);
+        });
+      }
+
+      if (mod.type === 'patch') {
+        for (let i = 0; i < 4; i++) {
+          const px = INNER_X + 24 + i * 76;
+          drawRj45Port(g, px, y + 28, 'rear', mod.uid, `R-${i + 1}`, `PATCH TRUNK ${i + 1}`);
+          el('text', { x: px + 20, y: y + 38, fill: '#64748b', 'font-size': 9, 'font-family': 'monospace' }, g).textContent = `TRUNK-${i + 1}`;
+        }
+      } else if (mod.type === 'switch') {
+        // Fans
+        for (let f = 0; f < 3; f++) {
+          el('circle', { cx: INNER_X + 46 + f * 38, cy: y + 36, r: 13, fill: '#090c10', stroke: '#263142' }, g);
+          el('circle', { cx: INNER_X + 46 + f * 38, cy: y + 36, r: 4, fill: powered ? '#38bdf8' : '#334155' }, g);
+        }
+        drawRj45Port(g, INNER_X + 190, y + 30, 'rear', mod.uid, 'R-1', 'SW CONSOLE');
+        el('text', { x: INNER_X + 210, y: y + 40, fill: '#94a3b8', 'font-size': 9, 'font-family': 'monospace' }, g).textContent = 'CONSOLE';
+      } else if (mod.type === 'router') {
+        drawRj45Port(g, INNER_X + 30, y + 30, 'rear', mod.uid, 'R-1', 'RTR MGMT');
+        el('text', { x: INNER_X + 48, y: y + 40, fill: '#94a3b8', 'font-size': 9, 'font-family': 'monospace' }, g).textContent = 'MGMT';
+        drawRj45Port(g, INNER_X + 110, y + 30, 'rear', mod.uid, 'R-2', 'RTR AUX');
+        el('text', { x: INNER_X + 128, y: y + 40, fill: '#94a3b8', 'font-size': 9, 'font-family': 'monospace' }, g).textContent = 'AUX';
+      } else if (mod.type === 'server') {
+        // 4 NIC ports
+        for (let i = 0; i < 4; i++) {
+          const px = INNER_X + 24 + i * 54;
+          drawRj45Port(g, px, y + 54, 'rear', mod.uid, `R-${i + 1}`, `SRV eth${i}`);
+          el('text', { x: px + 6, y: y + 78, fill: '#94a3b8', 'font-size': 9, 'font-family': 'monospace', 'text-anchor': 'middle' }, g).textContent = `eth${i}`;
+        }
+        // Rear Fans
+        for (let f = 0; f < 2; f++) {
+          el('rect', { x: INNER_X + 250 + f * 44, y: y + 26, width: 36, height: 36, rx: 4, fill: '#090c10', stroke: '#263142' }, g);
+          el('circle', { cx: INNER_X + 268 + f * 44, cy: y + 44, r: 11, fill: 'none', stroke: powered ? '#3fb950' : '#334155', 'stroke-width': 2 }, g);
+        }
+      } else if (mod.type === 'pdu') {
+        for (let i = 1; i <= 6; i++) {
+          const outletId = `OUT-${i}`;
+          const ox = INNER_X + 18 + (i - 1) * 64;
+          const oy = y + 22;
+          const used = state.powerCables.some((c) => c.pduUid === mod.uid && c.outletId === outletId);
+          const isPend = pendingPower && pendingPower.kind === 'outlet' && pendingPower.outletId === outletId;
+          const og = el('g', { class: 'hit' }, g);
+          el('rect', {
+            x: ox,
+            y: oy,
+            width: 54,
+            height: 24,
+            rx: 4,
+            fill: '#070a0f',
+            stroke: isPend ? '#facc15' : used ? '#f0883e' : '#475569',
+            'stroke-width': isPend ? 2 : 1.3,
+          }, og);
+          el('text', { x: ox + 27, y: oy + 15, fill: used ? '#fed7aa' : '#94a3b8', 'font-size': 9, 'font-family': 'monospace', 'text-anchor': 'middle' }, og).textContent = `T${i}${used ? ' ●' : ''}`;
+          powerCoords[`out:${mod.uid}:${outletId}`] = { x: ox + 54, y: oy + 12 };
+          og.addEventListener('click', (e) => {
+            e.stopPropagation();
+            handlePduOutletClick(mod.uid, outletId);
+          });
+        }
+      }
+    }
+  }
+
+  function renderCables(svg, side) {
+    const layer = el('g', { class: dimCables ? 'cables-dim' : '' }, svg);
+
+    // Ethernet cables routed through left/right side channel
+    state.ethCables
+      .filter((c) => c.side === side)
+      .forEach((cable, idx) => {
+        const pA = portCoords[side][`${cable.a.moduleId}:${cable.a.portId}`];
+        const pB = portCoords[side][`${cable.b.moduleId}:${cable.b.portId}`];
+        if (!pA || !pB) return;
+
+        const laneX = side === 'front'
+          ? 28 + (idx % 4) * 7
+          : 30 + (idx % 4) * 7;
+
+        const d = `M ${pA.x} ${pA.y} C ${laneX} ${pA.y}, ${laneX} ${pB.y}, ${pB.x} ${pB.y}`;
+        const path = el('path', {
+          d,
+          class: 'cable-path',
+          stroke: cable.color,
+          'stroke-width': 3,
+          opacity: 0.88,
+        }, layer);
+
+        path.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.ethCables = state.ethCables.filter((c) => c.id !== cable.id);
+          addLog(`Cable Ethernet desenchufado (${cable.a.portId} ↔ ${cable.b.portId})`, 'warn');
+          renderAll();
+        });
+      });
+
+    // Power cables on Rear view routed through right-hand PDU channel
+    if (side === 'rear') {
+      state.powerCables.forEach((pc, idx) => {
+        const pIn = powerCoords[`in:${pc.deviceUid}`];
+        const pOut = powerCoords[`out:${pc.pduUid}:${pc.outletId}`];
+        if (!pIn || !pOut) return;
+
+        const laneX = 546 + (idx % 4) * 7;
+        const d = `M ${pIn.x} ${pIn.y} C ${laneX} ${pIn.y}, ${laneX} ${pOut.y}, ${pOut.x} ${pOut.y}`;
+        const path = el('path', {
+          d,
+          class: 'cable-path',
+          stroke: '#f0883e',
+          'stroke-width': 4,
+          opacity: 0.9,
+        }, layer);
+
+        path.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.powerCables = state.powerCables.filter((c) => c.id !== pc.id);
+          addLog(`Cable AC desenchufado (${pc.outletId})`, 'warn');
+          renderAll();
+        });
+      });
+    }
+  }
+
+  function renderSidebar() {
+    const hint = document.getElementById('action-hint');
+    const cancelBtn = document.getElementById('btn-cancel-sel');
+
+    if (pendingModuleToInstall) {
+      const m = findModule(pendingModuleToInstall);
+      hint.className = 'status-banner pending';
+      hint.textContent = `Montando ${CATALOG[m.type].name} (${CATALOG[m.type].uHeight}U). Haz clic en un espacio libre verde del rack.`;
+      cancelBtn.style.display = 'inline-block';
+    } else if (pendingPort) {
+      hint.className = 'status-banner pending';
+      hint.textContent = `Cable Ethernet iniciado en ${pendingPort.label} (${pendingPort.side === 'front' ? 'Frente' : 'Trasero'}). Haz clic en el puerto destino.`;
+      cancelBtn.style.display = 'inline-block';
+    } else if (pendingPower) {
+      hint.className = 'status-banner pending';
+      hint.textContent = pendingPower.kind === 'in'
+        ? 'Cable AC iniciado en equipo. Haz clic en una toma libre (T1..T6) de la PDU trasera.'
+        : `Toma ${pendingPower.outletId} seleccionada. Haz clic en el puerto AC IN de un equipo.`;
+      cancelBtn.style.display = 'inline-block';
+    } else {
+      hint.className = 'status-banner';
+      hint.textContent = 'Clic en puertos o tomas para enchufar/desenchufar. Usa [×] para quitar un módulo al inventario.';
+      cancelBtn.style.display = 'none';
+    }
+
+    // PDU Watts
+    let totalWatts = 0;
+    for (const m of state.modules) {
+      if (isDevicePowered(m)) totalWatts += CATALOG[m.type].watts;
+    }
+    const pct = Math.min(100, Math.round((totalWatts / 1800) * 100));
+    document.getElementById('pdu-watts-label').textContent = `${totalWatts}W / 1800W`;
+    const fill = document.getElementById('pdu-bar-fill');
+    fill.style.width = `${pct}%`;
+    fill.style.background = pct > 80 ? 'var(--err)' : pct > 55 ? 'var(--warn)' : 'var(--ok)';
+
+    // Tray
+    const trayList = document.getElementById('tray-list');
+    document.getElementById('tray-count').textContent = String(state.tray.length);
+    trayList.innerHTML = '';
+
+    if (state.tray.length === 0) {
+      trayList.innerHTML = '<div style="font:500 11px/1.4 var(--mono);color:var(--muted)">Todos los módulos están montados en el rack. Quita uno con [×] para moverlo.</div>';
+    } else {
+      for (const m of state.tray) {
+        const spec = CATALOG[m.type];
+        const item = document.createElement('div');
+        item.className = 'tray-item' + (pendingModuleToInstall === m.uid ? ' selected' : '');
+        item.innerHTML = `
+          <div>
+            <div class="tray-name">${spec.name}</div>
+            <div class="tray-meta">${spec.watts}W · Clic para montar</div>
+          </div>
+          <span class="u-tag">${spec.uHeight}U</span>
+        `;
+        item.addEventListener('click', () => {
+          pendingPort = null;
+          pendingPower = null;
+          pendingModuleToInstall = pendingModuleToInstall === m.uid ? null : m.uid;
+          renderAll();
+        });
+        trayList.appendChild(item);
+      }
+    }
+  }
+
+  function renderLog() {
+    const box = document.getElementById('log-box');
+    box.innerHTML = '';
+    for (const l of logs) {
+      const div = document.createElement('div');
+      div.className = `log-entry ${l.kind}`;
+      div.textContent = `[${l.time}] ${l.msg}`;
+      box.appendChild(div);
+    }
+  }
+
+  function renderAll() {
+    const svgFront = document.getElementById('svg-front');
+    const svgRear = document.getElementById('svg-rear');
+
+    drawRackFrame(svgFront, 'front');
+    renderFrontModules(svgFront);
+    renderCables(svgFront, 'front');
+
+    drawRackFrame(svgRear, 'rear');
+    renderRearModules(svgRear);
+    renderCables(svgRear, 'rear');
+
+    renderSidebar();
+  }
+
+  // Toolbar bindings
+  document.querySelectorAll('.swatch').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.swatch').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedCableColor = btn.dataset.color;
+    });
+  });
+
+  document.getElementById('btn-dim-cables').addEventListener('click', (e) => {
+    dimCables = !dimCables;
+    e.currentTarget.classList.toggle('active', dimCables);
+    renderAll();
+  });
+
+  document.getElementById('btn-cancel-sel').addEventListener('click', () => {
+    clearPending();
+    renderAll();
+  });
+
+  document.getElementById('btn-autocable').addEventListener('click', () => {
+    state = createInitialState();
+    clearPending();
+    addLog('Rack restablecido con cableado Ethernet y PDU de demostración.', 'ok');
+    renderAll();
+  });
+
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    state = createInitialState();
+    state.ethCables = [];
+    state.powerCables = [];
+    clearPending();
+    addLog('Cables desconectados. Listo para cablear desde cero.', 'warn');
+    renderAll();
+  });
+
+  state = createInitialState();
+  addLog('Prototipo de Rack 19" inicializado.', 'info');
+  renderAll();
+})();
+</script>
+</body>
+</html>

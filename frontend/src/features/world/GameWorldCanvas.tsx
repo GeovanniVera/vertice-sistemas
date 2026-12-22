@@ -93,7 +93,7 @@ interface GameWorldCanvasProps {
   onSaveAndExit?: () => void;
 }
 
-export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
+export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   devices,
   faceplates = {},
   breakerBoxes = {},
@@ -229,6 +229,17 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
       if (target) {
         handleSelectQuickSlot(target.id);
       }
+    },
+    onEscapeHand: () => {
+      if (pendingCable && pendingCable.mode !== 'disconnecting' && onCancelCable) {
+        onCancelCable();
+        return true;
+      }
+      if (pendingUsb && onClearUsb) {
+        onClearUsb();
+        return true;
+      }
+      return false;
     },
     onTogglePauseMenu: () => setPauseMenuOpen((v) => !v),
     disabled: Boolean(
@@ -593,7 +604,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
                 onClick={onCancelCable}
                 style={{ padding: '2px 6px', fontSize: '0.72rem' }}
               >
-                <X size={12} /> Guardar en mochila
+                <X size={12} /> [Esc] Guardar en mochila
               </button>
             )}
           </div>
@@ -654,7 +665,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
                 onClick={onClearUsb}
                 style={{ padding: '2px 6px', fontSize: '0.72rem' }}
               >
-                <X size={12} /> Guardar en mochila
+                <X size={12} /> [Esc] Guardar en mochila
               </button>
             )}
           </div>
@@ -727,4 +738,4 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = ({
       )}
     </div>
   );
-};
+});

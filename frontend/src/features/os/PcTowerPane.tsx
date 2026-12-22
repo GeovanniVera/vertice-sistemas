@@ -638,21 +638,13 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
                   {selectedComp.modelName} · {selectedComp.serial}
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn-small"
-                disabled={device.powered || selectedComp.health === 100}
-                onClick={() =>
-                  onAction('REPLACE_COMPONENT', {
-                    deviceId: device.deviceId,
-                    slot: selectedComp.slot,
-                    modelName: selectedComp.modelName,
-                    capacityValue: selectedComp.capacityValue,
-                  })
-                }
+              <span
+                className="mm-mono"
+                style={{ fontSize: '0.68rem', color: '#94a3b8', textAlign: 'right' }}
+                title="Desmonta el equipo y llévalo a la Mesa de Ensamblaje (P2) con un repuesto del almacén."
               >
-                Reemplazar
-              </button>
+                {selectedComp.health < 100 ? 'Llevar a Mesa (P2)' : 'OK'}
+              </span>
             </div>
           )}
         </div>

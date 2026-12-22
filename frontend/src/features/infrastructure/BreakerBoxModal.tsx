@@ -1,7 +1,8 @@
-import React from 'react';
-import { AlertTriangle, Power, Wrench, X, Zap } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, Info, Wrench, Zap } from 'lucide-react';
 import { BreakerBox, BreakerSlot, PlayerInventory } from '../../types/simulation';
 import { useEscapeToClose } from '../../hooks/useGameHotkeys';
+import './BreakerBoxModal.css';
 
 interface BreakerBoxModalProps {
   box: BreakerBox;
@@ -10,35 +11,25 @@ interface BreakerBoxModalProps {
   onClose: () => void;
 }
 
-const STATUS_META: Record<
-  BreakerSlot['status'],
-  { label: string; color: string; bg: string; border: string }
-> = {
-  ON: {
-    label: 'ACTIVA',
-    color: '#4ade80',
-    bg: 'rgba(34, 197, 94, 0.14)',
-    border: 'rgba(34, 197, 94, 0.45)',
-  },
-  TRIPPED: {
-    label: 'BOTADA',
-    color: '#fbbf24',
-    bg: 'rgba(245, 158, 11, 0.16)',
-    border: 'rgba(245, 158, 11, 0.5)',
-  },
-  BURNED: {
-    label: 'QUEMADA',
-    color: '#f87171',
-    bg: 'rgba(239, 68, 68, 0.18)',
-    border: 'rgba(239, 68, 68, 0.55)',
-  },
-  OFF: {
-    label: 'APAGADA',
-    color: '#94a3b8',
-    bg: 'rgba(100, 116, 139, 0.14)',
-    border: 'rgba(100, 116, 139, 0.4)',
-  },
-};
+function getSlotNumber(slotId: string): number {
+  const num = Number.parseInt(slotId.replace(/\D/g, ''), 10);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function getAmperage(slot: BreakerSlot): number {
+  if (slot.amperage && slot.amperage > 0) return slot.amperage;
+  return slot.maxWatts >= 2400 ? 20 : 15;
+}
+
+function getActiveWatts(slot: BreakerSlot, mainSwitchOn: boolean): number {
+  return mainSwitchOn && slot.status === 'ON' ? slot.loadWatts : 0;
+}
+
+function getThermalClass(pct: number, status: BreakerSlot['status']): 'ok' | 'warn' | 'danger' {
+  if (status === 'TRIPPED' || status === 'BURNED' || pct > 95) return 'danger';
+  if (pct >= 76) return 'warn';
+  return 'ok';
+}
 
 export const BreakerBoxModal: React.FC<BreakerBoxModalProps> = ({
   box,
@@ -46,171 +37,357 @@ export const BreakerBoxModal: React.FC<BreakerBoxModalProps> = ({
   onAction,
   onClose,
 }) => {
-  useEscapeToClose(onClose);
-  const slots = Object.values(box.breakers || {});
+  const [doorOpen, setDoorOpen] = useState(false);
+  const [cursor, setCursor] = useState<'MAIN' | { row: number; col: 0 | 1 }>('MAIN');
+
+  const handleEscape = useCallback(() => {
+    if (doorOpen) {
+      setDoorOpen(false);
+    } else {
+      onClose();
+    }
+  }, [doorOpen, onClose]);
+
+  useEscapeToClose(handleEscape);
+
+  const slots = Object.values(box.breakers || {}).sort(
+    (a, b) => getSlotNumber(a.slotId) - getSlotNumber(b.slotId)
+  );
   const spareCount = inventory?.spareBreakers ?? 0;
 
-  return (
-    <div
-      className="modal-backdrop"
-      style={{ zIndex: 1000 }}
-      onClick={onClose}
-    >
+  // Separate into odd (left column: 1, 3, 5...) and even (right column: 2, 4, 6...)
+  const leftSlots: BreakerSlot[] = [];
+  const rightSlots: BreakerSlot[] = [];
+  slots.forEach((slot, idx) => {
+    const num = getSlotNumber(slot.slotId) || idx + 1;
+    const isLeft = slot.position ? slot.position === 'LEFT' : num % 2 === 1;
+    if (isLeft) leftSlots.push(slot);
+    else rightSlots.push(slot);
+  });
+
+  const rowCount = Math.max(leftSlots.length, rightSlots.length, 1);
+  const totalWatts = slots.reduce((sum, s) => sum + getActiveWatts(s, box.mainSwitchOn), 0);
+  const totalAmps = totalWatts / 127.0;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+
+      if (!doorOpen) {
+        if (key === 'e') {
+          e.preventDefault();
+          e.stopPropagation();
+          setDoorOpen(true);
+          setCursor('MAIN');
+        }
+        return;
+      }
+
+      if (key === 'arrowup' || key === 'w') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCursor((prev) => {
+          if (prev === 'MAIN') return 'MAIN';
+          if (prev.row === 0) return 'MAIN';
+          return { row: prev.row - 1, col: prev.col };
+        });
+      } else if (key === 'arrowdown' || key === 's') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCursor((prev) => {
+          if (prev === 'MAIN') {
+            if (leftSlots.length > 0) return { row: 0, col: 0 };
+            if (rightSlots.length > 0) return { row: 0, col: 1 };
+            return 'MAIN';
+          }
+          const colArr = prev.col === 0 ? leftSlots : rightSlots;
+          if (prev.row + 1 < colArr.length) {
+            return { row: prev.row + 1, col: prev.col };
+          }
+          return prev;
+        });
+      } else if (key === 'arrowleft' || key === 'a') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCursor((prev) => {
+          if (prev === 'MAIN' || prev.col === 0) return prev;
+          if (leftSlots.length === 0) return prev;
+          return { row: Math.min(prev.row, leftSlots.length - 1), col: 0 };
+        });
+      } else if (key === 'arrowright' || key === 'd') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCursor((prev) => {
+          if (prev === 'MAIN' || prev.col === 1) return prev;
+          if (rightSlots.length === 0) return prev;
+          return { row: Math.min(prev.row, rightSlots.length - 1), col: 1 };
+        });
+      } else if (key === 'enter' || key === ' ' || key === 'e') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (cursor === 'MAIN') {
+          onAction('TOGGLE_MAIN_SWITCH', { boxId: box.boxId });
+          return;
+        }
+        const target = cursor.col === 0 ? leftSlots[cursor.row] : rightSlots[cursor.row];
+        if (!target) return;
+        if (target.status === 'BURNED') {
+          if (spareCount > 0) {
+            onAction('REPLACE_BREAKER', { boxId: box.boxId, slotId: target.slotId });
+          }
+        } else {
+          onAction('TOGGLE_BREAKER', { boxId: box.boxId, slotId: target.slotId });
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [doorOpen, cursor, leftSlots, rightSlots, box.boxId, spareCount, onAction]);
+
+  const renderSlot = (slot: BreakerSlot | undefined, side: 'left' | 'right', rowIndex: number) => {
+    if (!slot) {
+      const emptyNum = side === 'left' ? rowIndex * 2 + 1 : rowIndex * 2 + 2;
+      return (
+        <div key={`empty-${side}-${rowIndex}`} className="bb-slot empty mm-mono">
+          [B{emptyNum}] · [VACÍO]
+        </div>
+      );
+    }
+
+    const amps = getAmperage(slot);
+    const activeWatts = getActiveWatts(slot, box.mainSwitchOn);
+    const pct = slot.maxWatts > 0 ? Math.min(100, Math.round((activeWatts / slot.maxWatts) * 100)) : 0;
+    const thermalClass = getThermalClass(pct, slot.status);
+    const isBurned = slot.status === 'BURNED';
+    const isTripped = slot.status === 'TRIPPED';
+    const leverState = slot.status === 'ON' ? 'on' : isTripped ? 'tripped' : 'off';
+
+    const colIndex: 0 | 1 = side === 'left' ? 0 : 1;
+    const isFocused =
+      doorOpen &&
+      cursor !== 'MAIN' &&
+      cursor.col === colIndex &&
+      cursor.row === rowIndex;
+
+    return (
       <div
-        className="modal-panel"
-        style={{
-          maxWidth: 520,
-          width: '92vw',
-          background: '#0d0f10',
-          border: '1px solid #2a3137',
-        }}
-        onClick={(e) => e.stopPropagation()}
+        key={slot.slotId}
+        className={`bb-slot ${side} ${slot.status.toLowerCase()}${isFocused ? ' bb-focused' : ''}`}
+        onMouseEnter={() => setCursor({ row: rowIndex, col: colIndex })}
       >
-        <div className="modal-header" style={{ borderBottom: '1px solid #20262b' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 8,
-                background: 'rgba(250, 204, 21, 0.14)',
-                border: '1px solid rgba(250, 204, 21, 0.35)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#facc15',
-              }}
-            >
-              <Zap size={18} />
-            </div>
-            <div>
-              <h3 className="mm-mono" style={{ margin: 0, fontSize: '0.96rem', color: '#f1f5f9' }}>
-                {box.label} · CENTRO DE CARGA
-              </h3>
-              <p className="mm-mono" style={{ margin: '2px 0 0', fontSize: '0.73rem', color: '#94a3b8' }}>
-                Piso {box.floor} · {box.room} · Repuestos en mochila: <strong style={{ color: '#facc15' }}>{spareCount}</strong>
-              </p>
-            </div>
+        <div className="bb-slot-top">
+          <div className="bb-slot-id-group mm-mono">
+            {isFocused && <span className="bb-focus-arrow">▸</span>}
+            <span className="bb-slot-id">[{slot.slotId.toUpperCase()}]</span>
+            <span className="bb-slot-amps">{amps}A</span>
           </div>
-          <button className="btn-secondary" onClick={onClose} title="Cerrar">
-            <X size={15} />
-          </button>
+
+          {isBurned ? (
+            <span className="bb-trip-flag mm-mono" style={{ color: '#fca5a5' }}>
+              <AlertTriangle size={11} /> QUEMADA
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="bb-lever-btn mm-mono"
+              onClick={() => onAction('TOGGLE_BREAKER', { boxId: box.boxId, slotId: slot.slotId })}
+              title={
+                isTripped
+                  ? 'Disparada: clic para bajar a OFF (rearmar)'
+                  : slot.status === 'ON'
+                    ? 'Clic para apagar (OFF)'
+                    : 'Clic para encender (ON)'
+              }
+            >
+              <span className={`bb-lever-knob ${leverState}`}>
+                {isTripped ? 'TRIP!' : slot.status}
+              </span>
+            </button>
+          )}
         </div>
 
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {/* Main Switch */}
-          <div
+        {isBurned ? (
+          <button
+            type="button"
+            className="bb-replace-btn mm-mono"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '10px 12px',
-              background: '#13171a',
-              border: `1px solid ${box.mainSwitchOn ? 'rgba(34, 197, 94, 0.35)' : 'rgba(239, 68, 68, 0.4)'}`,
-              borderRadius: 8,
+              background: spareCount > 0 ? '#eab308' : '#334155',
+              color: spareCount > 0 ? '#090b0d' : '#94a3b8',
             }}
+            disabled={spareCount <= 0}
+            onClick={() => onAction('REPLACE_BREAKER', { boxId: box.boxId, slotId: slot.slotId })}
+            title={spareCount > 0 ? 'Instalar pastilla 20A de la mochila' : 'Sin repuestos en mochila'}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Power size={16} color={box.mainSwitchOn ? '#4ade80' : '#f87171'} />
-              <div>
-                <div className="mm-mono" style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f1f5f9' }}>
-                  Interruptor Principal
+            <Wrench size={12} />
+            Reemplazar con 20A
+          </button>
+        ) : (
+          <div className="bb-slot-bottom">
+            <div className="bb-thermal-wrap" title={`${pct}% de ${slot.maxWatts}W`}>
+              <div
+                className={`bb-thermal-fill ${thermalClass}`}
+                style={{ width: `${isTripped ? 100 : pct}%` }}
+              />
+            </div>
+            {isTripped ? (
+              <span className="bb-trip-flag mm-mono">[!] REARMAR</span>
+            ) : (
+              <span className="bb-slot-watts mm-mono">{activeWatts}W</span>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 1000 }} onClick={onClose}>
+      <div className="bb-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="bb-body">
+          <div className={`bb-stage ${doorOpen ? 'open' : ''}`}>
+            {/* Left: Physical Load Center Cabinet (revealed when door swings right) */}
+            <div className="bb-cabinet-slot">
+              <div className="bb-cabinet">
+                {/* Main Breaker */}
+                <div className="bb-main-box">
+                  <span className="bb-main-title mm-mono">Interruptor Principal (Main)</span>
+                  <button
+                    type="button"
+                    className={`bb-main-breaker mm-mono${doorOpen && cursor === 'MAIN' ? ' bb-focused' : ''}`}
+                    onMouseEnter={() => setCursor('MAIN')}
+                    onClick={() => onAction('TOGGLE_MAIN_SWITCH', { boxId: box.boxId })}
+                  >
+                    <span className="bb-main-rating">
+                      {doorOpen && cursor === 'MAIN' ? '▸ ' : ''}[=== 100A / 2P ===]
+                    </span>
+                    <div className="bb-main-track">
+                      <span style={{ color: box.mainSwitchOn ? '#4ade80' : '#64748b' }}>ON</span>
+                      <div className="bb-main-slider">
+                        <div className={`bb-main-handle ${box.mainSwitchOn ? 'on' : 'off'}`} />
+                      </div>
+                      <span style={{ color: !box.mainSwitchOn ? '#f87171' : '#64748b' }}>OFF</span>
+                    </div>
+                  </button>
+                  <span className={`bb-main-status mm-mono ${box.mainSwitchOn ? 'on' : 'off'}`}>
+                    Estado: {box.mainSwitchOn ? 'ENERGIZADO (127V AC)' : 'DESENERGIZADO (0V)'}
+                  </span>
                 </div>
-                <div className="mm-mono" style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
-                  Corta o habilita toda la energía de {box.room}
+
+                {/* Column Headers */}
+                <div className="bb-col-header-row mm-mono">
+                  <span>Columna A (Impares)</span>
+                  <span />
+                  <span style={{ textAlign: 'right' }}>Columna B (Pares)</span>
+                </div>
+
+                {/* 2-Column Busbar Grid */}
+                <div className="bb-bus-grid">
+                  <div className="bb-col">
+                    {Array.from({ length: rowCount }, (_, i) => renderSlot(leftSlots[i], 'left', i))}
+                  </div>
+                  <div className={`bb-busbar ${box.mainSwitchOn ? '' : 'off'}`} title="Barra conductora central" />
+                  <div className="bb-col">
+                    {Array.from({ length: rowCount }, (_, i) => renderSlot(rightSlots[i], 'right', i))}
+                  </div>
                 </div>
               </div>
             </div>
-            <button
-              className={box.mainSwitchOn ? 'btn-primary' : 'btn-secondary'}
-              style={{ fontSize: '0.76rem', padding: '6px 12px' }}
-              onClick={() => onAction('TOGGLE_MAIN_SWITCH', { boxId: box.boxId })}
-            >
-              {box.mainSwitchOn ? 'ON' : 'OFF'}
-            </button>
-          </div>
 
-          {/* Breaker Slots */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '52vh', overflowY: 'auto' }}>
-            {slots.map((slot) => {
-              const meta = STATUS_META[slot.status] || STATUS_META.OFF;
-              const isBurned = slot.status === 'BURNED';
-              return (
-                <div
-                  key={slot.slotId}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    padding: '9px 12px',
-                    background: '#111417',
-                    border: `1px solid ${meta.border}`,
-                    borderRadius: 8,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span className="mm-mono" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#f1f5f9' }}>
-                        [{slot.slotId.toUpperCase()}] {slot.label}
-                      </span>
-                      <span
-                        className="mm-mono"
-                        style={{
-                          fontSize: '0.67rem',
-                          fontWeight: 700,
-                          color: meta.color,
-                          background: meta.bg,
-                          padding: '1px 6px',
-                          borderRadius: 4,
-                        }}
-                      >
-                        {meta.label}
-                      </span>
+            {/* Hinged Door: Closed covers cabinet; Open swings right revealing Circuit Directory */}
+            <div className="bb-door">
+              {/* Exterior Face */}
+              <div
+                className="bb-door-face bb-door-front"
+                onClick={() => setDoorOpen(true)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setDoorOpen(true);
+                  }
+                }}
+                title="Haz clic para abrir la puerta del centro de carga"
+              >
+                <span className="bb-door-latch" />
+                <span className="bb-door-hinge top" />
+                <span className="bb-door-hinge bottom" />
+
+                <div className="bb-door-badge mm-mono">
+                  VÉRTICE QO · {box.label}
+                </div>
+
+                <div className="bb-door-warning mm-mono">
+                  <Zap size={26} />
+                  <strong style={{ fontSize: '0.86rem', letterSpacing: '0.06em' }}>
+                    PELIGRO · ALTA TENSIÓN
+                  </strong>
+                  <span style={{ fontSize: '0.72rem', color: '#fef08a' }}>
+                    127V / 220V AC · 60 Hz · 100A MAX
+                  </span>
+                </div>
+
+                <div className="bb-door-cta mm-mono">
+                  Presiona [E] para abrir la tapa →
+                </div>
+              </div>
+
+              {/* Interior Face (Fixed White Sticker Directory with Black Marker Text) */}
+              <div className="bb-door-face bb-door-back">
+                <div className="bb-sticker">
+                  <div>
+                    <div className="bb-dir-head">
+                      <h4 className="bb-dir-title">DIRECTORIO DE CIRCUITOS</h4>
+                      <p className="bb-dir-sub">{box.label} · Piso {box.floor}</p>
                     </div>
-                    <div className="mm-mono" style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: 2 }}>
-                      {isBurned ? (
-                        <span style={{ color: '#fca5a5', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <AlertTriangle size={12} /> Pastilla dañada: requiere reemplazo
-                        </span>
-                      ) : (
-                        <>Carga: {slot.status === 'ON' && box.mainSwitchOn ? slot.loadWatts : 0}W / {slot.maxWatts}W</>
-                      )}
+
+                    <div className="bb-dir-list" style={{ marginTop: 8 }}>
+                      {slots.map((slot) => {
+                        const activeWatts = getActiveWatts(slot, box.mainSwitchOn);
+                        const amps = (activeWatts / 127.0).toFixed(1);
+                        const rating = getAmperage(slot);
+                        return (
+                          <div key={slot.slotId} className="bb-dir-row">
+                            <div className="bb-dir-row-top">
+                              <span>{slot.slotId.toUpperCase()}: {slot.label}</span>
+                              <span>{rating}A</span>
+                            </div>
+                            <div className="bb-dir-row-meta">
+                              <span>{activeWatts}W / {slot.maxWatts}W ({amps}A)</span>
+                              <span>{slot.status}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  {isBurned ? (
-                    <button
-                      className="btn-primary"
-                      style={{
-                        fontSize: '0.73rem',
-                        padding: '6px 10px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        background: spareCount > 0 ? '#eab308' : '#334155',
-                        color: spareCount > 0 ? '#090b0d' : '#94a3b8',
-                        border: 'none',
-                      }}
-                      disabled={spareCount <= 0}
-                      onClick={() => onAction('REPLACE_BREAKER', { boxId: box.boxId, slotId: slot.slotId })}
-                      title={spareCount > 0 ? 'Instalar pastilla nueva de tu mochila' : 'Sin repuestos en mochila'}
-                    >
-                      <Wrench size={13} />
-                      Cambiar Pastilla
-                    </button>
-                  ) : (
-                    <button
-                      className="btn-secondary"
-                      style={{ fontSize: '0.73rem', padding: '6px 12px' }}
-                      onClick={() => onAction('TOGGLE_BREAKER', { boxId: box.boxId, slotId: slot.slotId })}
-                    >
-                      {slot.status === 'ON' ? 'Bajar' : 'Subir'}
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div className="bb-dir-summary">
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Total:</span>
+                        <span>{totalWatts.toLocaleString()} W ({totalAmps.toFixed(1)} A)</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Capacidad:</span>
+                        <span>100A / 12,700 W</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Repuestos (Mochila):</span>
+                        <span>{spareCount}x 20A</span>
+                      </div>
+                    </div>
+
+                    <div className="bb-dir-tip">
+                      <Info size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                      Tip: Si una pastilla se bota (TRIP!), bájala a OFF y luego súbela a ON.
+                    </div>
+                  </div>
                 </div>
-              );
-            })}
+              </div>
+            </div>
           </div>
         </div>
       </div>

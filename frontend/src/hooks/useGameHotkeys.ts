@@ -7,6 +7,7 @@ interface UseGameHotkeysOptions {
   setActivePanel: (panel: HudPanel) => void;
   onToggleQuickEquip: () => void;
   onSelectGearByIndex?: (index: number) => void;
+  onEscapeHand?: () => boolean;
   onTogglePauseMenu?: () => void;
   disabled?: boolean;
 }
@@ -30,6 +31,7 @@ export function useGameHotkeys({
   setActivePanel,
   onToggleQuickEquip,
   onSelectGearByIndex,
+  onEscapeHand,
   onTogglePauseMenu,
   disabled = false,
 }: UseGameHotkeysOptions): void {
@@ -49,6 +51,8 @@ export function useGameHotkeys({
         if (activePanel !== 'NONE') {
           e.preventDefault();
           setActivePanel('NONE');
+        } else if (onEscapeHand?.()) {
+          e.preventDefault();
         } else if (onTogglePauseMenu) {
           e.preventDefault();
           onTogglePauseMenu();
@@ -79,7 +83,7 @@ export function useGameHotkeys({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activePanel, setActivePanel, onToggleQuickEquip, onSelectGearByIndex, onTogglePauseMenu, disabled]);
+  }, [activePanel, setActivePanel, onToggleQuickEquip, onSelectGearByIndex, onEscapeHand, onTogglePauseMenu, disabled]);
 }
 
 /**

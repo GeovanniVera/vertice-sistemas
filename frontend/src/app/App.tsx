@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { CatalogItem, Faceplate, LockInfo, PendingCable, PendingUsb, PlayerSummary, WorldState } from '../types/simulation';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AssetTrace, CatalogItem, Faceplate, LockInfo, PendingCable, PendingUsb, PlayerInventory, PlayerSummary, StoreOrder, WorkbenchState, WorkstationDesk, WorldState } from '../types/simulation';
 import { DeviceInspectorModal } from '../features/infrastructure/DeviceInspectorModal';
 import { GameWorldCanvas, OutletAnimType, PendingOutletAnim } from '../features/world/GameWorldCanvas';
 import { DesktopOsModal, NavResult } from '../features/os/DesktopOsModal';
@@ -8,6 +8,15 @@ import { FaceplateModal } from '../features/infrastructure/FaceplateModal';
 import { LoginScreen, GameUser } from '../features/auth/LoginScreen';
 import { MainMenuScreen } from '../features/auth/MainMenuScreen';
 import { AlertTriangle } from 'lucide-react';
+
+const EMPTY_FACEPLATES: Record<string, Faceplate> = {};
+const EMPTY_BREAKER_BOXES: NonNullable<WorldState['breakerBoxes']> = {};
+const EMPTY_UPS_UNITS: NonNullable<WorldState['upsUnits']> = {};
+const EMPTY_DESKS: Record<string, WorkstationDesk> = {};
+const EMPTY_ORDERS: StoreOrder[] = [];
+const EMPTY_TRACES: Record<string, AssetTrace> = {};
+const EMPTY_INVENTORIES: Record<string, PlayerInventory> = {};
+const EMPTY_WORKBENCH: WorkbenchState = { assemblySlotDeviceId: null, partsTraySerials: [] };
 
 export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<GameUser | null>(() => {
@@ -156,7 +165,7 @@ export const App: React.FC = () => {
     };
   };
 
-  const sendAction = (action: string, payload: Record<string, unknown>) => {
+  const sendAction = useCallback((action: string, payload: Record<string, unknown>) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     wsRef.current.send(
       JSON.stringify({
@@ -166,9 +175,9 @@ export const App: React.FC = () => {
         payload,
       })
     );
-  };
+  }, []);
 
-  const sendTerminalCommand = (deviceId: string, command: string) => {
+  const sendTerminalCommand = useCallback((deviceId: string, command: string) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     wsRef.current.send(
       JSON.stringify({
@@ -178,9 +187,9 @@ export const App: React.FC = () => {
         command,
       })
     );
-  };
+  }, []);
 
-  const sendNavigate = (sourceDeviceId: string, url: string) => {
+  const sendNavigate = useCallback((sourceDeviceId: string, url: string) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     wsRef.current.send(
       JSON.stringify({
@@ -190,7 +199,20 @@ export const App: React.FC = () => {
         url,
       })
     );
-  };
+  }, []);
+
+  const handleSelectUsb = useCallback((u: PendingUsb | null) => setPendingUsb(u), []);
+  const handleClearUsb = useCallback(() => setPendingUsb(null), []);
+  const handleCancelCable = useCallback(() => {
+    if (pendingCable?.mode === 'connecting') {
+      sendAction('RETURN_PENDING_CABLE_TO_BAG', {
+        faceplateId: pendingCable.faceplateId || '',
+        portId: pendingCable.portId || '',
+        deviceId: pendingCable.deviceId || '',
+      });
+    }
+    setPendingCable(null);
+  }, [pendingCable, sendAction]);
 
   const saveAndExitToMenu = () => {
     localStorage.removeItem('vertice_active_room');
@@ -262,30 +284,21 @@ export const App: React.FC = () => {
       <main className="workspace-fullscreen">
         <GameWorldCanvas
           devices={worldState.devices}
-          faceplates={worldState.faceplates || {}}
-          breakerBoxes={worldState.breakerBoxes || {}}
-          upsUnits={worldState.upsUnits || {}}
-          desks={worldState.desks || {}}
-          storeOrders={worldState.storeOrders || []}
-          assetTraces={worldState.assetTraces || {}}
-          playerInventories={worldState.playerInventories || {}}
-          workbench={worldState.workbench || { assemblySlotDeviceId: null, partsTraySerials: [] }}
+          faceplates={worldState.faceplates || EMPTY_FACEPLATES}
+          breakerBoxes={worldState.breakerBoxes || EMPTY_BREAKER_BOXES}
+          upsUnits={worldState.upsUnits || EMPTY_UPS_UNITS}
+          desks={worldState.desks || EMPTY_DESKS}
+          storeOrders={worldState.storeOrders || EMPTY_ORDERS}
+          assetTraces={worldState.assetTraces || EMPTY_TRACES}
+          playerInventories={worldState.playerInventories || EMPTY_INVENTORIES}
+          workbench={worldState.workbench || EMPTY_WORKBENCH}
           currentPlayerId={playerId}
           pendingOutletAnim={pendingOutletAnim}
           pendingCable={pendingCable}
           pendingUsb={pendingUsb}
-          onSelectUsb={(u) => setPendingUsb(u)}
-          onClearUsb={() => setPendingUsb(null)}
-          onCancelCable={() => {
-            if (pendingCable?.mode === 'connecting') {
-              sendAction('RETURN_PENDING_CABLE_TO_BAG', {
-                faceplateId: pendingCable.faceplateId || '',
-                portId: pendingCable.portId || '',
-                deviceId: pendingCable.deviceId || '',
-              });
-            }
-            setPendingCable(null);
-          }}
+          onSelectUsb={handleSelectUsb}
+          onClearUsb={handleClearUsb}
+          onCancelCable={handleCancelCable}
           onOutletAnimComplete={(faceplateId, type, extraPayload) => {
             setPendingOutletAnim(null);
             if (extraPayload?.isNewWall) {
@@ -403,10 +416,22 @@ export const App: React.FC = () => {
           devices={worldState.devices}
           faceplates={worldState.faceplates || {}}
           upsUnits={worldState.upsUnits || {}}
+          pduUnits={worldState.pduUnits || {}}
+          breakerBoxes={worldState.breakerBoxes || {}}
+          worldState={worldState}
+          catalog={catalog}
+          navResult={navResult}
+          loginStatus={loginStatus}
+          lastTermOutput={lastTermOutput}
+          onNavigate={sendNavigate}
+          onExecuteCommand={sendTerminalCommand}
           handsDeviceId={worldState.playerInventories?.[playerId]?.handsDeviceId || null}
           pendingCable={pendingCable}
           onStartCable={(c) => setPendingCable(c)}
           onClearCable={() => setPendingCable(null)}
+          pendingUsb={pendingUsb}
+          onSelectUsb={(u) => setPendingUsb(u)}
+          onClearUsb={() => setPendingUsb(null)}
           onAction={sendAction}
           onClose={() => setRackModalOpen(false)}
           onInspectHardware={(devId) => {

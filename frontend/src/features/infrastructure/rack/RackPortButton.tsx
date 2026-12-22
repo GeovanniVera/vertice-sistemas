@@ -142,21 +142,21 @@ export const RackEar: React.FC<{ side: 'left' | 'right'; label?: string }> = ({ 
   <div
     className="mm-mono"
     style={{
-      background: '#080a0d',
-      borderRight: side === 'left' ? '1px solid #262e36' : undefined,
-      borderLeft: side === 'right' ? '1px solid #262e36' : undefined,
+      background: '#161b21',
+      borderRight: side === 'left' ? '1px solid #2b333d' : undefined,
+      borderLeft: side === 'right' ? '1px solid #2b333d' : undefined,
       display: 'flex',
       flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'space-between',
-      padding: '6px 0',
-      fontSize: '0.66rem',
+      padding: '4px 0',
+      fontSize: '0.62rem',
       color: '#64748b',
       fontWeight: 700,
     }}
   >
-    <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#1e293b', border: '1px solid #334155' }} />
+    <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#2b333d', border: '1px solid #475569' }} />
     <span>{label || ''}</span>
-    <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#1e293b', border: '1px solid #334155' }} />
+    <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#2b333d', border: '1px solid #475569' }} />
   </div>
 );

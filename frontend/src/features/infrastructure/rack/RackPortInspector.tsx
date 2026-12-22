@@ -1,7 +1,7 @@
 import React from 'react';
 import { Cable, Unplug } from 'lucide-react';
 import { DeviceState, NetInterface } from '../../../types/simulation';
-import { RearPatchInfo, SelectedRackPort } from './rackHelpers';
+import { getDevicePowerPresentation, getPortLinkPresentation, RearPatchInfo, SelectedRackPort } from './rackHelpers';
 
 interface RackPortInspectorProps {
   selectedPort: SelectedRackPort | null;
@@ -66,24 +66,15 @@ export const RackPortInspector: React.FC<RackPortInspectorProps> = ({
                 {inspectedIface.side || 'FRONT'})
               </strong>
             </div>
-            <div className="mm-mono" style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: 2 }}>
-              Estado:{' '}
-              <strong
-                style={{
-                  color: inspectedIface.linkUp
-                    ? '#4ade80'
-                    : inspectedIface.connectedDeviceId
-                      ? '#fb923c'
-                      : '#94a3b8',
-                }}
-              >
-                {inspectedIface.linkUp
-                  ? 'LINK UP'
-                  : inspectedIface.connectedDeviceId
-                    ? 'SIN ENLACE'
-                    : 'CABLE DESCONECTADO'}
-              </strong>
-            </div>
+            {(() => {
+              const devOn = inspectedDev.osMode === 'passive' || getDevicePowerPresentation(inspectedDev).isOn;
+              const linkInfo = getPortLinkPresentation(inspectedIface, devOn);
+              return (
+                <div className="mm-mono" style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: 2 }}>
+                  Estado: <strong style={{ color: linkInfo.color }}>{linkInfo.label}</strong>
+                </div>
+              );
+            })()}
             {inspectedIface.ip && (
               <div
                 className="mm-mono"

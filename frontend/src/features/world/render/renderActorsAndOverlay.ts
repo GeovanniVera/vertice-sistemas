@@ -137,42 +137,88 @@ export function renderActorsAndOverlay(
     assets
   );
 
+  const drawCableGuideLine = (anchorX: number, anchorY: number, color: string, dashed = false) => {
+    const px = player.x * TILE_SIZE;
+    const py = player.y * TILE_SIZE;
+    const midX = (anchorX + px) / 2;
+    const midY = Math.max(anchorY, py) + 18;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 6;
+    if (dashed) ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(anchorX, anchorY);
+    ctx.quadraticCurveTo(midX, midY, px, py);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(anchorX, anchorY, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  let pendingAnchorKey = '';
   if (state.pendingCable) {
     let anchorX: number | null = null;
     let anchorY: number | null = null;
-    if (state.pendingCable.fromKind === 'faceplate_port' && state.pendingCable.faceplateId) {
+    if (
+      (state.pendingCable.fromKind === 'faceplate_port' ||
+        state.pendingCable.fromKind === 'rack_faceplate_port') &&
+      state.pendingCable.faceplateId
+    ) {
       const fp = state.faceplates?.[state.pendingCable.faceplateId];
       if (fp && (!fp.floor || fp.floor === curFloor)) {
         anchorX = (fp.tx + 0.5) * TILE_SIZE;
         anchorY = (fp.ty + 0.5) * TILE_SIZE;
+        pendingAnchorKey = `fp:${fp.faceplateId}`;
       }
     } else if (state.pendingCable.fromKind === 'pc' && state.pendingCable.deviceId) {
       const pcNode = dynamicPcs.find((p) => p.deviceId === state.pendingCable?.deviceId);
       if (pcNode) {
         anchorX = (pcNode.tx + 0.5) * TILE_SIZE;
         anchorY = (pcNode.ty + 0.5) * TILE_SIZE;
+        pendingAnchorKey = `pc:${pcNode.deviceId}`;
+      }
+    } else if (state.pendingCable.fromKind === 'patch_panel') {
+      const ppDev = state.pendingCable.deviceId ? state.devices?.[state.pendingCable.deviceId] : null;
+      const ppFloor = ppDev?.floor || curFloor;
+      if (ppFloor === curFloor) {
+        const rackPos = curFloor === 'B1' ? RACK_NODE : IDF_RACK_NODE;
+        anchorX = (rackPos.tx + 0.5) * TILE_SIZE;
+        anchorY = (rackPos.ty + 0.5) * TILE_SIZE;
+        pendingAnchorKey = `pp:${state.pendingCable.deviceId || curFloor}`;
       }
     }
     if (anchorX !== null && anchorY !== null) {
-      const px = player.x * TILE_SIZE;
-      const py = player.y * TILE_SIZE;
-      const midX = (anchorX + px) / 2;
-      const midY = Math.max(anchorY, py) + 18;
-      ctx.save();
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2.5;
-      ctx.lineCap = 'round';
-      ctx.shadowColor = 'rgba(250, 204, 21, 0.65)';
-      ctx.shadowBlur = 6;
-      ctx.beginPath();
-      ctx.moveTo(anchorX, anchorY);
-      ctx.quadraticCurveTo(midX, midY, px, py);
-      ctx.stroke();
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.arc(anchorX, anchorY, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      drawCableGuideLine(anchorX, anchorY, '#facc15', false);
+    }
+  }
+
+  // Draw guide lines for every dangling cable on this floor (PCs and Faceplates)
+  const linkedPcIds = new Set<string>();
+  for (const fp of Object.values(state.faceplates || {})) {
+    if (fp.role !== 'department') continue;
+    for (const pt of Object.values(fp.ports || {})) {
+      if (pt.deviceId) linkedPcIds.add(pt.deviceId);
+    }
+  }
+
+  for (const pcNode of dynamicPcs) {
+    if (pendingAnchorKey === `pc:${pcNode.deviceId}`) continue;
+    const eth0 = state.devices?.[pcNode.deviceId]?.interfaces?.eth0;
+    if (eth0?.cableAttached && !linkedPcIds.has(pcNode.deviceId)) {
+      drawCableGuideLine((pcNode.tx + 0.5) * TILE_SIZE, (pcNode.ty + 0.5) * TILE_SIZE, '#fb923c', true);
+    }
+  }
+
+  for (const fp of Object.values(state.faceplates || {})) {
+    if ((fp.floor && fp.floor !== curFloor) || pendingAnchorKey === `fp:${fp.faceplateId}`) continue;
+    const hasDangling = Object.values(fp.ports || {}).some((pt) => !pt.deviceId && pt.cableAttached);
+    if (hasDangling) {
+      drawCableGuideLine((fp.tx + 0.5) * TILE_SIZE, (fp.ty + 0.5) * TILE_SIZE, '#fb923c', true);
     }
   }
 

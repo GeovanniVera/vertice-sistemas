@@ -1,0 +1,434 @@
+/* Patch Panel Cat6 1U (Revised: Front RJ45 + Rear Green PCB IDC-110 + Punch-down Modal) */
+
+.pp-front-chassis {
+  display: flex;
+  background: linear-gradient(#24272b, #111316);
+  border: 2px solid #555c64;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.pp-ear {
+  width: 28px;
+  background: #8d949b;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  align-items: center;
+  padding: 8px 0;
+  flex-shrink: 0;
+}
+
+.pp-ear-label {
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: #11161d;
+}
+
+.pp-screw {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #3b4046;
+}
+
+.pp-front-wrap {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pp-front-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 6px;
+  font-size: 0.7rem;
+  color: #cfd5db;
+}
+
+.pp-ports-row {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  width: 100%;
+}
+
+.pp-rj-btn {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 62px;
+  padding: 2px 0 0;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  color: #fff;
+  cursor: pointer;
+}
+
+.pp-rj-btn:hover {
+  border-color: #64748b;
+}
+
+.pp-rj-btn.selected {
+  border-color: #4fc3ff;
+  background: rgba(79, 195, 255, 0.1);
+}
+
+.pp-rj-btn.gap {
+  margin-left: 0;
+  box-shadow: -3px 0 0 rgba(255, 255, 255, 0.14);
+}
+
+.pp-rj-num {
+  font-weight: 700;
+  font-size: 9.5px;
+  line-height: 1;
+}
+
+.pp-rj-hole {
+  position: relative;
+  display: block;
+  margin: 3px auto 2px;
+  width: 24px;
+  height: 20px;
+  background: #000;
+  border: 2px solid #777f88;
+  border-radius: 2px;
+}
+
+.pp-rj-pins {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  width: 14px;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, #c9a54a 0 1px, #000 1px 2.5px);
+}
+
+.pp-rj-label {
+  font-size: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #cfd5db;
+  padding: 0 1px;
+}
+
+.pp-rj-boot {
+  position: absolute;
+  left: 7px;
+  top: 17px;
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  z-index: 2;
+}
+
+.pp-rj-tail {
+  position: absolute;
+  left: 12px;
+  top: 31px;
+  width: 6px;
+  height: 22px;
+  z-index: 2;
+}
+
+.pp-rj-flag {
+  position: absolute;
+  left: 1px;
+  top: 46px;
+  width: 28px;
+  padding: 1px 0;
+  background: #fff;
+  color: #111;
+  font-size: 7.5px;
+  font-weight: 700;
+  border-radius: 2px;
+  z-index: 3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* REAR PCB + IDC-110 */
+.pp-rear-wrap {
+  background: #1c2127;
+  border: 1px solid #474e56;
+  border-radius: 10px;
+  padding: 14px 16px;
+  color: #eef1f4;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pp-rear-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pp-chassis-rear {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 8px;
+  background: linear-gradient(#1f6b45, #154a30);
+  border: 2px solid #60676e;
+  border-radius: 4px;
+  min-width: 0;
+}
+
+.pp-idc-row {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  width: 100%;
+}
+
+.pp-idc-btn {
+  width: 100%;
+  min-width: 0;
+  height: 78px;
+  padding: 3px 2px;
+  background: #e9e6dc;
+  color: #111;
+  border: 2px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.pp-idc-btn:hover {
+  border-color: #9cc9ff;
+}
+
+.pp-idc-btn.selected {
+  border-color: #4fc3ff;
+}
+
+.pp-idc-btn.target {
+  border-color: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+.pp-idc-btn.gap {
+  margin-left: 0;
+  box-shadow: -3px 0 0 rgba(255, 255, 255, 0.25);
+}
+
+.pp-idc-wires {
+  display: block;
+  height: 44px;
+  border-radius: 2px;
+}
+
+.pp-idc-num {
+  font-weight: 700;
+  font-size: 9.5px;
+  margin-top: 2px;
+}
+
+.pp-idc-std {
+  font-size: 8.5px;
+  font-weight: 700;
+}
+
+/* BOTTOM CARDS */
+.pp-bottom-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 820px) {
+  .pp-bottom-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pp-card {
+  background: #15171a;
+  border: 1px solid #3c4248;
+  border-radius: 6px;
+  padding: 12px 14px;
+  min-height: 132px;
+}
+
+.pp-card h4 {
+  margin: 0 0 6px;
+  font-size: 0.82rem;
+  color: #f1f5f9;
+}
+
+.pp-btn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 5px;
+  border: 1px solid #555c64;
+  background: #25292e;
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.pp-btn:hover {
+  border-color: #9cc9ff;
+}
+
+.pp-btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.pp-map-row {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.pp-map-chip {
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: #111;
+  font-weight: 700;
+  font-size: 0.68rem;
+}
+
+.pp-cables-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.pp-cable-pill {
+  height: 30px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 15px;
+  background: #1b1e22;
+  color: #fff;
+  border: 2px solid #555c64;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* MODAL PONCHADO IDC */
+.pp-modal-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(5, 6, 8, 0.86);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.pp-modal-box {
+  width: min(860px, 95vw);
+  padding: 20px;
+  background: #2a2e33;
+  border: 2px solid #777f88;
+  border-radius: 10px;
+  color: #eef1f4;
+}
+
+.pp-wire-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 66px;
+  flex-wrap: wrap;
+}
+
+.pp-utp-badge {
+  width: 110px;
+  height: 34px;
+  border-radius: 6px;
+  background: #2f6fd1;
+  line-height: 34px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+.pp-loose-wire {
+  width: 78px;
+  height: 60px;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: #15171a;
+  color: #fff;
+  font-size: 9.5px;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.pp-loose-wire.active {
+  border-color: #4fc3ff;
+}
+
+.pp-wire-sample {
+  display: block;
+  height: 13px;
+  border-radius: 6px;
+  margin-bottom: 5px;
+}
+
+.pp-slots-box {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  background: #e9e6dc;
+  color: #111;
+  border-radius: 6px;
+  flex-wrap: wrap;
+}
+
+.pp-slot-btn {
+  width: 68px;
+  height: 106px;
+  background: #cfcabc;
+  color: #111;
+  border: 2px solid #777;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.pp-slot-blade {
+  display: block;
+  width: 8px;
+  height: 16px;
+  margin: 0 auto;
+  background: #8d949b;
+}
+
+.pp-slot-fill {
+  display: block;
+  width: 20px;
+  height: 52px;
+  margin: 0 auto;
+  border-radius: 4px;
+}

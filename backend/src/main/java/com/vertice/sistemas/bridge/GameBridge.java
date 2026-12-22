@@ -3,6 +3,8 @@ package com.vertice.sistemas.bridge;
 import com.vertice.sistemas.engine.economy.StoreInventoryEngine;
 import com.vertice.sistemas.engine.hardware.BiosBootEngine;
 import com.vertice.sistemas.engine.hardware.HardwareEngine;
+import com.vertice.sistemas.engine.hardware.PhysicalLinkService;
+import com.vertice.sistemas.engine.hardware.PhysicalLinkService.LinkResult;
 import com.vertice.sistemas.engine.network.BackupEngine;
 import com.vertice.sistemas.engine.network.MonitoringEngine;
 import com.vertice.sistemas.engine.network.NetworkEngine;
@@ -173,6 +175,21 @@ public class GameBridge {
                 String deviceId = str(payload, "deviceId");
                 DeviceState dev = state.devices.get(deviceId);
                 if (dev == null) yield new ActionResult(false, "Dispositivo no encontrado.", action);
+                if (!dev.vgaConnected && dev.rackId != null && !dev.rackId.isBlank()) {
+                    DeviceState occupiedBy = state.devices.values().stream()
+                            .filter(other -> !other.deviceId.equals(dev.deviceId)
+                                    && dev.rackId.equals(other.rackId)
+                                    && other.vgaConnected)
+                            .findFirst()
+                            .orElse(null);
+                    if (occupiedBy != null) {
+                        yield new ActionResult(
+                                false,
+                                "El monitor de " + dev.rackId + " ya está ocupado por " + occupiedBy.deviceId
+                                        + ". Desconecta su cable VGA primero.",
+                                action);
+                    }
+                }
                 dev.vgaConnected = !dev.vgaConnected;
                 yield new ActionResult(true, "VGA/Consola física en " + deviceId + (dev.vgaConnected ? " conectada." : " desconectada."), action);
             }
@@ -184,22 +201,32 @@ public class GameBridge {
                 }
                 DeviceState dev = state.devices.get(deviceId);
                 if (dev == null) yield new ActionResult(false, "Dispositivo no encontrado.", action);
-                String providedSerial = str(payload, "serial");
-                String serial = !providedSerial.isBlank() ? providedSerial : "SN-" + slot.toUpperCase() + "-" + state.tickCount;
-                String model = payload.get("modelName") != null ? payload.get("modelName").toString() : "Repuesto Estándar";
-                int cap = payload.get("capacityValue") instanceof Number n ? n.intValue() : 0;
+                if (state.workbench == null || !deviceId.equals(state.workbench.assemblySlotDeviceId)) {
+                    yield new ActionResult(false, "Debes desmontar y llevar " + deviceId + " a la Mesa de Ensamblaje (P2) para reemplazar componentes internos.", action);
+                }
+                String serial = str(payload, "serial");
+                AssetTrace trace = serial.isBlank() ? null : state.assetTraces.get(serial);
+                PlayerInventory inv = state.playerInventories.get(playerId);
+                boolean inTray = !serial.isBlank() && state.workbench.partsTraySerials.contains(serial);
+                boolean inBag = !serial.isBlank() && inv != null && inv.bagSerials != null && inv.bagSerials.contains(serial);
+                if (trace == null || (!inTray && !inBag)) {
+                    yield new ActionResult(false, "Necesitas un repuesto compatible en la bandeja de la mesa o en tu mochila.", action);
+                }
+                if (trace.slot != null && !trace.slot.equals(slot)) {
+                    yield new ActionResult(false, "La pieza " + trace.name + " no corresponde a la ranura " + slot + ".", action);
+                }
                 HardwareComponent oldComp = dev.components.get(slot);
                 String oldSerial = oldComp != null ? oldComp.serial : null;
-                String res = hardwareEngine.replaceComponent(dev, slot, serial, model, cap);
+                String res = hardwareEngine.replaceComponent(dev, slot, serial, trace.name, trace.capacityValue);
                 if (!"OK".equals(res)) {
                     yield new ActionResult(false, res, action);
                 }
+                if (inTray) state.workbench.partsTraySerials.remove(serial);
+                if (inBag) inv.bagSerials.remove(serial);
                 if (oldSerial != null && state.assetTraces.containsKey(oldSerial)) {
                     storeInventoryEngine.recordAssetEvent(state, oldSerial, "REMOVED", playerName, "Almacén B1", "Retirado de " + deviceId);
                 }
-                if (state.assetTraces.containsKey(serial)) {
-                    storeInventoryEngine.recordAssetEvent(state, serial, "INSTALLED", playerName, deviceId, "Instalado en ranura " + slot);
-                }
+                storeInventoryEngine.recordAssetEvent(state, serial, "INSTALLED", playerName, deviceId, "Instalado en ranura " + slot);
                 monitoringEngine.tick(state);
                 MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s: componente %s reemplazado (%s) por %s.",
                         state.tickCount, deviceId, slot, serial, playerName));
@@ -312,6 +339,137 @@ public class GameBridge {
                 dev.bios.bootOrder = new ArrayList<>(List.of("usb", "disk", "pxe"));
                 yield new ActionResult(true, "Arranque desde " + mount.name + " (" + usbPort + ").", action);
             }
+            case "SERVER_BAY_ACTION" -> {
+                String deviceId = str(payload, "deviceId");
+                int bayIndex = payload.get("bayIndex") instanceof Number n ? n.intValue() : -1;
+                String op = str(payload, "op");
+                DeviceState dev = state.devices.get(deviceId);
+                if (dev == null) yield new ActionResult(false, "Servidor no encontrado.", action);
+                ScenarioFactory.ensureServerStorageBays(state, dev);
+                if (dev.storageBays == null || bayIndex < 0 || bayIndex >= dev.storageBays.size()) {
+                    yield new ActionResult(false, "Bahía de disco inválida.", action);
+                }
+                StorageBay bay = dev.storageBays.get(bayIndex);
+                String bayLabel = String.format("Bahía %02d", bayIndex + 1);
+                String riskWarn = dev.powered ? " ⚠ Alerta: servidor encendido (se recomienda apagar antes)." : "";
+                PlayerInventory inv = state.playerInventories.get(playerId);
+
+                switch (op) {
+                    case "OPEN_LATCH" -> {
+                        if (!"LOCKED".equals(bay.latchState)) {
+                            yield new ActionResult(false, bayLabel + " no está cerrada.", action);
+                        }
+                        bay.latchState = "OPEN";
+                        yield new ActionResult(true, bayLabel + ": pestaña abierta." + riskWarn, action);
+                    }
+                    case "CLOSE_LATCH" -> {
+                        if (!"OPEN".equals(bay.latchState)) {
+                            yield new ActionResult(false, "Mete la charola antes de cerrar la pestaña.", action);
+                        }
+                        bay.latchState = "LOCKED";
+                        yield new ActionResult(true, bayLabel + ": pestaña cerrada y asegurada.", action);
+                    }
+                    case "PULL_TRAY" -> {
+                        if (!"OPEN".equals(bay.latchState)) {
+                            yield new ActionResult(false, "Abre primero la pestaña de " + bayLabel + ".", action);
+                        }
+                        bay.latchState = "PULLED";
+                        yield new ActionResult(true, bayLabel + ": charola afuera." + riskWarn, action);
+                    }
+                    case "PUSH_TRAY" -> {
+                        if (!"PULLED".equals(bay.latchState)) {
+                            yield new ActionResult(false, bayLabel + ": la charola no está afuera.", action);
+                        }
+                        bay.latchState = "OPEN";
+                        yield new ActionResult(true, bayLabel + ": charola introducida (falta cerrar pestaña).", action);
+                    }
+                    case "REMOVE_BLANK" -> {
+                        if (!"PULLED".equals(bay.latchState) || !"BLANK".equals(bay.slotState)) {
+                            yield new ActionResult(false, "Saca la charola de una bahía con tapa ciega.", action);
+                        }
+                        bay.slotState = "EMPTY";
+                        yield new ActionResult(true, bayLabel + ": tapa ciega retirada (slot vacío).", action);
+                    }
+                    case "INSTALL_BLANK" -> {
+                        if (!"PULLED".equals(bay.latchState) || !"EMPTY".equals(bay.slotState)) {
+                            yield new ActionResult(false, "Solo puedes poner tapa ciega en un slot vacío con charola afuera.", action);
+                        }
+                        bay.slotState = "BLANK";
+                        yield new ActionResult(true, bayLabel + ": tapa ciega colocada.", action);
+                    }
+                    case "REMOVE_DISK" -> {
+                        if (!"PULLED".equals(bay.latchState) || !"OCCUPIED".equals(bay.slotState)) {
+                            yield new ActionResult(false, "Saca la charola de un slot ocupado para retirar el disco.", action);
+                        }
+                        if (inv == null) yield new ActionResult(false, "Inventario de jugador no encontrado.", action);
+                        String serial = (bay.diskSerial != null && !bay.diskSerial.isBlank())
+                                ? bay.diskSerial
+                                : String.format("SN-%s-BAY%02d-%d", dev.deviceId, bayIndex + 1, state.tickCount);
+                        String model = (bay.diskModel != null && !bay.diskModel.isBlank()) ? bay.diskModel : "Disco 1 TB";
+                        int health = bay.diskHealth;
+                        int capGb = bay.capacityGb > 0 ? bay.capacityGb : 500;
+
+                        AssetTrace trace = state.assetTraces.get(serial);
+                        if (trace == null) {
+                            trace = new AssetTrace(serial, "disk-500", model, "disk", capGb, "RACK-SWAP");
+                            state.assetTraces.put(serial, trace);
+                        }
+                        trace.health = health;
+                        trace.status = health < 50 ? "DANADO" : "EN_ALMACEN";
+                        trace.currentLocation = "Mochila (" + playerName + ")";
+                        storeInventoryEngine.recordAssetEvent(state, serial, "REMOVED", playerName, deviceId,
+                                "Retirado de " + bayLabel + " (salud " + health + "%)");
+                        if (!inv.bagSerials.contains(serial)) {
+                            inv.bagSerials.add(serial);
+                        }
+
+                        bay.slotState = "EMPTY";
+                        bay.diskSerial = null;
+                        bay.diskModel = null;
+                        bay.diskHealth = 0;
+                        bay.capacityGb = 0;
+                        yield new ActionResult(true, "Disco " + serial + " (" + health + "%) guardado en tu mochila." + riskWarn, action);
+                    }
+                    case "INSERT_DISK" -> {
+                        if (!"PULLED".equals(bay.latchState) || !"EMPTY".equals(bay.slotState)) {
+                            yield new ActionResult(false, "La bahía debe estar vacía y con la charola afuera.", action);
+                        }
+                        if (inv == null) yield new ActionResult(false, "Inventario de jugador no encontrado.", action);
+                        String diskSerial = str(payload, "diskSerial");
+                        if (diskSerial.isBlank() || !inv.bagSerials.contains(diskSerial)) {
+                            yield new ActionResult(false, "No tienes ese disco en tu mochila.", action);
+                        }
+                        AssetTrace trace = state.assetTraces.get(diskSerial);
+                        if (trace == null || !"disk".equals(trace.slot)) {
+                            yield new ActionResult(false, "El artículo seleccionado no es un disco duro.", action);
+                        }
+
+                        inv.bagSerials.remove(diskSerial);
+                        bay.slotState = "OCCUPIED";
+                        bay.diskSerial = diskSerial;
+                        bay.diskModel = trace.name != null ? trace.name : "SSD NVMe 500GB";
+                        bay.diskHealth = Math.max(0, Math.min(100, trace.health));
+                        bay.capacityGb = trace.capacityValue > 0 ? trace.capacityValue : 500;
+
+                        trace.status = bay.diskHealth < 50 ? "DANADO" : "INSTALADO";
+                        trace.currentLocation = deviceId + " " + bayLabel;
+                        storeInventoryEngine.recordAssetEvent(state, diskSerial, "INSTALLED", playerName, deviceId,
+                                "Instalado en " + bayLabel + " (salud " + bay.diskHealth + "%)");
+
+                        HardwareComponent mainDisk = dev.components.get("disk");
+                        if (mainDisk != null && bay.diskHealth > mainDisk.health) {
+                            mainDisk.health = bay.diskHealth;
+                            mainDisk.serial = diskSerial;
+                            mainDisk.modelName = bay.diskModel;
+                            dev.diskTotalGb = Math.max(dev.diskTotalGb, bay.capacityGb);
+                        }
+                        yield new ActionResult(true, "Disco " + bay.diskModel + " (" + bay.diskHealth + "%) conectado en " + bayLabel + "." + riskWarn, action);
+                    }
+                    default -> {
+                        yield new ActionResult(false, "Operación de bahía desconocida: " + op, action);
+                    }
+                }
+            }
             case "SET_AC_RECOVERY" -> {
                 String deviceId = str(payload, "deviceId");
                 String mode = str(payload, "mode");
@@ -348,14 +506,10 @@ public class GameBridge {
                 if (lockManager.isLockedByOther(devA, playerId) || lockManager.isLockedByOther(devB, playerId)) {
                     yield new ActionResult(false, "Uno de los equipos está bloqueado por otro jugador.", action);
                 }
-                boolean ok = networkEngine.connectCable(state, devA, portA, devB, portB);
-                if (!ok) {
-                    yield new ActionResult(false, "No se pudo conectar " + devA + ":" + portA + " <-> " + devB + ":" + portB, action);
-                }
-                monitoringEngine.tick(state);
-                MonitoringEngine.appendEvent(state, String.format("[tick=%d] Cable conectado: %s:%s <-> %s:%s (%s).",
-                        state.tickCount, devA, portA, devB, portB, playerName));
-                yield new ActionResult(true, "Cable conectado correctamente.", action);
+                LinkResult res = PhysicalLinkService.connectDevicePorts(
+                        state, state.playerInventories.get(playerId), devA, portA, devB, portB,
+                        playerName, networkEngine, monitoringEngine);
+                yield new ActionResult(res.ok(), res.message(), action);
             }
             case "DISCONNECT_CABLE" -> {
                 String devId = str(payload, "deviceId");
@@ -363,15 +517,10 @@ public class GameBridge {
                 if (lockManager.isLockedByOther(devId, playerId)) {
                     yield new ActionResult(false, "Equipo bloqueado por otro jugador.", action);
                 }
-                boolean ok = networkEngine.disconnectCable(state, devId, portId);
-                if (!ok) {
-                    yield new ActionResult(false, "No había cable conectado en " + devId + ":" + portId, action);
-                }
-                networkEngine.tick(state);
-                monitoringEngine.tick(state);
-                MonitoringEngine.appendEvent(state, String.format("[tick=%d] Cable desconectado en %s:%s (%s).",
-                        state.tickCount, devId, portId, playerName));
-                yield new ActionResult(true, "Cable desconectado.", action);
+                LinkResult res = PhysicalLinkService.disconnectDevicePort(
+                        state, state.playerInventories.get(playerId), devId, portId,
+                        playerName, networkEngine, monitoringEngine);
+                yield new ActionResult(res.ok(), res.message(), action);
             }
             case "CREATE_DESK" -> {
                 int tx = payload.get("tx") instanceof Number n ? n.intValue() : -1;
@@ -947,6 +1096,7 @@ public class GameBridge {
                 String prevRef = rackPort.connectedTo;
                 rackPort.deviceId = null;
                 rackPort.connectedTo = null;
+                rackPort.cableAttached = false;
                 rackPort.directSwitchWarning = false;
                 networkEngine.recomputeL1Links(state);
                 monitoringEngine.tick(state);
@@ -1304,13 +1454,23 @@ public class GameBridge {
                 if ("BURNED".equals(slot.status)) {
                     yield new ActionResult(false, "La pastilla " + slot.label + " está quemada. Debes reemplazarla con una pastilla nueva.", action);
                 }
-                slot.status = "ON".equals(slot.status) ? "OFF" : "ON";
+                String prevStatus = slot.status;
+                if ("TRIPPED".equals(prevStatus)) {
+                    slot.status = "OFF";
+                } else if ("ON".equals(prevStatus)) {
+                    slot.status = "OFF";
+                } else {
+                    slot.status = "ON";
+                }
                 hardwareEngine.updatePowerAndUps(state);
                 networkEngine.tick(state);
                 monitoringEngine.tick(state);
                 MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s (%s) cambiada a %s por %s.",
                         state.tickCount, box.label, slot.label, slot.status, playerName));
-                yield new ActionResult(true, slot.label + " → " + slot.status, action);
+                String feedback = "TRIPPED".equals(prevStatus)
+                        ? slot.label + " rearmada a OFF. Vuélvela a subir a ON."
+                        : slot.label + " → " + slot.status;
+                yield new ActionResult(true, feedback, action);
             }
             case "REPLACE_BREAKER" -> {
                 String boxId = str(payload, "boxId");
@@ -1341,6 +1501,8 @@ public class GameBridge {
                     storeInventoryEngine.recordAssetEvent(state, bagBreakerSerial, "INSTALLED_BREAKER", playerName, box.label, "Instalada en " + slot.label);
                 }
                 slot.status = "ON";
+                slot.amperage = 20;
+                slot.maxWatts = Math.max(slot.maxWatts, 2400);
                 hardwareEngine.updatePowerAndUps(state);
                 networkEngine.tick(state);
                 monitoringEngine.tick(state);
@@ -1363,6 +1525,229 @@ public class GameBridge {
                 MonitoringEngine.appendEvent(state, String.format("[tick=%d] Falla eléctrica en %s (%s): %s.",
                         state.tickCount, box.label, slot.label, slot.status));
                 yield new ActionResult(true, "Falla eléctrica en " + box.label + " " + slot.label + ": " + slot.status, action);
+            }
+            case "UPS_TOGGLE_POWER" -> {
+                String upsId = str(payload, "upsId");
+                UpsUnit ups = state.upsUnits != null ? state.upsUnits.get(upsId) : null;
+                if (ups == null) yield new ActionResult(false, "UPS no encontrado: " + upsId, action);
+                ups.manualOff = !ups.manualOff;
+                if (!ups.manualOff && ups.batteryPct > 0.0) {
+                    ups.status = "ONLINE";
+                }
+                hardwareEngine.updatePowerAndUps(state);
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] UPS %s %s por %s.",
+                        state.tickCount, ups.upsId, ups.manualOff ? "APAGADO" : "ENCENDIDO", playerName));
+                yield new ActionResult(true, ups.upsId + (ups.manualOff ? " apagado." : " encendido."), action);
+            }
+            case "UPS_RESET_BREAKER" -> {
+                String upsId = str(payload, "upsId");
+                UpsUnit ups = state.upsUnits != null ? state.upsUnits.get(upsId) : null;
+                if (ups == null) yield new ActionResult(false, "UPS no encontrado: " + upsId, action);
+                ups.internalBreakerTripped = false;
+                hardwareEngine.updatePowerAndUps(state);
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                yield new ActionResult(true, ups.upsId + ": breaker interno rearmado.", action);
+            }
+            case "UPS_SET_INPUT_BREAKER" -> {
+                String upsId = str(payload, "upsId");
+                String inputRef = str(payload, "inputBreakerId");
+                UpsUnit ups = state.upsUnits != null ? state.upsUnits.get(upsId) : null;
+                if (ups == null) yield new ActionResult(false, "UPS no encontrado: " + upsId, action);
+                if (inputRef == null || inputRef.isBlank()) {
+                    ups.inputBreakerId = null;
+                    ups.connectedBoxId = null;
+                    ups.connectedBreakerId = null;
+                } else {
+                    String[] parts = inputRef.split(":", 2);
+                    ups.inputBreakerId = inputRef;
+                    ups.connectedBoxId = parts[0];
+                    ups.connectedBreakerId = parts.length > 1 ? parts[1] : "b1";
+                }
+                hardwareEngine.updatePowerAndUps(state);
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] UPS %s entrada AC → %s por %s.",
+                        state.tickCount, ups.upsId, ups.inputBreakerId != null ? ups.inputBreakerId : "DESCONECTADA", playerName));
+                yield new ActionResult(true, ups.upsId + " entrada AC: " + (ups.inputBreakerId != null ? ups.inputBreakerId : "Desconectada"), action);
+            }
+            case "UPS_CONNECT_OUTLET" -> {
+                LinkResult res = PhysicalLinkService.connectPowerToUps(
+                        state, state.playerInventories.get(playerId),
+                        str(payload, "upsId"), str(payload, "outletId"), str(payload, "deviceId"),
+                        playerName, hardwareEngine, networkEngine, monitoringEngine);
+                yield new ActionResult(res.ok(), res.message(), action);
+            }
+            case "UPS_DISCONNECT_OUTLET" -> {
+                LinkResult res = PhysicalLinkService.disconnectPowerFromUps(
+                        state, state.playerInventories.get(playerId),
+                        str(payload, "upsId"), str(payload, "outletId"),
+                        playerName, hardwareEngine, networkEngine, monitoringEngine);
+                yield new ActionResult(res.ok(), res.message(), action);
+            }
+            case "UPS_BATTERY_ACTION" -> {
+                String upsId = str(payload, "upsId");
+                int slotIndex = payload.get("slotIndex") instanceof Number n ? n.intValue() : 0;
+                String op = str(payload, "op");
+                UpsUnit ups = state.upsUnits != null ? state.upsUnits.get(upsId) : null;
+                if (ups == null) yield new ActionResult(false, "UPS no encontrado: " + upsId, action);
+                if (ups.batteries == null || ups.batteries.isEmpty()) {
+                    ups.batteries = new ArrayList<>();
+                    ups.batteries.add(new UpsBatterySlot(0, "BAT-" + upsId + "-1", "CONNECTED", ups.batteryPct));
+                    ups.batteries.add(new UpsBatterySlot(1, "BAT-" + upsId + "-2", "CONNECTED", ups.batteryPct));
+                }
+                if (slotIndex < 0 || slotIndex >= ups.batteries.size()) {
+                    yield new ActionResult(false, "Bahía de batería inválida: " + slotIndex, action);
+                }
+                UpsBatterySlot bat = ups.batteries.get(slotIndex);
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+
+                switch (op != null ? op.toUpperCase() : "") {
+                    case "DISCONNECT" -> {
+                        if (!"CONNECTED".equals(bat.status)) yield new ActionResult(false, "La batería no está conectada.", action);
+                        bat.status = "DISCONNECTED";
+                    }
+                    case "CONNECT" -> {
+                        if (!"DISCONNECTED".equals(bat.status)) yield new ActionResult(false, "No hay batería desconectada en esa bahía.", action);
+                        bat.status = "CONNECTED";
+                    }
+                    case "REMOVE" -> {
+                        if ("EMPTY".equals(bat.status)) yield new ActionResult(false, "La bahía ya está vacía.", action);
+                        if (bat.serial != null && !bat.serial.isBlank()) {
+                            if (!state.assetTraces.containsKey(bat.serial)) {
+                                AssetTrace tr = new AssetTrace(bat.serial, "ups-battery", "Módulo Batería UPS Hot-Swap", "upsBattery", (int) Math.round(bat.health), "INIT");
+                                tr.status = "EN_MANO";
+                                state.assetTraces.put(bat.serial, tr);
+                            }
+                            if (inv.bagSerials == null) inv.bagSerials = new ArrayList<>();
+                            if (!inv.bagSerials.contains(bat.serial)) {
+                                inv.bagSerials.add(bat.serial);
+                            }
+                            storeInventoryEngine.recordAssetEvent(state, bat.serial, "REMOVED", playerName, ups.upsId, "Extraída de bahía " + (slotIndex + 1));
+                        }
+                        bat.status = "EMPTY";
+                        bat.serial = null;
+                        bat.health = 0.0;
+                    }
+                    case "INSERT" -> {
+                        if (!"EMPTY".equals(bat.status)) yield new ActionResult(false, "La bahía ya tiene una batería.", action);
+                        String bagBatSerial = null;
+                        if (inv.bagSerials != null) {
+                            for (String s : inv.bagSerials) {
+                                AssetTrace tr = state.assetTraces.get(s);
+                                if (tr != null && "ups-battery".equals(tr.sku)) {
+                                    bagBatSerial = s;
+                                    break;
+                                }
+                            }
+                        }
+                        if (bagBatSerial == null) {
+                            yield new ActionResult(false, "No tienes módulos de batería UPS en tu mochila. Compra uno en la Tienda.", action);
+                        }
+                        inv.bagSerials.remove(bagBatSerial);
+                        AssetTrace tr = state.assetTraces.get(bagBatSerial);
+                        bat.serial = bagBatSerial;
+                        bat.status = "DISCONNECTED";
+                        bat.health = tr != null && tr.capacityValue > 0 ? tr.capacityValue : 100.0;
+                        storeInventoryEngine.recordAssetEvent(state, bagBatSerial, "INSTALLED", playerName, ups.upsId, "Insertada en bahía " + (slotIndex + 1));
+                    }
+                    default -> {
+                        yield new ActionResult(false, "Operación de batería desconocida: " + op, action);
+                    }
+                }
+
+                hardwareEngine.updatePowerAndUps(state);
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                yield new ActionResult(true, ups.upsId + " bahía " + (slotIndex + 1) + ": " + bat.status, action);
+            }
+            case "PDU_TOGGLE_POWER" -> {
+                String pduId = str(payload, "pduId");
+                PduUnit pdu = state.pduUnits != null ? state.pduUnits.get(pduId) : null;
+                if (pdu == null) yield new ActionResult(false, "PDU no encontrada: " + pduId, action);
+                pdu.powerOn = !pdu.powerOn;
+                hardwareEngine.updatePowerAndUps(state);
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                yield new ActionResult(true, pdu.pduId + (pdu.powerOn ? " encendida." : " apagada."), action);
+            }
+            case "PDU_RESET_TRIP" -> {
+                String pduId = str(payload, "pduId");
+                PduUnit pdu = state.pduUnits != null ? state.pduUnits.get(pduId) : null;
+                if (pdu == null) yield new ActionResult(false, "PDU no encontrada: " + pduId, action);
+                pdu.tripped = false;
+                hardwareEngine.updatePowerAndUps(state);
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                yield new ActionResult(true, pdu.pduId + ": breaker rearmado.", action);
+            }
+            case "PDU_SET_SOURCE" -> {
+                String pduId = str(payload, "pduId");
+                String sourceType = str(payload, "sourceType");
+                String sourceRef = str(payload, "sourceRef");
+                PduUnit pdu = state.pduUnits != null ? state.pduUnits.get(pduId) : null;
+                if (pdu == null) yield new ActionResult(false, "PDU no encontrada: " + pduId, action);
+                pdu.sourceType = (sourceType != null && !sourceType.isBlank()) ? sourceType.toUpperCase() : "NONE";
+                pdu.sourceRef = sourceRef;
+                // Sync UPS outlet link if connecting/disconnecting from a UPS
+                if (state.upsUnits != null) {
+                    for (UpsUnit u : state.upsUnits.values()) {
+                        if (u.outlets != null) {
+                            for (UpsOutlet o : u.outlets) {
+                                if (pdu.pduId.equals(o.connectedDeviceId)) {
+                                    o.connectedDeviceId = null;
+                                }
+                            }
+                        }
+                    }
+                    if ("UPS".equals(pdu.sourceType) && sourceRef != null && sourceRef.contains(":")) {
+                        String[] parts = sourceRef.split(":", 2);
+                        UpsUnit targetUps = state.upsUnits.get(parts[0]);
+                        if (targetUps != null) {
+                            targetUps.connectOutlet(parts[1], pdu.pduId);
+                        }
+                    }
+                }
+                hardwareEngine.updatePowerAndUps(state);
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                yield new ActionResult(true, pdu.pduId + " fuente → " + pdu.sourceType, action);
+            }
+            case "PDU_CONNECT_OUTLET" -> {
+                LinkResult res = PhysicalLinkService.connectPowerToPdu(
+                        state, state.playerInventories.get(playerId),
+                        str(payload, "pduId"), str(payload, "outletId"), str(payload, "deviceId"),
+                        hardwareEngine, networkEngine, monitoringEngine);
+                yield new ActionResult(res.ok(), res.message(), action);
+            }
+            case "PDU_DISCONNECT_OUTLET" -> {
+                LinkResult res = PhysicalLinkService.disconnectPowerFromPdu(
+                        state, state.playerInventories.get(playerId),
+                        str(payload, "pduId"), str(payload, "outletId"),
+                        hardwareEngine, networkEngine, monitoringEngine);
+                yield new ActionResult(res.ok(), res.message(), action);
+            }
+            case "UNPLUG_DEVICE_POWER" -> {
+                LinkResult res = PhysicalLinkService.unplugDevicePower(
+                        state, state.playerInventories.get(playerId),
+                        str(payload, "deviceId"),
+                        hardwareEngine, networkEngine, monitoringEngine);
+                yield new ActionResult(res.ok(), res.message(), action);
+            }
+            case "TOGGLE_SWITCH_PSU" -> {
+                String deviceId = str(payload, "deviceId");
+                int psuIndex = payload.get("psuIndex") instanceof Number n ? n.intValue() : 0;
+                DeviceState dev = state.devices.get(deviceId);
+                if (dev == null) yield new ActionResult(false, "Equipo no encontrado: " + deviceId, action);
+                if (psuIndex == 0) dev.psuAOn = !dev.psuAOn;
+                else dev.psuBOn = !dev.psuBOn;
+                dev.pduConnected = dev.psuAOn || dev.psuBOn;
+                hardwareEngine.updatePowerAndUps(state);
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                yield new ActionResult(true, dev.deviceId + " PSU-" + (psuIndex == 0 ? "A" : "B") + " " + ((psuIndex == 0 ? dev.psuAOn : dev.psuBOn) ? "conectada" : "desconectada"), action);
             }
             case "INJECT_FAULT" -> {
                 String faultType = str(payload, "faultType");

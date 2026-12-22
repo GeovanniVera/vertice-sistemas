@@ -191,3 +191,121 @@ export function findCompatibleTargets(
   }
   return results;
 }
+
+export type DevicePowerVisualState = 'NO_POWER' | 'STANDBY' | 'ON';
+
+export interface DevicePowerPresentation {
+  state: DevicePowerVisualState;
+  label: 'SIN LUZ' | 'APAGADO' | 'ENCENDIDO';
+  hasAC: boolean;
+  isOn: boolean;
+  ledTone: 'off' | 'amber' | 'green';
+  badgeStyle: { background: string; border: string; color: string };
+}
+
+/**
+ * Unified Layer-1 electrical abstraction for all devices:
+ * - !hasPower -> SIN LUZ (dead/gray LEDs, cannot power on)
+ * - hasPower && !powered -> APAGADO (amber standby LED, can power on)
+ * - hasPower && powered -> ENCENDIDO (green active LED)
+ */
+export function getDevicePowerPresentation(dev: DeviceState): DevicePowerPresentation {
+  const hasAC = Boolean(dev.hasPower);
+  const isOn = Boolean(hasAC && dev.powered);
+
+  if (!hasAC) {
+    return {
+      state: 'NO_POWER',
+      label: 'SIN LUZ',
+      hasAC: false,
+      isOn: false,
+      ledTone: 'off',
+      badgeStyle: {
+        background: '#181a1f',
+        border: '1px solid #3f4650',
+        color: '#94a3b8',
+      },
+    };
+  }
+
+  if (!isOn) {
+    return {
+      state: 'STANDBY',
+      label: 'APAGADO',
+      hasAC: true,
+      isOn: false,
+      ledTone: 'amber',
+      badgeStyle: {
+        background: '#2b200e',
+        border: '1px solid #b45309',
+        color: '#fbbf24',
+      },
+    };
+  }
+
+  return {
+    state: 'ON',
+    label: 'ENCENDIDO',
+    hasAC: true,
+    isOn: true,
+    ledTone: 'green',
+    badgeStyle: {
+      background: '#0f291e',
+      border: '1px solid #16a34a',
+      color: '#4ade80',
+    },
+  };
+}
+
+export type PortLinkVisualState = 'DISCONNECTED' | 'CONNECTED_DOWN' | 'LINK_UP';
+
+export interface PortLinkPresentation {
+  state: PortLinkVisualState;
+  label: 'CABLE DESCONECTADO' | 'SIN ENLACE' | 'LINK UP';
+  color: string;
+  connected: boolean;
+  linkUp: boolean;
+  warn: boolean;
+}
+
+/**
+ * Unified Layer-1 physical port abstraction:
+ * - No cable -> DISCONNECTED (gray)
+ * - Cable attached but no end-to-end link (missing power, SFP, polarity, remote off) -> CONNECTED_DOWN (amber)
+ * - Active end-to-end link -> LINK_UP (green)
+ */
+export function getPortLinkPresentation(
+  iface: NetInterface | null | undefined,
+  deviceIsOn: boolean
+): PortLinkPresentation {
+  if (!iface || !iface.connectedDeviceId) {
+    return {
+      state: 'DISCONNECTED',
+      label: 'CABLE DESCONECTADO',
+      color: '#94a3b8',
+      connected: false,
+      linkUp: false,
+      warn: false,
+    };
+  }
+
+  if (deviceIsOn && iface.linkUp) {
+    return {
+      state: 'LINK_UP',
+      label: 'LINK UP',
+      color: '#4ade80',
+      connected: true,
+      linkUp: true,
+      warn: false,
+    };
+  }
+
+  return {
+    state: 'CONNECTED_DOWN',
+    label: 'SIN ENLACE',
+    color: '#fb923c',
+    connected: true,
+    linkUp: false,
+    warn: deviceIsOn,
+  };
+}

@@ -62,7 +62,7 @@ const FLOOR_TITLES: Record<'B1' | 'P1' | 'P2' | 'P3', string> = {
 /**
  * Translucent corner HUD, bottom action dock, slide-out Backpack/Tablet drawers, and Esc Pause Menu.
  */
-export const GameHudOverlay: React.FC<GameHudOverlayProps> = ({
+export const GameHudOverlay: React.FC<GameHudOverlayProps> = React.memo(({
   activePanel,
   setActivePanel,
   pauseMenuOpen,
@@ -225,4 +225,4 @@ export const GameHudOverlay: React.FC<GameHudOverlayProps> = ({
       />
     </div>
   );
-};
+});

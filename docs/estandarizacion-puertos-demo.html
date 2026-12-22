@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vértice Sistemas · Auditoría y Estandarización de Puertos (Fase 1)</title>
+<style>
+  :root {
+    --bg: #0f1318;
+    --surface: #181d24;
+    --surface-2: #1f2630;
+    --line: #323b48;
+    --ink: #eef1f4;
+    --muted: #9ba3ab;
+    --accent: #38bdf8;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; }
+  header {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px 22px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  .pill {
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #bae6fd;
+    font: 700 11px/1 var(--mono);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  th, td {
+    border: 1px solid var(--line);
+    padding: 12px 14px;
+    vertical-align: top;
+    text-align: left;
+  }
+  th {
+    background: #12161c;
+    font: 700 11.5px/1.2 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #cbd5e1;
+  }
+  td.std-col {
+    width: 180px;
+    background: #141920;
+    font-weight: 700;
+  }
+  .std-name { font-size: 13.5px; color: #f8fafc; }
+  .std-sub { font: 500 11px/1.3 var(--mono); color: var(--muted); margin-top: 4px; }
+
+  .opt-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .opt-badge {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: #0d1117;
+    border: 1px solid #475569;
+    font: 700 11px/1.2 var(--mono);
+    color: #38bdf8;
+  }
+  .opt-file {
+    font: 600 10.5px/1.2 var(--mono);
+    color: #facc15;
+  }
+  .preview {
+    min-height: 98px;
+    background: #11151b;
+    border: 1px dashed #2d3744;
+    border-radius: 6px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .preview.light {
+    background: #d8dad6;
+  }
+  .note {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: #cbd5e1;
+  }
+  .note code {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: #93c5fd;
+  }
+  .empty-cell {
+    color: #475569;
+    font: 500 11px/1 var(--mono);
+    text-align: center;
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Auditoría Visual de Puertos y Conectores Físicos — Capa 1 (Fase 1)</h1>
+      <p>Comparativa exacta de todas las variantes encontradas en <code>frontend/src/</code> y <code>docs/</code>. Selecciona el número de opción por estándar para unificar en Fase 2.</p>
+    </div>
+    <span class="pill">SOLO AUDITORÍA · SIN CAMBIOS EN PRODUCCIÓN</span>
+  </header>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Estándar / Conector</th>
+        <th>Opción 1</th>
+        <th>Opción 2</th>
+        <th>Opción 3</th>
+        <th>Opción 4</th>
+      </tr>
+    </thead>
+    <tbody>
+
+      <!-- 1. RJ45 DATOS -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">RJ45 (Datos Cobre)</div>
+          <div class="std-sub">Patch Panel, Switch, Router, FW, Server, PC, Faceplate</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackPatchPanel.tsx</span></div>
+          <div class="preview" style="padding-bottom:22px">
+            <div style="position:relative;width:36px;height:62px;border:2px solid #4fc3ff;border-radius:4px;text-align:center;font:700 9px monospace;color:#fff;padding-top:2px">
+              01
+              <div style="position:relative;margin:3px auto 2px;width:24px;height:20px;background:#000;border:2px solid #777f88;border-radius:2px">
+                <div style="position:absolute;left:3px;top:2px;width:14px;height:4px;background:repeating-linear-gradient(90deg,#c9a54a 0 1px,#000 1px 2.5px)"></div>
+              </div>
+              <div style="font-size:8px;color:#cfd5db">VEN01</div>
+              <div style="position:absolute;left:7px;top:17px;width:16px;height:16px;border-radius:2px;background:#2f7de1"></div>
+              <div style="position:absolute;left:12px;top:31px;width:6px;height:22px;background:#2f7de1"></div>
+              <div style="position:absolute;left:1px;top:46px;width:28px;background:#fff;color:#111;font-size:7.5px;border-radius:2px">P1</div>
+            </div>
+          </div>
+          <div class="note">Jack compacto <code>24×20px</code>, pines dorados, sin LED, con bota de color, cola y bandera blanca (<code>P1</code>).</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 2</span><span class="opt-file">RackSwCoreUnit / Router / FW</span></div>
+          <div class="preview">
+            <div style="width:68px;padding:4px;text-align:center;font:700 10px monospace;color:#eef1f4">
+              <div style="width:10px;height:10px;border-radius:50%;background:#3fd28b;margin:0 auto 4px"></div>
+              <div style="width:36px;height:30px;margin:0 auto 4px;background:#2f7de1;border:3px solid #aab2b9"></div>
+              <div>eth0</div>
+              <div style="color:#94a3b8;font-weight:400">LAN</div>
+            </div>
+            <div style="width:34px;padding:2px;text-align:center;font:700 9px monospace;color:#eef1f4">
+              <div style="width:8px;height:8px;border-radius:50%;background:#3fd28b;margin:0 auto 2px"></div>
+              <div style="width:22px;height:20px;margin:0 auto 2px;background:#000;border:2px solid #aab2b9"></div>
+              <div>p3</div>
+            </div>
+          </div>
+          <div class="note">LED circular arriba (verde/ámbar/apagado) + jack cuadrado con marco gris <code>#aab2b9</code>; relleno azul <code>#2f7de1</code> si tiene cable, negro si libre.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 3</span><span class="opt-file">FaceplateModal.tsx</span></div>
+          <div class="preview light" style="padding-bottom:26px">
+            <div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;font:700 10px monospace;color:#3b3d3a">
+              <div style="width:11px;height:11px;border-radius:50%;background:#2fd27a;border:1.5px solid #168a4f"></div>
+              <div style="position:relative;width:54px;height:48px;border-radius:4px;background:linear-gradient(#cfd0cc,#e7e8e4);border:1px solid #a9aaa5">
+                <div style="position:absolute;inset:6px;background:#15171a;border-radius:2px"></div>
+                <div style="position:absolute;left:11px;right:11px;top:9px;height:11px;display:flex;justify-content:space-between">
+                  <i style="width:2px;background:#d9aa3a"></i><i style="width:2px;background:#d9aa3a"></i><i style="width:2px;background:#d9aa3a"></i><i style="width:2px;background:#d9aa3a"></i>
+                </div>
+                <div style="position:absolute;left:9px;right:9px;top:7px;bottom:-6px;border-radius:3px;background:linear-gradient(rgba(255,255,255,0.58),rgba(214,226,236,0.35));border:1px solid rgba(110,130,150,0.7)"></div>
+                <div style="position:absolute;left:50%;top:100%;width:10px;height:18px;margin-left:-5px;background:#3a82e0;border-radius:0 0 6px 6px"></div>
+              </div>
+              <div>P1</div>
+            </div>
+          </div>
+          <div class="note">Roseta realista <code>70×62px</code> (escalada aquí): cavidad tipo keystone, 8 pines dorados, plug translúcido animado y cable azul/naranja/amarillo.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 4</span><span class="opt-file">PcTowerPane.tsx &amp; RackPortButton</span></div>
+          <div class="preview">
+            <svg width="118" height="64" viewBox="46 90 112 64">
+              <rect x="48" y="92" width="108" height="58" rx="5" fill="#0c1118" stroke="#22d37f" stroke-width="1.4"/>
+              <circle cx="60" cy="106" r="3.5" fill="#22d37f"/>
+              <text x="68" y="109" fill="#e6edf3" font-size="8.5" font-family="monospace" font-weight="700">RJ45 eth0</text>
+              <text x="56" y="124" fill="#22d37f" font-size="7.5" font-family="monospace">LINK UP</text>
+              <rect x="114" y="102" width="32" height="28" rx="3" fill="#94a3b8" stroke="#64748b"/>
+              <rect x="119" y="107" width="22" height="20" rx="2" fill="#070a0f"/>
+              <rect x="121" y="108" width="18" height="21" rx="2" fill="rgba(224,242,254,0.65)" stroke="#64748b"/>
+              <path d="M130 129 L130 148" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/>
+            </svg>
+            <div style="min-width:52px;height:30px;padding:3px 8px;border-radius:4px;border:1.5px solid #22c55e;background:rgba(34,197,94,0.16);display:inline-flex;align-items:center;gap:5px;font:700 11px monospace">
+              <span style="width:6px;height:6px;border-radius:50%;background:#4ade80"></span>p1
+            </div>
+          </div>
+          <div class="note">SVG de PC (<code>32×28px</code> metálico con plug translúcido y cable cyan) + botón genérico de <code>RackPortButton.tsx</code> (pill con LED).</div>
+        </td>
+      </tr>
+
+      <!-- 2. RJ45 CONSOLE -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">RJ45 Console</div>
+          <div class="std-sub">Gestión Serial (Switch, Router, Firewall)</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackRouterUnit / RackFirewallUnit</span></div>
+          <div class="preview">
+            <button style="border:3px solid #2f8fe0;background:#000;color:#fff;height:50px;padding:0 12px;border-radius:5px;font:700 11px monospace">CON<br>RJ45</button>
+          </div>
+          <div class="note">Botón negro con borde azul Cisco <code>#2f8fe0</code> (<code>3px</code>); abre CLI serial abajo.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 2</span><span class="opt-file">RackSwCoreUnit / RackIdfSwitchUnit</span></div>
+          <div class="preview">
+            <button style="color:#fff;background:#15171a;border:2px solid #555c64;border-radius:4px;padding:5px 8px;font:700 10px monospace">CONSOLE</button>
+          </div>
+          <div class="note">Botón compacto gris oscuro (<code>#15171a</code>, borde <code>#555c64</code>; cyan al estar activo).</div>
+        </td>
+        <td class="empty-cell">—</td>
+        <td class="empty-cell">—</td>
+      </tr>
+
+      <!-- 3. LC DUPLEX -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">Fibra LC Dúplex</div>
+          <div class="std-sub">OM3 Multimodo (ODF U1)</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackOdfUnit.tsx</span></div>
+          <div class="preview" style="padding-bottom:18px">
+            <div style="position:relative;width:64px;height:76px;border:2px solid #4fc3ff;border-radius:4px;text-align:center;font:700 10px monospace;color:#fff;padding-top:3px">
+              LC-01
+              <div style="display:flex;justify-content:center;gap:3px;margin:4px auto;width:42px;padding:4px 0;background:#19c3c9;border-radius:3px">
+                <i style="width:12px;height:14px;background:#062b2d"></i>
+                <i style="width:12px;height:14px;background:#062b2d"></i>
+              </div>
+              <div style="position:absolute;left:17px;top:26px;width:6px;height:46px;background:#19c3c9"></div>
+              <div style="position:absolute;left:37px;top:26px;width:6px;height:46px;background:#19c3c9"></div>
+              <div style="position:absolute;left:6px;top:60px;width:48px;padding:2px 0;background:#fff;color:#111;font-size:8px;border-radius:2px">SFP SX</div>
+            </div>
+          </div>
+          <div class="note">Acoplador turquesa OM3 <code>#19c3c9</code> con doble cavidad, dos hilos turquesa y etiqueta blanca con estado del SFP remoto.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 2</span><span class="opt-file">RackPortButton.tsx</span></div>
+          <div class="preview">
+            <div style="min-width:62px;height:30px;padding:3px 8px;border-radius:4px;border:1.5px solid #eab308;background:rgba(234,179,8,0.18);display:inline-flex;align-items:center;gap:5px;font:700 11px monospace">
+              <span style="width:6px;height:6px;border-radius:50%;background:#4ade80"></span>lc1
+            </div>
+          </div>
+          <div class="note">Botón genérico con borde amarillo <code>#eab308</code> y punto LED.</div>
+        </td>
+        <td class="empty-cell">—</td>
+        <td class="empty-cell">—</td>
+      </tr>
+
+      <!-- 4. SFP / SFP+ -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">Ranura SFP / SFP+</div>
+          <div class="std-sub">Switches (SW-CORE, IDF-P1..P3)</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackSwCoreUnit / RackIdfSwitchUnit</span></div>
+          <div class="preview">
+            <div style="text-align:center;font:700 9px monospace;color:#eef1f4">
+              <div style="width:8px;height:8px;border-radius:50%;background:#3fd28b;margin:0 auto 2px"></div>
+              <div style="width:32px;height:20px;background:#8d949b;border:2px solid #aab2b9;border-top:6px solid #19c3c9;margin:0 auto 2px"></div>
+              SFP1 (con fibra)
+            </div>
+            <div style="text-align:center;font:700 9px monospace;color:#eef1f4">
+              <div style="width:8px;height:8px;border-radius:50%;background:#3a444c;margin:0 auto 2px"></div>
+              <div style="width:32px;height:20px;background:#000;border:2px solid #aab2b9;border-top:6px solid #333;margin:0 auto 2px"></div>
+              SFP4 (vacía)
+            </div>
+          </div>
+          <div class="note">Jaula metálica <code>#8d949b</code> si hay módulo (negra si vacía) + ceja superior turquesa <code>#19c3c9</code> si tiene fibra + LED.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 2</span><span class="opt-file">RackPortButton.tsx</span></div>
+          <div class="preview">
+            <div style="min-width:62px;height:30px;padding:3px 8px;border-radius:4px;border:1.5px solid #ef4444;background:#090c10;display:inline-flex;align-items:center;gap:5px;font:700 11px monospace">
+              <span style="width:6px;height:6px;border-radius:50%;background:#ef4444"></span>sfp4
+            </div>
+          </div>
+          <div class="note">Botón de texto con borde rojo <code>#ef4444</code> si falta módulo SFP+ o amarillo si está listo.</div>
+        </td>
+        <td class="empty-cell">—</td>
+        <td class="empty-cell">—</td>
+      </tr>
+
+      <!-- 5. IEC C13 / C14 -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">Energía AC: IEC C13 / C14</div>
+          <div class="std-sub">Entradas traseras (SW, RTR, FW, SRV, PC)</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackSwCore / IDF / Router / FW</span></div>
+          <div class="preview">
+            <button style="width:92px;height:60px;border-radius:6px 6px 20px 20px;background:#08090a;color:#fff;border:2px solid #3fd28b;font:700 11px monospace">C13 ⚡</button>
+            <button style="width:92px;height:60px;border-radius:6px 6px 20px 20px;background:#08090a;color:#fff;border:2px solid #555c64;font:700 11px monospace">IEC C14</button>
+          </div>
+          <div class="note">Botón silueta trapezoidal C14 (<code>96×64px</code>) con texto <code>C13 ⚡</code> (verde) o <code>IEC C14</code> (gris).</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 2</span><span class="opt-file">RackServerUnit.tsx</span></div>
+          <div class="preview">
+            <div style="width:154px;padding:6px 8px;background:#15171a;color:#fff;border:2px solid #555c64;border-radius:5px;font:700 10px monospace">
+              <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#1fbf6b"></span> PSU-A · C13
+              <div style="font-size:9px;color:#9ba3ab;margin-top:2px">PDU-B1-01:C3</div>
+            </div>
+          </div>
+          <div class="note">Bloque rectangular PSU con LED verde/rojo, texto <code>C13 / C14 libre</code> y origen PDU.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 3</span><span class="opt-file">PcTowerPane.tsx</span></div>
+          <div class="preview">
+            <svg width="70" height="58" viewBox="146 420 54 56">
+              <rect x="150" y="424" width="46" height="28" rx="4" fill="#070a0f" stroke="#22d37f" stroke-width="1.3"/>
+              <rect x="160" y="432" width="3" height="10" fill="#cbd5e1"/>
+              <rect x="171.5" y="429" width="3" height="10" fill="#cbd5e1"/>
+              <rect x="183" y="432" width="3" height="10" fill="#cbd5e1"/>
+            </svg>
+            <svg width="70" height="58" viewBox="146 420 54 56">
+              <rect x="150" y="424" width="46" height="28" rx="4" fill="#070a0f" stroke="#22d37f" stroke-width="1.3"/>
+              <rect x="153" y="427" width="40" height="22" rx="3" fill="#1e242c" stroke="#475569"/>
+              <path d="M173 449 L173 472" stroke="#334155" stroke-width="6" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="note">SVG detallado con 3 pines metálicos <code>#cbd5e1</code> (libre) y capuchón negro + cable grueso (enchufado).</div>
+        </td>
+        <td class="empty-cell">—</td>
+      </tr>
+
+      <!-- 6. NEMA 5-15R / PDU & UPS -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">Tomas NEMA 5-15R</div>
+          <div class="std-sub">Salidas de PDU (C1–C8) y UPS (OUT1–OUT4)</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackUpsUnit.tsx &amp; RackPduUnit.tsx</span></div>
+          <div class="preview" style="padding-bottom:26px">
+            <div style="position:relative;width:72px;height:74px;background:#e9e6dc;border:3px solid #4a5057;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center">
+              <div style="display:flex;gap:12px"><i style="width:5px;height:18px;background:#111"></i><i style="width:5px;height:22px;background:#111"></i></div>
+              <div style="width:12px;height:12px;border-radius:50% 50% 3px 3px;background:#111;margin-top:6px"></div>
+            </div>
+            <div style="position:relative;width:72px;height:74px;background:#e9e6dc;border:3px solid #4a5057;border-radius:9px">
+              <div style="position:absolute;inset:4px;border-radius:6px;background:#17191c"></div>
+              <div style="position:absolute;left:50%;transform:translateX(-50%);top:62px;width:11px;height:36px;background:#2e9e5b;border-radius:6px"></div>
+              <div style="position:absolute;left:50%;transform:translateX(-50%);top:86px;width:68px;padding:2px 0;background:#fff;color:#111;font:700 9px monospace;text-align:center;border-radius:3px">SW-CORE</div>
+            </div>
+          </div>
+          <div class="note">Toma crema NEMA <code>#e9e6dc</code> con ranuras vertical/tierra reales; al enchufar muestra capuchón negro + cable de color + etiqueta blanca.</div>
+        </td>
+        <td class="empty-cell">—</td>
+        <td class="empty-cell">—</td>
+        <td class="empty-cell">—</td>
+      </tr>
+
+      <!-- 7. INTERRUPTOR I/O & BREAKERS -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">Interruptor I/O y Pastillas</div>
+          <div class="std-sub">Router, FW, PC, PDU, BreakerBox</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackRouter / RackFirewall</span></div>
+          <div class="preview">
+            <button style="width:54px;height:66px;font:800 17px monospace;background:#15171a;color:#3fd28b;border:2px solid #3fd28b;border-radius:5px">I</button>
+            <button style="width:54px;height:66px;font:800 17px monospace;background:#15171a;color:#fff;border:2px solid #555c64;border-radius:5px">O</button>
+          </div>
+          <div class="note">Botón vertical grande <code>I / O</code> con borde verde cuando está encendido.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 2</span><span class="opt-file">PcTowerPane.tsx</span></div>
+          <div class="preview">
+            <svg width="60" height="40" viewBox="210 420 52 36">
+              <rect x="214" y="424" width="44" height="28" rx="4" fill="#070a0f" stroke="#22d37f" stroke-width="1.3"/>
+              <rect x="218" y="428" width="36" height="20" rx="2.5" fill="#dc2626"/>
+              <text x="236" y="441.5" text-anchor="middle" fill="#fff" font-size="8.5" font-family="monospace" font-weight="700">I / O</text>
+            </svg>
+          </div>
+          <div class="note">Switch basculante rojo <code>#dc2626</code> estilo fuente ATX dentro de SVG.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 3</span><span class="opt-file">BreakerBoxModal.tsx</span></div>
+          <div class="preview">
+            <div style="width:165px;background:#0d1014;border:1px solid #334155;border-radius:6px;padding:7px;font:700 10px monospace">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+                <span>[B1] 15A</span>
+                <span style="padding:2px 8px;background:#16a34a;color:#fff;border-radius:3px">ON</span>
+              </div>
+              <div style="height:6px;background:#07090c;border-radius:999px;overflow:hidden"><div style="width:65%;height:100%;background:#22c55e"></div></div>
+            </div>
+          </div>
+          <div class="note">Palanca de 3 posiciones (<code>ON / TRIP! / OFF</code>) con microbarra térmica verde/ámbar/rojo.</div>
+        </td>
+        <td class="empty-cell">—</td>
+      </tr>
+
+      <!-- 8. IDC-110 -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">Bloques IDC-110</div>
+          <div class="std-sub">Trasera de Patch Panel &amp; Roseta</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackPatchPanel.tsx</span></div>
+          <div class="preview" style="background:linear-gradient(#1f6b45,#154a30)">
+            <div style="width:36px;height:74px;padding:3px;background:#e9e6dc;color:#111;border-radius:3px;text-align:center;font:700 9px monospace">
+              <div style="height:42px;border-radius:2px;background:linear-gradient(180deg,#ffd2a6 0 4px,#333 4px 5px,#f28c28 5px 9px,#333 9px 10px,#bfe8cc 10px 14px,#333 14px 15px,#2f6fd1 15px 19px,#333 19px 20px,#c3d8fa 20px 24px,#333 24px 25px,#2e9e5b 25px 29px,#333 29px 30px,#dcc7b8 30px 34px,#333 34px 35px,#7a4a2a 35px 39px)"></div>
+              <div>01</div><div>B</div>
+            </div>
+            <div style="width:36px;height:74px;padding:3px;background:#e9e6dc;color:#111;border-radius:3px;text-align:center;font:700 9px monospace">
+              <div style="height:42px;border-radius:2px;background:#555"></div>
+              <div>43</div><div>libre</div>
+            </div>
+          </div>
+          <div class="note">PCB verde con bloques crema mostrando los 8 hilos T568B/A + modal de ponchado con cuchillas metálicas.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 2</span><span class="opt-file">FaceplateModal.tsx</span></div>
+          <div class="preview">
+            <div style="display:flex;gap:4px">
+              <span style="width:16px;height:16px;border-radius:3px;background:linear-gradient(135deg,#fff 55%,#f28c28 55%);border:1px solid #4ade80"></span>
+              <span style="width:16px;height:16px;border-radius:3px;background:#f28c28;border:1px solid #4ade80"></span>
+              <span style="width:16px;height:16px;border-radius:3px;background:linear-gradient(135deg,#fff 55%,#2e9e5b 55%);border:1px solid #334155"></span>
+            </div>
+          </div>
+          <div class="note">8 cuadros <code>14×14px</code> con diagonal color/blanco para ponchar cada pin en la roseta de pared.</div>
+        </td>
+        <td class="empty-cell">—</td>
+        <td class="empty-cell">—</td>
+      </tr>
+
+      <!-- 9. PERIFÉRICOS: iDRAC, VGA, USB -->
+      <tr>
+        <td class="std-col">
+          <div class="std-name">Gestión y Periféricos</div>
+          <div class="std-sub">iDRAC, VGA (DB15), USB</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 1</span><span class="opt-file">RackServerUnit.tsx</span></div>
+          <div class="preview light">
+            <div style="text-align:center;font:700 10px monospace;color:#111">
+              <div style="width:9px;height:9px;border-radius:50%;background:#1fbf6b;margin:0 auto 2px"></div>
+              <div style="width:36px;height:28px;background:#2f7de1;border:3px solid #4a5057;margin:0 auto 3px"></div>
+              iDRAC
+            </div>
+            <button style="font:700 10px monospace;padding:4px 8px;background:#15171a;color:#fff;border:2px solid #555c64;border-radius:4px">VGA: ON</button>
+          </div>
+          <div class="note"><code>iDRAC</code> como jack RJ45 azul/negro con LED; <code>VGA</code> y <code>USB</code> como botón/etiqueta de texto.</div>
+        </td>
+        <td>
+          <div class="opt-head"><span class="opt-badge">Opción 2</span><span class="opt-file">PcTowerPane.tsx</span></div>
+          <div class="preview">
+            <svg width="100" height="44" viewBox="46 234 110 42">
+              <rect x="48" y="236" width="106" height="36" rx="4" fill="#18202c" stroke="#38bdf8" stroke-width="1.3"/>
+              <rect x="58" y="245" width="32" height="18" rx="3" fill="#1d4ed8" stroke="#94a3b8"/>
+              <rect x="61" y="246" width="26" height="16" rx="2.5" fill="#1e3a8a" stroke="#60a5fa"/>
+              <text x="98" y="257" fill="#e6edf3" font-size="8.5" font-family="monospace">VGA DB15</text>
+            </svg>
+            <svg width="50" height="30" viewBox="46 44 32 20">
+              <rect x="48" y="48" width="24" height="10" rx="2" fill="#070a0f" stroke="#38bdf8" stroke-width="1.3"/>
+              <rect x="52" y="51.5" width="16" height="3" rx="1" fill="#1e293b"/>
+            </svg>
+          </div>
+          <div class="note">SVG físico realista: conector azul <code>DB15</code> (<code>32×18px</code>) y ranura <code>USB</code> horizontal (<code>24×10px</code>) con memoria insertable.</div>
+        </td>
+        <td class="empty-cell">—</td>
+        <td class="empty-cell">—</td>
+      </tr>
+
+    </tbody>
+  </table>
+</div>
+</body>
+</html>

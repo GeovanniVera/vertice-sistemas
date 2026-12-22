@@ -1,13 +1,26 @@
 import React from 'react';
 import { Cable, Cpu, HardDrive, Power, Router, Server, Terminal } from 'lucide-react';
-import { DeviceState } from '../../../types/simulation';
-import { isFiberPort, isFrontPhysicalPort, SelectedRackPort } from './rackHelpers';
+import { AssetTrace, DeviceState, PendingUsb } from '../../../types/simulation';
+import { isFiberPort, isFrontPhysicalPort, RearPatchInfo, SelectedRackPort } from './rackHelpers';
 import { RackEar, RackPortButton } from './RackPortButton';
+import { RackPatchPanelFront } from './RackPatchPanel';
+import { RackOdfFront } from './RackOdfUnit';
+import { RackSwCoreFront } from './RackSwCoreUnit';
+import { RackIdfSwitchFront } from './RackIdfSwitchUnit';
+import { RackRouterFront } from './RackRouterUnit';
+import { RackServerFront } from './RackServerUnit';
+import { RackFirewallFront } from './RackFirewallUnit';
 
 interface RackDeviceUnitProps {
   dev: DeviceState;
   unitLabel: string;
   selectedPort: SelectedRackPort | null;
+  rearPatchMap?: Map<string, RearPatchInfo>;
+  allDevices?: DeviceState[];
+  bagDisks?: AssetTrace[];
+  pendingUsb?: PendingUsb | null;
+  onSelectUsb?: (usb: PendingUsb | null) => void;
+  onClearUsb?: () => void;
   registerPortRef: (deviceId: string, portId: string) => (el: HTMLButtonElement | null) => void;
   onSelectPort: (port: SelectedRackPort) => void;
   onAction: (action: string, payload: Record<string, unknown>) => void;
@@ -22,6 +35,12 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
   dev,
   unitLabel,
   selectedPort,
+  rearPatchMap,
+  allDevices = [],
+  bagDisks = [],
+  pendingUsb,
+  onSelectUsb,
+  onClearUsb,
   registerPortRef,
   onSelectPort,
   onAction,
@@ -33,11 +52,99 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
     (i) => i.portId.startsWith('vlan') || i.media === 'LOGICAL_VLAN'
   );
   const isPatchPanel = dev.type === 'patch_panel';
+  if (isPatchPanel) {
+    return (
+      <RackPatchPanelFront
+        dev={dev}
+        unitLabel={unitLabel}
+        selectedPort={selectedPort}
+        rearPatchMap={rearPatchMap}
+        registerPortRef={registerPortRef}
+        onSelectPort={onSelectPort}
+      />
+    );
+  }
   const isOdf = dev.type === 'odf';
+  if (isOdf) {
+    const portCount = dev.floor === 'B1' || dev.deviceId === 'ODF-B1' ? 12 : 6;
+    return (
+      <RackOdfFront
+        dev={dev}
+        unitLabel={unitLabel}
+        portCount={portCount}
+        selectedPort={selectedPort}
+        allDevices={allDevices}
+        registerPortRef={registerPortRef}
+        onSelectPort={onSelectPort}
+      />
+    );
+  }
   const isPassive = dev.osMode === 'passive' || isPatchPanel || isOdf;
+  const isFirewall = dev.type === 'firewall' || dev.deviceId === 'FW-01';
+  if (isFirewall) {
+    return (
+      <RackFirewallFront
+        dev={dev}
+        unitLabel={unitLabel}
+        selectedPort={selectedPort}
+        registerPortRef={registerPortRef}
+        onSelectPort={onSelectPort}
+      />
+    );
+  }
   const isServer = dev.osMode === 'server' || dev.type === 'server';
+  if (isServer) {
+    return (
+      <RackServerFront
+        dev={dev}
+        unitLabel={unitLabel}
+        bagDisks={bagDisks}
+        pendingUsb={pendingUsb}
+        onSelectUsb={onSelectUsb}
+        onClearUsb={onClearUsb}
+        registerPortRef={registerPortRef}
+        onAction={onAction}
+      />
+    );
+  }
   const isRouter = dev.type === 'router';
+  if (isRouter) {
+    return (
+      <RackRouterFront
+        dev={dev}
+        unitLabel={unitLabel}
+        selectedPort={selectedPort}
+        registerPortRef={registerPortRef}
+        onSelectPort={onSelectPort}
+      />
+    );
+  }
   const isSwitch = dev.type === 'switch';
+  if (isSwitch && dev.deviceId === 'SW-CORE') {
+    return (
+      <RackSwCoreFront
+        dev={dev}
+        unitLabel={unitLabel}
+        selectedPort={selectedPort}
+        rearPatchMap={rearPatchMap}
+        registerPortRef={registerPortRef}
+        onSelectPort={onSelectPort}
+      />
+    );
+  }
+  if (isSwitch) {
+    return (
+      <RackIdfSwitchFront
+        dev={dev}
+        unitLabel={unitLabel}
+        selectedPort={selectedPort}
+        rearPatchMap={rearPatchMap}
+        registerPortRef={registerPortRef}
+        onSelectPort={onSelectPort}
+        onAction={onAction}
+      />
+    );
+  }
 
   const rj45Ports = frontPorts.filter((p) => !isFiberPort(p));
   const fiberPorts = frontPorts.filter((p) => isFiberPort(p));
@@ -116,24 +223,6 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
                 onClick={() => onAction('TOGGLE_POWER', { deviceId: dev.deviceId })}
               >
                 <Power size={12} /> {dev.powered ? 'Apagar' : 'Encender'}
-              </button>
-            )}
-            {isServer && (
-              <button
-                className="btn-small mm-btn-primary mm-mono"
-                style={{ fontSize: '0.7rem', padding: '4px 9px', width: 'auto' }}
-                onClick={() => onSelectDevice(dev.deviceId)}
-              >
-                <Terminal size={12} /> Abrir OS
-              </button>
-            )}
-            {!isPassive && (
-              <button
-                className="btn-small mm-mono"
-                style={{ fontSize: '0.7rem', padding: '4px 8px', width: 'auto' }}
-                onClick={() => (onInspectHardware ? onInspectHardware(dev.deviceId) : onSelectDevice(dev.deviceId))}
-              >
-                <HardDrive size={12} /> Hardware/BIOS
               </button>
             )}
             <button

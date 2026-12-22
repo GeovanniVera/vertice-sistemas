@@ -106,7 +106,7 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
   const triggerPortPrimaryAction = (port: FaceplatePort) => {
     const isDamaged = port.cableHealth <= 0;
     const isConnected = Boolean(port.deviceId);
-    const hasDanglingCable = !isConnected && Boolean(port.cableAttached);
+    const hasDanglingCable = faceplate.role !== 'rack' && !isConnected && Boolean(port.cableAttached);
     const isHighlighted =
       (pendingCable?.fromKind === 'faceplate_port' || pendingCable?.fromKind === 'rack_faceplate_port') &&
       pendingCable.faceplateId === faceplate.faceplateId &&
@@ -120,9 +120,17 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
       });
       return;
     }
+    if (isHighlighted && faceplate.role === 'rack') {
+      onClearCable();
+      return;
+    }
     if (isConnected) {
       if (faceplate.role === 'rack') {
-        onAction('DISCONNECT_RACK_FACEPLATE_PATCH', { rackPortId: port.portId });
+        onAction('DISCONNECT_RACK_FACEPLATE_PATCH', {
+          rackFaceplateId: faceplate.faceplateId,
+          rackPortId: port.portId,
+        });
+        if (isHighlighted) onClearCable();
       } else {
         onAction('UNPLUG_FACEPLATE_CABLE', {
           faceplateId: faceplate.faceplateId,
@@ -137,7 +145,7 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
       }
       return;
     }
-    if (hasDanglingCable && faceplate.role === 'department') {
+    if (hasDanglingCable) {
       onAction('UNPLUG_FACEPLATE_CABLE', {
         faceplateId: faceplate.faceplateId,
         portId: port.portId,
@@ -148,7 +156,9 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
     if (faceplate.role === 'rack') {
       if (pendingCable?.fromKind === 'patch_panel' && pendingCable.portId) {
         onAction('CONNECT_RACK_FACEPLATE_PATCH', {
+          rackFaceplateId: faceplate.faceplateId,
           rackPortId: port.portId,
+          targetDeviceId: pendingCable.deviceId || '',
           patchPortId: pendingCable.portId,
         });
         onClearCable();
@@ -260,7 +270,7 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
                 }
               }
 
-              const hasPlug = isConnected || hasDanglingCable;
+              const hasPlug = isConnected || hasDanglingCable || isHighlighted;
               const isFault = (isConnected && !isLinkUp) || hasDanglingCable;
               const ledClass = isHighlighted
                 ? 'highlight'
@@ -314,6 +324,41 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
               );
             })}
           </div>
+          {pendingCable?.fromKind === 'rack_faceplate_port' &&
+            pendingCable.faceplateId === faceplate.faceplateId && (
+              <div
+                className="mm-mono"
+                style={{
+                  marginTop: 8,
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  background: 'rgba(250, 204, 21, 0.14)',
+                  border: '1px solid rgba(250, 204, 21, 0.45)',
+                  color: '#fde047',
+                  fontSize: '0.7rem',
+                  textAlign: 'center',
+                }}
+              >
+                Cable en mano ({pendingCable.label}): ve al Rack para poncharlo en el Patch Panel o haz clic en el puerto amarillo para soltarlo.
+              </div>
+            )}
+          {faceplate.role === 'rack' && pendingCable?.fromKind === 'patch_panel' && (
+            <div
+              className="mm-mono"
+              style={{
+                marginTop: 8,
+                padding: '6px 10px',
+                borderRadius: 6,
+                background: 'rgba(56, 189, 248, 0.14)',
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                color: '#7dd3fc',
+                fontSize: '0.7rem',
+                textAlign: 'center',
+              }}
+            >
+              Cable ponchado en mano ({pendingCable.label}): haz clic en un puerto libre para conectarlo.
+            </div>
+          )}
         </div>
       </div>
     );
@@ -455,7 +500,7 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
                 }
               }
 
-              const hasPlug = isConnected || hasDanglingCable;
+              const hasPlug = isConnected || hasDanglingCable || isHighlighted;
               const isFault = (isConnected && !isLinkUp) || hasDanglingCable;
               const ledClass = isHighlighted
                 ? 'highlight'
@@ -509,6 +554,41 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
               );
             })}
           </div>
+          {pendingCable?.fromKind === 'rack_faceplate_port' &&
+            pendingCable.faceplateId === faceplate.faceplateId && (
+              <div
+                className="mm-mono"
+                style={{
+                  marginTop: 8,
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  background: 'rgba(250, 204, 21, 0.14)',
+                  border: '1px solid rgba(250, 204, 21, 0.45)',
+                  color: '#fde047',
+                  fontSize: '0.7rem',
+                  textAlign: 'center',
+                }}
+              >
+                Cable en mano ({pendingCable.label}): ve al Rack para poncharlo en el Patch Panel o haz clic en el puerto amarillo para soltarlo.
+              </div>
+            )}
+          {faceplate.role === 'rack' && pendingCable?.fromKind === 'patch_panel' && (
+            <div
+              className="mm-mono"
+              style={{
+                marginTop: 8,
+                padding: '6px 10px',
+                borderRadius: 6,
+                background: 'rgba(56, 189, 248, 0.14)',
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                color: '#7dd3fc',
+                fontSize: '0.7rem',
+                textAlign: 'center',
+              }}
+            >
+              Cable ponchado en mano ({pendingCable.label}): haz clic en un puerto libre para conectarlo.
+            </div>
+          )}
         </div>
       </div>
     );

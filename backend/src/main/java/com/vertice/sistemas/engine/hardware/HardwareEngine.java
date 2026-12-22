@@ -8,6 +8,9 @@ import com.vertice.sistemas.model.DeviceModel.*;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Models physical hardware health, PDU/VGA connections, thermals, throttling,
  * disk/RAM limits, and component replacement locks.
@@ -85,53 +88,183 @@ public class HardwareEngine {
     /**
      * Computes real electrical supply from BreakerBox -> UPS -> PDU -> PSU.
      */
+    private UpsUnit findOutletOwnerUps(WorldState state, String deviceId) {
+        if (state == null || state.upsUnits == null || deviceId == null) return null;
+        for (UpsUnit ups : state.upsUnits.values()) {
+            if (ups.outlets == null) continue;
+            for (UpsOutlet o : ups.outlets) {
+                if (deviceId.equals(o.connectedDeviceId)) return ups;
+            }
+        }
+        return null;
+    }
+
+    private boolean upsHasExplicitOutlets(UpsUnit ups) {
+        return ups != null && ups.outlets != null && !ups.outlets.isEmpty();
+    }
+
+    public static String baseDeviceId(String ref) {
+        if (ref == null) return null;
+        int idx = ref.indexOf(':');
+        return idx > 0 ? ref.substring(0, idx) : ref;
+    }
+
+    public static boolean isOutletRefForDevice(String ref, String deviceId) {
+        if (ref == null || deviceId == null) return false;
+        return deviceId.equals(ref) || (deviceId + ":psuA").equals(ref) || (deviceId + ":psuB").equals(ref);
+    }
+
+    private PduUnit findPduOwner(WorldState state, String deviceId) {
+        if (state == null || state.pduUnits == null || deviceId == null) return null;
+        for (PduUnit pdu : state.pduUnits.values()) {
+            if (pdu.rackId == null || pdu.startU <= 0 || pdu.outlets == null) continue;
+            for (PduOutlet o : pdu.outlets) {
+                if (isOutletRefForDevice(o.connectedDeviceId, deviceId)) return pdu;
+            }
+        }
+        return null;
+    }
+
+    /** Single-responsibility check: is a breaker box main switch ON and target slot ON? */
+    public boolean isBreakerLineEnergized(WorldState state, String boxId, String breakerId) {
+        if (state == null || state.breakerBoxes == null || boxId == null) return true;
+        BreakerBox box = state.breakerBoxes.get(boxId);
+        if (box == null) return true;
+        if (!box.mainSwitchOn) return false;
+        if (breakerId == null || breakerId.isBlank()) return true;
+        BreakerSlot slot = box.breakers != null ? box.breakers.get(breakerId) : null;
+        return slot == null || "ON".equals(slot.status);
+    }
+
+    /** Single-responsibility check: is an UPS delivering AC/battery power? */
+    public boolean isUpsSupplyActive(UpsUnit ups) {
+        return ups != null && !"OFF".equals(ups.status) && !"FAULT".equals(ups.status) && !ups.manualOff;
+    }
+
+    public boolean isPduEnergized(WorldState state, PduUnit pdu) {
+        if (pdu == null || pdu.rackId == null || pdu.startU <= 0) return false;
+        if (!pdu.powerOn || pdu.tripped || "NONE".equals(pdu.sourceType)) return false;
+        if ("UPS".equals(pdu.sourceType)) {
+            String upsId = pdu.sourceRef != null && pdu.sourceRef.contains(":")
+                    ? pdu.sourceRef.split(":", 2)[0]
+                    : pdu.sourceRef;
+            UpsUnit ups = (state.upsUnits != null && upsId != null) ? state.upsUnits.get(upsId) : null;
+            return isUpsSupplyActive(ups);
+        }
+        if ("BREAKER".equals(pdu.sourceType)) {
+            if (pdu.sourceRef == null || !pdu.sourceRef.contains(":")) return false;
+            String[] parts = pdu.sourceRef.split(":", 2);
+            return isBreakerLineEnergized(state, parts[0], parts[1]);
+        }
+        return false;
+    }
+
+    /** Single-responsibility check: device has healthy PSU, physical I/O switch ON, and AC cord plugged. */
+    private boolean isDeviceInputReady(DeviceState dev) {
+        if (dev == null || !dev.pduConnected || !dev.psuSwitch) return false;
+        HardwareComponent psu = dev.components.get("psu");
+        return psu != null && psu.health > 0;
+    }
+
+    /** Resolves rack power supply via modular PDU/UPS outlets (supporting 1 or 2 redundant PSUs). */
+    private boolean resolveRackLineEnergized(WorldState state, DeviceState dev) {
+        boolean hasRackOutlets = dev.rackId != null && state != null
+                && ((state.pduUnits != null && !state.pduUnits.isEmpty())
+                    || (state.upsUnits != null && !state.upsUnits.isEmpty()));
+
+        if (hasRackOutlets) {
+            boolean psuAPlugged = false;
+            boolean psuBPlugged = false;
+            boolean psuAEnergized = false;
+            boolean psuBEnergized = false;
+
+            if (state.pduUnits != null) {
+                for (PduUnit pdu : state.pduUnits.values()) {
+                    if (pdu.rackId == null || pdu.startU <= 0 || pdu.outlets == null) continue;
+                    boolean pduUp = isPduEnergized(state, pdu);
+                    for (PduOutlet o : pdu.outlets) {
+                        if (!isOutletRefForDevice(o.connectedDeviceId, dev.deviceId)) continue;
+                        if ((dev.deviceId + ":psuB").equals(o.connectedDeviceId)) {
+                            psuBPlugged = true;
+                            if (pduUp) psuBEnergized = true;
+                        } else {
+                            psuAPlugged = true;
+                            if (pduUp) psuAEnergized = true;
+                        }
+                    }
+                }
+            }
+            if (state.upsUnits != null) {
+                for (UpsUnit ups : state.upsUnits.values()) {
+                    if (ups.outlets == null) continue;
+                    boolean upsUp = isUpsSupplyActive(ups);
+                    for (UpsOutlet o : ups.outlets) {
+                        if (!isOutletRefForDevice(o.connectedDeviceId, dev.deviceId)) continue;
+                        if ((dev.deviceId + ":psuB").equals(o.connectedDeviceId)) {
+                            psuBPlugged = true;
+                            if (upsUp) psuBEnergized = true;
+                        } else {
+                            psuAPlugged = true;
+                            if (upsUp) psuAEnergized = true;
+                        }
+                    }
+                }
+            }
+
+            if (psuAPlugged || psuBPlugged) {
+                dev.pduConnected = true;
+                dev.psuAOn = psuAPlugged;
+                dev.psuBOn = psuBPlugged;
+                return psuAEnergized || psuBEnergized;
+            }
+            if (state.pduUnits != null && !state.pduUnits.isEmpty()) {
+                dev.pduConnected = false;
+                dev.psuAOn = false;
+                dev.psuBOn = false;
+                return false;
+            }
+        }
+
+        // Legacy fallback when no explicit PDU outlets exist in scenario
+        String upsId = isIdfSwitch(dev)
+                ? "UPS-" + (dev.floor != null ? dev.floor : dev.deviceId.substring("IDF-".length())) + "-IDF"
+                : "UPS-MDF-01";
+        UpsUnit rackUps = state != null && state.upsUnits != null ? state.upsUnits.get(upsId) : null;
+        if (rackUps != null) {
+            return !upsHasExplicitOutlets(rackUps) && isUpsSupplyActive(rackUps);
+        }
+        String boxId = isIdfSwitch(dev)
+                ? "BOX-" + (dev.floor != null ? dev.floor : dev.deviceId.substring("IDF-".length())) + "-IDF"
+                : "BOX-B1-SRV";
+        return isBreakerLineEnergized(state, boxId, "b1");
+    }
+
+    /** Resolves PC workstation line supply directly from its floor breaker slot. */
+    private boolean resolvePcLineEnergized(WorldState state, DeviceState dev) {
+        if (state == null || state.breakerBoxes == null || state.breakerBoxes.isEmpty()) return true;
+        BreakerBox pcBox = findDeptBoxForPc(state, dev);
+        if (pcBox == null) return true;
+        if (!pcBox.mainSwitchOn) return false;
+        BreakerSlot slot = findBreakerSlotForPc(pcBox, dev);
+        return slot == null || "ON".equals(slot.status);
+    }
+
+    /** Unified dispatcher: routes to Rack (UPS -> PDU) or PC (Breaker) line resolution. */
+    private boolean isDeviceLineEnergized(WorldState state, DeviceState dev) {
+        if (dev == null || isPassive(dev)) return false;
+        if ("pc".equals(dev.type)) {
+            return resolvePcLineEnergized(state, dev);
+        }
+        if (dev.rackId != null || isIdfSwitch(dev) || isMdfDevice(dev) || "firewall".equals(dev.type)) {
+            return resolveRackLineEnergized(state, dev);
+        }
+        return true;
+    }
+
     public boolean computeHasPower(WorldState state, DeviceState dev) {
         if (dev == null || isPassive(dev)) return false;
-        if (!dev.pduConnected || !dev.psuSwitch) return false;
-        HardwareComponent psu = dev.components.get("psu");
-        if (psu == null || psu.health <= 0) return false;
-        if (state == null || state.breakerBoxes == null || state.breakerBoxes.isEmpty()) {
-            return true;
-        }
-
-        if ("switch".equals(dev.type) && dev.deviceId != null && dev.deviceId.startsWith("IDF-")) {
-            String floor = dev.floor != null ? dev.floor : dev.deviceId.substring("IDF-".length());
-            UpsUnit idfUps = state.upsUnits != null ? state.upsUnits.get("UPS-" + floor + "-IDF") : null;
-            if (idfUps != null) {
-                return !"OFF".equals(idfUps.status) && !"FAULT".equals(idfUps.status);
-            }
-            BreakerBox idfBox = state.breakerBoxes.get("BOX-" + floor + "-IDF");
-            if (idfBox != null) {
-                BreakerSlot b1 = idfBox.breakers.get("b1");
-                return idfBox.mainSwitchOn && (b1 == null || "ON".equals(b1.status));
-            }
-            return true;
-        }
-
-        if (("server".equals(dev.osMode) || "server".equals(dev.type) || "switch".equals(dev.type) || "router".equals(dev.type))
-                && ("B1".equals(dev.floor) || "SRV-04".equals(dev.deviceId) || "SRV-BACKUP".equals(dev.deviceId)
-                        || "SW-CORE".equals(dev.deviceId) || "ROUTER-06".equals(dev.deviceId))) {
-            UpsUnit rackUps = state.upsUnits != null ? state.upsUnits.get("UPS-MDF-01") : null;
-            if (rackUps != null) {
-                return !"OFF".equals(rackUps.status) && !"FAULT".equals(rackUps.status);
-            }
-            BreakerBox srvBox = state.breakerBoxes.get("BOX-B1-SRV");
-            if (srvBox != null) {
-                BreakerSlot b1 = srvBox.breakers.get("b1");
-                return srvBox.mainSwitchOn && (b1 == null || "ON".equals(b1.status));
-            }
-            return true;
-        }
-
-        if ("pc".equals(dev.type) && dev.floor != null) {
-            BreakerBox pcBox = findDeptBoxForPc(state, dev);
-            if (pcBox == null) return true;
-            if (!pcBox.mainSwitchOn) return false;
-            BreakerSlot slot = findBreakerSlotForPc(pcBox, dev);
-            return slot == null || "ON".equals(slot.status);
-        }
-
-        return true;
+        boolean lineEnergized = isDeviceLineEnergized(state, dev);
+        return lineEnergized && isDeviceInputReady(dev);
     }
 
     /**
@@ -183,14 +316,28 @@ public class HardwareEngine {
             case "server" -> 380;
             case "switch" -> 90;
             case "router" -> 60;
+            case "firewall" -> 40;
             default -> 100;
         };
     }
 
     public static double estimateUpsMinutesRemaining(UpsUnit ups) {
-        if (ups == null || ups.batteryPct <= 0.0) return 0.0;
+        if (ups == null) return 0.0;
         int capWh = ups.capacityWh > 0 ? ups.capacityWh : 100;
         int effectiveWatts = Math.max(15, ups.loadWatts);
+        if (ups.batteries != null && !ups.batteries.isEmpty()) {
+            int totalSlots = ups.batteries.size();
+            double connectedSum = 0.0;
+            for (UpsBatterySlot b : ups.batteries) {
+                if ("CONNECTED".equals(b.status) && b.health > 0.0) {
+                    connectedSum += b.health;
+                }
+            }
+            if (connectedSum <= 0.0) return 0.0;
+            double totalPctOfPack = connectedSum / (totalSlots * 100.0);
+            return totalPctOfPack * capWh / effectiveWatts * 60.0;
+        }
+        if (ups.batteryPct <= 0.0) return 0.0;
         return (ups.batteryPct / 100.0) * capWh / effectiveWatts * 60.0;
     }
 
@@ -208,6 +355,30 @@ public class HardwareEngine {
     private int computeUpsLoadWatts(WorldState state, UpsUnit ups) {
         if (state == null || state.devices == null || ups == null) return 0;
         if ("OFF".equals(ups.status) || "FAULT".equals(ups.status)) return 0;
+        if (upsHasExplicitOutlets(ups)) {
+            int total = 0;
+            java.util.Set<String> counted = new java.util.HashSet<>();
+            for (UpsOutlet o : ups.outlets) {
+                if (o.connectedDeviceId == null) continue;
+                PduUnit pdu = state.pduUnits != null ? state.pduUnits.get(o.connectedDeviceId) : null;
+                if (pdu != null) {
+                    if (isPduEnergized(state, pdu)) {
+                        for (PduOutlet po : pdu.outlets) {
+                            String baseId = baseDeviceId(po.connectedDeviceId);
+                            if (baseId != null && counted.add(baseId)) {
+                                total += getDeviceWatts(state.devices.get(baseId));
+                            }
+                        }
+                    }
+                } else {
+                    String baseId = baseDeviceId(o.connectedDeviceId);
+                    if (baseId != null && counted.add(baseId)) {
+                        total += getDeviceWatts(state.devices.get(baseId));
+                    }
+                }
+            }
+            return total;
+        }
         int total = 0;
         if ("UPS-MDF-01".equals(ups.upsId)) {
             for (DeviceState dev : state.devices.values()) {
@@ -235,28 +406,94 @@ public class HardwareEngine {
                 ups.loadWatts = computeUpsLoadWatts(state, ups);
                 String prevStatus = ups.status != null ? ups.status : "ONLINE";
 
-                BreakerBox box = state.breakerBoxes != null ? state.breakerBoxes.get(ups.connectedBoxId) : null;
-                BreakerSlot slot = box != null ? box.breakers.get(ups.connectedBreakerId) : null;
-                boolean acOk = box == null || (box.mainSwitchOn && (slot == null || "ON".equals(slot.status)));
+                String boxId = ups.connectedBoxId;
+                String breakerId = ups.connectedBreakerId;
+                if ((boxId == null || breakerId == null) && ups.inputBreakerId != null && ups.inputBreakerId.contains(":")) {
+                    String[] parts = ups.inputBreakerId.split(":", 2);
+                    boxId = parts[0];
+                    breakerId = parts[1];
+                }
+                BreakerBox box = (state.breakerBoxes != null && boxId != null) ? state.breakerBoxes.get(boxId) : null;
+                BreakerSlot slot = (box != null && breakerId != null) ? box.breakers.get(breakerId) : null;
+                boolean hasInputConn = boxId != null && !boxId.isBlank() && breakerId != null && !breakerId.isBlank();
+                boolean acOk = !ups.internalBreakerTripped && (hasInputConn
+                        ? (box == null || (box.mainSwitchOn && (slot == null || "ON".equals(slot.status))))
+                        : (ups.inputBreakerId == null || ups.inputBreakerId.isBlank() ? false : true));
+                if (ups.inputBreakerId == null && boxId == null) {
+                    acOk = false;
+                }
+
                 int capWh = ups.capacityWh > 0 ? ups.capacityWh : 100;
                 int effectiveLoad = Math.max(15, ups.loadWatts);
 
-                if (acOk) {
+                boolean hasBatterySlots = ups.batteries != null && !ups.batteries.isEmpty();
+                List<UpsBatterySlot> connectedBats = new ArrayList<>();
+                if (hasBatterySlots) {
+                    for (UpsBatterySlot b : ups.batteries) {
+                        if ("CONNECTED".equals(b.status) && b.health > 0.0) {
+                            connectedBats.add(b);
+                        }
+                    }
+                }
+
+                if (ups.manualOff) {
+                    ups.status = "OFF";
+                    if (acOk) {
+                        if (hasBatterySlots) {
+                            for (UpsBatterySlot b : connectedBats) {
+                                b.health = Math.min(100.0, b.health + 0.5);
+                            }
+                        } else {
+                            ups.batteryPct = Math.min(100.0, ups.batteryPct + 0.5);
+                        }
+                    }
+                } else if (acOk) {
                     if (!"FAULT".equals(ups.status)) {
                         ups.status = "ONLINE";
-                        ups.batteryPct = Math.min(100.0, ups.batteryPct + 0.5);
+                        if (hasBatterySlots) {
+                            for (UpsBatterySlot b : ups.batteries) {
+                                if ("CONNECTED".equals(b.status)) {
+                                    b.health = Math.min(100.0, b.health + 0.5);
+                                }
+                            }
+                        } else {
+                            ups.batteryPct = Math.min(100.0, ups.batteryPct + 0.5);
+                        }
                     }
+                } else if (hasBatterySlots && connectedBats.isEmpty()) {
+                    // Without connected batteries, UPS only acts as an extension strip: no AC = immediate OFF
+                    ups.status = "OFF";
                 } else {
                     // Proportional discharge: 7200 ticks/hour at 2Hz (500ms/tick)
                     double drainPct = (effectiveLoad / (capWh * 7200.0)) * 100.0;
-                    ups.batteryPct = Math.max(0.0, ups.batteryPct - drainPct);
-                    if (ups.batteryPct <= 0.0) {
+                    if (hasBatterySlots) {
+                        double perBatDrain = drainPct / connectedBats.size();
+                        for (UpsBatterySlot b : connectedBats) {
+                            b.health = Math.max(0.0, b.health - perBatDrain);
+                        }
+                    } else {
+                        ups.batteryPct = Math.max(0.0, ups.batteryPct - drainPct);
+                    }
+                    double effectivePct = hasBatterySlots
+                            ? connectedBats.stream().mapToDouble(b -> b.health).average().orElse(0.0)
+                            : ups.batteryPct;
+                    if (effectivePct <= 0.0) {
                         ups.status = "OFF";
-                    } else if (ups.batteryPct <= 25.0) {
+                    } else if (effectivePct <= 25.0) {
                         ups.status = "CRITICAL";
                     } else {
                         ups.status = "ON_BATTERY";
                     }
+                }
+
+                if (hasBatterySlots) {
+                    double totalConnected = 0.0;
+                    for (UpsBatterySlot b : ups.batteries) {
+                        if ("CONNECTED".equals(b.status)) {
+                            totalConnected += b.health;
+                        }
+                    }
+                    ups.batteryPct = totalConnected / ups.batteries.size();
                 }
 
                 if (!prevStatus.equals(ups.status)) {
@@ -283,6 +520,28 @@ public class HardwareEngine {
         }
 
         applyDevicePowerStates(state);
+        if (state.pduUnits != null) {
+            for (PduUnit pdu : state.pduUnits.values()) {
+                int raw = 0;
+                if (pdu.outlets != null) {
+                    java.util.Set<String> counted = new java.util.HashSet<>();
+                    for (PduOutlet o : pdu.outlets) {
+                        String baseId = baseDeviceId(o.connectedDeviceId);
+                        if (baseId != null && counted.add(baseId)) {
+                            raw += getDeviceWatts(state.devices.get(baseId));
+                        }
+                    }
+                }
+                if (raw > pdu.maxWatts && !pdu.tripped) {
+                    pdu.tripped = true;
+                    MonitoringEngine.appendEvent(state, String.format(
+                            "[tick=%d] SOBRECARGA PDU %s (%dW > %dW): breaker disparado.",
+                            state.tickCount, pdu.pduId, raw, pdu.maxWatts));
+                }
+                pdu.loadWatts = isPduEnergized(state, pdu) ? raw : 0;
+            }
+            applyDevicePowerStates(state);
+        }
         recomputeBreakerLoadsAndOverloads(state);
     }
 

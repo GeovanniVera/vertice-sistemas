@@ -207,9 +207,6 @@ export function isTileBlocked(nx: number, ny: number, state: WorldInteractionSta
   if (state.activeFloor !== 'B1' && IDF_RACKS.some((ir) => col === ir.tx && row === ir.ty)) return true;
   if (state.activeFloor === 'B1' && col === WAREHOUSE_NODE.tx && row === WAREHOUSE_NODE.ty) return true;
   if (state.activeFloor === 'B1' && col === WORKBENCH_NODE.tx && row === WORKBENCH_NODE.ty) return true;
-  for (const ups of Object.values(state.upsUnits || {})) {
-    if (ups.floor === state.activeFloor && col === ups.tx && row === ups.ty) return true;
-  }
   if (getIncompleteDesksForFloor(state.desks, state.activeFloor).some((dk) => col === dk.tx && row === dk.ty)) {
     return true;
   }

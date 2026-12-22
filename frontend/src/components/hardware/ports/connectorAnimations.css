@@ -1,0 +1,41 @@
+/* Unified Layer-1 Connector Animations & Motion Tokens (Faceplates, PCs, Rack Hardware) */
+
+:root {
+  --conn-plug-duration: 0.26s;
+  --conn-plug-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --conn-led-transition: 0.2s ease;
+}
+
+@keyframes conn-blink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0.22;
+  }
+}
+
+@keyframes conn-plug-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes conn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --conn-plug-duration: 0.01s;
+  }
+}

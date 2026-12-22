@@ -46,7 +46,7 @@ const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'];
 /**
  * Slide-out SysAdmin Tablet with PIN lockscreen, Android-style navigation, and keyboard controls.
  */
-export const TabletDrawer: React.FC<TabletDrawerProps> = ({
+export const TabletDrawer: React.FC<TabletDrawerProps> = React.memo(({
   open,
   unlocked,
   activeApp,
@@ -435,4 +435,4 @@ export const TabletDrawer: React.FC<TabletDrawerProps> = ({
       )}
     </aside>
   );
-};
+});

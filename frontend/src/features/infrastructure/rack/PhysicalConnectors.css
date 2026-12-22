@@ -1,0 +1,210 @@
+/* Standardized Layer 1 Physical Connectors (RJ45, Console, IEC C14, I/O Rocker, VGA DB15, USB) */
+
+.pcn-rj-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 2px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 5px;
+  color: #eef1f4;
+  cursor: pointer;
+  position: relative;
+  min-width: 0;
+}
+
+.pcn-rj-btn:hover {
+  border-color: #64748b;
+}
+
+.pcn-rj-btn.selected {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.pcn-rj-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3a444c;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  flex-shrink: 0;
+  transition: background var(--conn-led-transition), box-shadow var(--conn-led-transition);
+}
+
+.pcn-rj-led.ok {
+  background: #2fd27a;
+  box-shadow: 0 0 6px rgba(47, 210, 122, 0.75);
+}
+
+.pcn-rj-led.warn {
+  background: #ffb347;
+  box-shadow: 0 0 6px rgba(255, 179, 71, 0.75);
+  animation: conn-blink 1s steps(2, jump-none) infinite;
+}
+
+/* RJ45 Jack Body (Keystone Option 3) */
+.pcn-rj-jack {
+  position: relative;
+  border-radius: 3px;
+  background: linear-gradient(#cfd0cc, #e7e8e4);
+  border: 1.5px solid #a9aaa5;
+  flex-shrink: 0;
+}
+
+.pcn-rj-jack.console {
+  background: linear-gradient(#1b4a7a, #2f8fe0);
+  border-color: #60a5fa;
+}
+
+.pcn-rj-hole {
+  position: absolute;
+  inset: 3px 4px 3px;
+  border-radius: 1.5px;
+  background: #111317;
+  box-shadow: 0 2px 4px #000 inset;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 80% 100%, 80% 80%, 20% 80%, 20% 100%, 0 100%);
+}
+
+.pcn-rj-pins {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 4px;
+  height: 6px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.pcn-rj-pins i {
+  width: 1.5px;
+  height: 100%;
+  background: linear-gradient(#f3d582, #a97d1b);
+  border-radius: 1px;
+}
+
+.pcn-rj-plug {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 3px;
+  bottom: -4px;
+  border-radius: 2px 2px 4px 4px;
+  background: linear-gradient(rgba(255, 255, 255, 0.62), rgba(214, 226, 236, 0.38));
+  border: 1px solid rgba(110, 130, 150, 0.8);
+  z-index: 2;
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+  transition:
+    transform var(--conn-plug-duration, 0.26s) var(--conn-plug-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 0.18s ease;
+}
+
+.pcn-rj-btn.on .pcn-rj-plug {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.pcn-rj-cable {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 6px;
+  height: 0;
+  margin-left: -3px;
+  border-radius: 0 0 4px 4px;
+  z-index: 2;
+  pointer-events: none;
+  transition: height var(--conn-plug-duration, 0.26s) 0.03s var(--conn-plug-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.pcn-rj-btn.on .pcn-rj-cable {
+  height: 12px;
+}
+
+.pcn-rj-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.pcn-rj-sub {
+  font-size: 8.5px;
+  color: #94a3b8;
+  line-height: 1;
+}
+
+.pcn-rj-console-tag {
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: #2f8fe0;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.pcn-rj-flag {
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: #ffffff;
+  color: #111111;
+  font-size: 7.5px;
+  font-weight: 800;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sizes */
+.pcn-rj-jack.sm {
+  width: 24px;
+  height: 21px;
+}
+.pcn-rj-jack.sm .pcn-rj-pins {
+  left: 4px;
+  right: 4px;
+  top: 3px;
+  height: 4px;
+}
+.pcn-rj-jack.sm .pcn-rj-pins i {
+  width: 1px;
+}
+
+.pcn-rj-jack.md {
+  width: 38px;
+  height: 32px;
+}
+
+/* SVG Hardware Buttons (IEC C14 & Rocker I/O) */
+.pcn-svg-btn {
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  padding: 4px 6px;
+  cursor: pointer;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transition: border-color var(--conn-led-transition), box-shadow var(--conn-led-transition);
+}
+
+.pcn-svg-btn:hover {
+  border-color: #64748b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pcn-rj-led.warn,
+  .pcn-rj-plug {
+    animation: none;
+  }
+}

@@ -58,10 +58,20 @@ export interface BiosState {
   osRunning: boolean;
 }
 
+export interface StorageBay {
+  bayIndex: number;
+  slotState: 'BLANK' | 'EMPTY' | 'OCCUPIED';
+  latchState: 'LOCKED' | 'OPEN' | 'PULLED';
+  diskSerial?: string | null;
+  diskModel?: string | null;
+  diskHealth: number;
+  capacityGb: number;
+}
+
 export interface DeviceState {
   deviceId: string;
   name: string;
-  type: 'router' | 'switch' | 'server' | 'pc' | 'patch_panel' | 'odf';
+  type: 'router' | 'switch' | 'firewall' | 'server' | 'pc' | 'patch_panel' | 'odf';
   floor: string;
   department: string;
   tx?: number;
@@ -76,6 +86,8 @@ export interface DeviceState {
   psuSwitch?: boolean;
   hasPower?: boolean;
   pduConnected: boolean;
+  psuAOn?: boolean;
+  psuBOn?: boolean;
   vgaConnected: boolean;
   cpuLoadPct: number;
   ramUsedMb: number;
@@ -86,6 +98,7 @@ export interface DeviceState {
   thermalThresholdC: number;
   throttling: boolean;
   components: Record<string, HardwareComponent>;
+  storageBays?: StorageBay[];
   bios: BiosState;
   interfaces: Record<string, NetInterface>;
   services: Record<string, ServiceState>;
@@ -206,6 +219,7 @@ export interface AssetTrace {
   orderId: string;
   status: string;
   currentLocation: string;
+  health?: number;
   history: AssetEvent[];
 }
 
@@ -221,6 +235,8 @@ export interface PlayerInventory {
   accessories?: string[];
   spareBreakers?: number;
   sparePatchCables?: number;
+  spareFiberJumpers?: number;
+  sparePowerCables?: number;
 }
 
 export interface WorkbenchState {
@@ -311,6 +327,7 @@ export interface WorldState {
   faceplates?: Record<string, Faceplate>;
   breakerBoxes?: Record<string, BreakerBox>;
   upsUnits?: Record<string, UpsUnit>;
+  pduUnits?: Record<string, PduUnit>;
   desks?: Record<string, WorkstationDesk>;
   racks?: Record<string, RackModel>;
 }
@@ -335,6 +352,9 @@ export interface BreakerSlot {
   status: BreakerStatus;
   loadWatts: number;
   maxWatts: number;
+  amperage?: number;
+  position?: 'LEFT' | 'RIGHT';
+  loadAmps?: number;
 }
 
 export interface BreakerBox {
@@ -350,6 +370,19 @@ export interface BreakerBox {
 
 export type UpsStatus = 'ONLINE' | 'ON_BATTERY' | 'CRITICAL' | 'FAULT' | 'OFF';
 
+export interface UpsOutlet {
+  outletId: string;
+  group: string;
+  connectedDeviceId?: string | null;
+}
+
+export interface UpsBatterySlot {
+  slotIndex: number;
+  serial?: string | null;
+  status: 'CONNECTED' | 'DISCONNECTED' | 'EMPTY';
+  health: number;
+}
+
 export interface UpsUnit {
   upsId: string;
   label: string;
@@ -357,12 +390,42 @@ export interface UpsUnit {
   room: string;
   tx: number;
   ty: number;
+  rackId?: string | null;
+  startU?: number;
+  rackUnits?: number;
+  capacityVa?: number;
+  maxWatts?: number;
+  inputBreakerId?: string | null;
+  manualOff?: boolean;
+  internalBreakerTripped?: boolean;
+  outlets?: UpsOutlet[];
+  batteries?: UpsBatterySlot[];
   batteryPct: number;
   capacityWh?: number;
   loadWatts?: number;
   status: UpsStatus;
   connectedBoxId: string;
   connectedBreakerId: string;
+}
+
+export interface PduOutlet {
+  outletId: string;
+  connectedDeviceId?: string | null;
+}
+
+export interface PduUnit {
+  pduId: string;
+  label: string;
+  floor: 'B1' | 'P1' | 'P2' | 'P3';
+  rackId?: string | null;
+  startU?: number;
+  maxWatts: number;
+  loadWatts: number;
+  powerOn: boolean;
+  tripped: boolean;
+  sourceType: 'UPS' | 'BREAKER' | 'NONE';
+  sourceRef?: string | null;
+  outlets?: PduOutlet[];
 }
 
 export interface LockInfo {

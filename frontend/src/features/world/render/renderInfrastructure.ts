@@ -274,6 +274,91 @@ export function renderRacksAndPowerUnits(
   state: WorldInteractionState,
   assets: WorldAssets
 ): void {
+  const resolveRackUplinkBorder = (rackId: string): string | null => {
+    // Central rack (MDF in B1) uses the normal sprite without border
+    if (rackId === 'RACK-B1') return null;
+
+    const allDevices = Object.values(state.devices || {});
+    const rackActiveSwitches = allDevices.filter(
+      (d) => d.rackId === rackId && (d.type === 'switch' || d.type === 'router')
+    );
+    if (rackActiveSwitches.length === 0) return '#ef4444';
+
+    let hasPhysicalUplink = false;
+    let reachedCoreHealthy = false;
+    let reachedCoreWithFault = false;
+
+    const visited = new Set<string>();
+    const queue: Array<{ dev: typeof rackActiveSwitches[number]; healthySoFar: boolean }> = [];
+
+    for (const sw of rackActiveSwitches) {
+      const swOn = Boolean(sw.powered && (sw.hasPower ?? true));
+      for (const iface of Object.values(sw.interfaces || {})) {
+        const isUplinkPort =
+          iface.portId === 'uplink' ||
+          iface.portId.startsWith('sfp') ||
+          iface.media === 'FIBER_LC';
+        if (!isUplinkPort || !iface.connectedDeviceId) continue;
+
+        hasPhysicalUplink = true;
+        const stepHealthy = swOn && Boolean(iface.linkUp);
+        const target = state.devices?.[iface.connectedDeviceId];
+        if (!target) continue;
+
+        queue.push({ dev: target, healthySoFar: stepHealthy });
+      }
+    }
+
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (visited.has(cur.dev.deviceId)) continue;
+      visited.add(cur.dev.deviceId);
+
+      // Reached central MDF rack
+      if (cur.dev.rackId === 'RACK-B1' && (cur.dev.type === 'switch' || cur.dev.type === 'router')) {
+        const coreOn = Boolean(cur.dev.powered && (cur.dev.hasPower ?? true));
+        if (cur.healthySoFar && coreOn) {
+          reachedCoreHealthy = true;
+        } else {
+          reachedCoreWithFault = true;
+        }
+        continue;
+      }
+
+      // Passive ODF / Patch Panel: traverse internal 1:1 pairing (lcN <-> riserN, ppN <-> idcN) and connected ports
+      if (cur.dev.type === 'odf' || cur.dev.type === 'patch_panel' || cur.dev.osMode === 'passive') {
+        for (const iface of Object.values(cur.dev.interfaces || {})) {
+          if (!iface.connectedDeviceId) continue;
+          const nextDev = state.devices?.[iface.connectedDeviceId];
+          if (!nextDev || visited.has(nextDev.deviceId)) continue;
+          const nextPort = iface.connectedPortId ? nextDev.interfaces?.[iface.connectedPortId] : null;
+          const portHealthy =
+            nextDev.osMode === 'passive' || nextDev.type === 'odf' || nextDev.type === 'patch_panel'
+              ? cur.healthySoFar
+              : cur.healthySoFar && Boolean(nextPort?.linkUp);
+          queue.push({ dev: nextDev, healthySoFar: portHealthy });
+        }
+        continue;
+      }
+
+      // Intermediate active switch/router (e.g. secondary rack -> floor main rack -> MDF)
+      const devOn = Boolean(cur.dev.powered && (cur.dev.hasPower ?? true));
+      for (const iface of Object.values(cur.dev.interfaces || {})) {
+        if (!iface.connectedDeviceId) continue;
+        const nextDev = state.devices?.[iface.connectedDeviceId];
+        if (!nextDev || visited.has(nextDev.deviceId)) continue;
+        queue.push({
+          dev: nextDev,
+          healthySoFar: cur.healthySoFar && devOn && Boolean(iface.linkUp),
+        });
+      }
+    }
+
+    if (reachedCoreHealthy) return '#4ade80';
+    if (reachedCoreWithFault || hasPhysicalUplink) return '#fbbf24';
+    return '#ef4444';
+  };
+
   const rackList = curFloor === 'B1' ? [RACK_NODE] : IDF_RACKS;
   const rackImg = assets.rackSprite;
   const servers = Object.values(state.devices).filter((d) =>
@@ -296,6 +381,18 @@ export function renderRacksAndPowerUnits(
     const drawW = Math.round(drawH * (128 / 192));
     const dx = Math.round(rx + (TILE_SIZE - drawW) / 2);
     const dy = Math.round(ry + TILE_SIZE - drawH - 2);
+
+    const rackId = (rackDrawNode as { id?: string }).id || `RACK-${curFloor}`;
+    const borderColor = resolveRackUplinkBorder(rackId);
+    if (borderColor) {
+      ctx.save();
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = borderColor;
+      ctx.shadowBlur = 5;
+      ctx.strokeRect(dx - 1, dy - 1, drawW + 2, drawH + 2);
+      ctx.restore();
+    }
 
     if (rackImg && rackImg.complete && rackImg.naturalWidth > 0) {
       ctx.drawImage(rackImg, dx, dy, drawW, drawH);
@@ -346,38 +443,5 @@ export function renderRacksAndPowerUnits(
     ctx.fillRect(bx + 2, by + TILE_SIZE - 11, TILE_SIZE - 4, 9);
     ctx.fillStyle = ledColor;
     ctx.fillText(box.label.replace('CC-', ''), bx + TILE_SIZE / 2, by + TILE_SIZE - 4);
-  }
-
-  const upsSheet = assets.wallImgs.UPS_SHEET;
-  for (const ups of Object.values(state.upsUnits || {})) {
-    if (ups.floor !== curFloor) continue;
-    const ux = ups.tx * TILE_SIZE;
-    const uy = ups.ty * TILE_SIZE;
-    let frame = 6;
-    if (ups.status === 'ONLINE') frame = Math.floor(performance.now() / 700) % 2;
-    else if (ups.status === 'ON_BATTERY') frame = 2 + (Math.floor(performance.now() / 500) % 2);
-    else if (ups.status === 'CRITICAL') frame = 4;
-    else if (ups.status === 'FAULT') frame = 5;
-
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.beginPath();
-    ctx.ellipse(ux + TILE_SIZE / 2, uy + TILE_SIZE - 4, TILE_SIZE * 0.36, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (upsSheet && upsSheet.complete && upsSheet.naturalWidth > 0) {
-      ctx.drawImage(upsSheet, frame * 128, 0, 128, 128, ux + 2, uy + 2, TILE_SIZE - 4, TILE_SIZE - 6);
-    } else {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(ux + 6, uy + 8, TILE_SIZE - 12, TILE_SIZE - 14);
-    }
-
-    const pct = Math.round(ups.batteryPct ?? 100);
-    const upsColor = ups.status === 'ONLINE' ? '#4ade80' : ups.status === 'ON_BATTERY' ? '#fbbf24' : '#f87171';
-    ctx.font = '700 8px monospace';
-    ctx.fillStyle = 'rgba(9,13,22,0.9)';
-    ctx.fillRect(ux + 4, uy + TILE_SIZE - 11, TILE_SIZE - 8, 10);
-    ctx.fillStyle = upsColor;
-    ctx.textAlign = 'center';
-    ctx.fillText(`UPS ${pct}%`, ux + TILE_SIZE / 2, uy + TILE_SIZE - 3);
   }
 }

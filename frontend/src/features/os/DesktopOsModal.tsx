@@ -61,6 +61,7 @@ interface DesktopOsModalProps {
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onExecuteCommand: (deviceId: string, command: string) => void;
   lastTermOutput: { deviceId: string; output: string; seq: number } | null;
+  embeddedMonitorOnly?: boolean;
   onOpenHardwareBios: () => void;
   onClose: () => void;
 }
@@ -97,11 +98,14 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
   onAction,
   onExecuteCommand,
   lastTermOutput,
+  embeddedMonitorOnly = false,
   onClose,
 }) => {
-  useEscapeToClose(onClose);
+  useEscapeToClose(() => {
+    if (!embeddedMonitorOnly) onClose();
+  });
 
-  const [monitorFullscreen, setMonitorFullscreen] = useState(false);
+  const [monitorFullscreen, setMonitorFullscreen] = useState(embeddedMonitorOnly);
   const [osTheme, setOsTheme] = useState<OsTheme>('dark');
   const [accentColor, setAccentColor] = useState<AccentColor>('#e95420');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -178,13 +182,18 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
     }
   };
 
-  const [towerTab, setTowerTab] = useState<'front' | 'rear' | 'interior'>(() =>
-    pendingCable &&
-    (pendingCable.fromKind === 'faceplate_port' ||
-      (pendingCable.fromKind === 'pc' && pendingCable.deviceId === device.deviceId))
-      ? 'rear'
-      : 'front'
-  );
+  const [towerTab, setTowerTab] = useState<'front' | 'rear' | 'interior'>(() => {
+    const hasDanglingEth0 =
+      device.type === 'pc' &&
+      Boolean(device.interfaces?.eth0?.cableAttached) &&
+      !Object.values(worldState.faceplates || {}).some((fp) =>
+        Object.values(fp.ports || {}).some((pt) => pt.deviceId === device.deviceId)
+      );
+    const hasCableForPc =
+      Boolean(pendingCable) &&
+      (pendingCable!.fromKind === 'faceplate_port' || pendingCable!.fromKind === 'pc');
+    return hasCableForPc || hasDanglingEth0 ? 'rear' : 'front';
+  });
 
   const hasPower = device.hasPower ?? true;
   const isPoweredOn = hasPower && device.powered;
@@ -323,8 +332,8 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
         mode: 'disconnecting',
       });
     } else if (iface.cableAttached) {
+      onAction('UNPLUG_PC_ETHERNET', { deviceId: device.deviceId, portId: iface.portId });
       if (pendingCable?.fromKind === 'pc' && pendingCable.deviceId === device.deviceId) {
-        onAction('UNPLUG_PC_ETHERNET', { deviceId: device.deviceId, portId: iface.portId });
         onClearCable?.();
       }
     } else if (pendingCable?.fromKind === 'faceplate_port' && pendingCable.faceplateId && pendingCable.portId) {
@@ -729,45 +738,58 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
     );
   };
 
-  return (
-    <div className="os-fullscreen-backdrop">
-      <div className="station-shell">
-        <header className="station-topbar mm-mono">
-          <div className="station-topbar-left">
-            <strong>{device.deviceId}</strong>
-            <span className="device-meta">({device.department})</span>
-            <span className={`status-dot ${isPoweredOn ? 'online' : 'offline'}`}>
-              {!hasPower ? 'SIN LUZ' : isPoweredOn ? 'ENCENDIDO' : 'APAGADO'}
-            </span>
-          </div>
-        </header>
+  const showRightTower = !embeddedMonitorOnly && !monitorFullscreen;
 
-        <div className={`station-workspace ${monitorFullscreen ? 'fullscreen-monitor' : ''}`}>
-          <div className="station-monitor-pane">
-            <div className="monitor-bezel">
-              <div className="monitor-screen">{renderMonitorContent()}</div>
-            </div>
-          </div>
-
-          {!monitorFullscreen && (
-            <PcTowerPane
-              device={device}
-              towerTab={towerTab}
-              setTowerTab={setTowerTab}
-              hasPower={hasPower}
-              isPoweredOn={isPoweredOn}
-              pendingCable={pendingCable}
-              pendingUsb={pendingUsb}
-              connectedFp={findConnectedFp()}
-              getUsbMount={getPortMount}
-              onUsbSlotClick={handleUsbSlotClick}
-              onPowerButton={() => onAction('TOGGLE_POWER', { deviceId: device.deviceId })}
-              onEth0Action={triggerEth0PrimaryAction}
-              onAction={onAction}
-            />
-          )}
+  const monitorView = (
+    <div
+      className="station-shell"
+      style={
+        embeddedMonitorOnly
+          ? { width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', borderRadius: 0, border: 0 }
+          : undefined
+      }
+    >
+      <header className="station-topbar mm-mono">
+        <div className="station-topbar-left">
+          <strong>{device.deviceId}</strong>
+          <span className="device-meta">({device.department})</span>
+          <span className={`status-dot ${isPoweredOn ? 'online' : 'offline'}`}>
+            {!hasPower ? 'SIN LUZ' : isPoweredOn ? 'ENCENDIDO' : 'APAGADO'}
+          </span>
         </div>
+      </header>
+
+      <div className={`station-workspace ${!showRightTower ? 'fullscreen-monitor' : ''}`}>
+        <div className="station-monitor-pane">
+          <div className="monitor-bezel">
+            <div className="monitor-screen">{renderMonitorContent()}</div>
+          </div>
+        </div>
+
+        {showRightTower && (
+          <PcTowerPane
+            device={device}
+            towerTab={towerTab}
+            setTowerTab={setTowerTab}
+            hasPower={hasPower}
+            isPoweredOn={isPoweredOn}
+            pendingCable={pendingCable}
+            pendingUsb={pendingUsb}
+            connectedFp={findConnectedFp()}
+            getUsbMount={getPortMount}
+            onUsbSlotClick={handleUsbSlotClick}
+            onPowerButton={() => onAction('TOGGLE_POWER', { deviceId: device.deviceId })}
+            onEth0Action={triggerEth0PrimaryAction}
+            onAction={onAction}
+          />
+        )}
       </div>
     </div>
   );
+
+  if (embeddedMonitorOnly) {
+    return monitorView;
+  }
+
+  return <div className="os-fullscreen-backdrop">{monitorView}</div>;
 };

@@ -32,7 +32,7 @@ interface BackpackDrawerProps {
  * Slide-out field backpack using the u / o / x matrix layout (4x5 grid by default).
  * Supports arrow-key cursor navigation and Enter/Space to equip or unequip items into hands.
  */
-export const BackpackDrawer: React.FC<BackpackDrawerProps> = ({
+export const BackpackDrawer: React.FC<BackpackDrawerProps> = React.memo(({
   open,
   totalSlots = DEFAULT_BACKPACK_GRID_SLOTS,
   quickSlotItemId,
@@ -50,6 +50,8 @@ export const BackpackDrawer: React.FC<BackpackDrawerProps> = ({
   const usbDrives = playerAssets.filter((a) => a.sku?.includes('USB-BOOT'));
   const otherHardware = playerAssets.filter((a) => !a.sku?.includes('USB-BOOT'));
   const spareCables = inventory?.sparePatchCables ?? 0;
+  const spareFiberJumpers = inventory?.spareFiberJumpers ?? 0;
+  const sparePowerCables = inventory?.sparePowerCables ?? 0;
 
   const items: BackpackSlotItem[] = [];
 
@@ -71,6 +73,28 @@ export const BackpackDrawer: React.FC<BackpackDrawerProps> = ({
       id: 'spare-cat6',
       label: `Cat6 ×${spareCables}`,
       meta: 'Cables de parcheo RJ45 en mochila',
+      kind: 'cable',
+      equipped: false,
+      onClick: () => {},
+    });
+  }
+
+  if (spareFiberJumpers > 0) {
+    items.push({
+      id: 'spare-fiber',
+      label: `Fibra ×${spareFiberJumpers}`,
+      meta: 'Jumpers de fibra óptica LC OM3 en mochila',
+      kind: 'cable',
+      equipped: false,
+      onClick: () => {},
+    });
+  }
+
+  if (sparePowerCables > 0) {
+    items.push({
+      id: 'spare-c13',
+      label: `C13 ×${sparePowerCables}`,
+      meta: 'Cables de poder AC (IEC C13) en mochila',
       kind: 'cable',
       equipped: false,
       onClick: () => {},
@@ -210,4 +234,4 @@ export const BackpackDrawer: React.FC<BackpackDrawerProps> = ({
       </div>
     </aside>
   );
-};
+});

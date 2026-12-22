@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play } from 'lucide-react';
+import { Play, ZoomIn, ZoomOut } from 'lucide-react';
 import { DeviceState } from '../../../types/simulation';
 import { FloorFilter } from './topologyLayout';
 
@@ -12,6 +12,7 @@ interface TopologyToolbarProps {
   pingDst: string;
   pingActive: boolean;
   hasCustomPositions: boolean;
+  zoom: number;
   selectableDevices: DeviceState[];
   onSetFloorFilter: (fl: FloorFilter) => void;
   onToggleCopper: () => void;
@@ -22,6 +23,9 @@ interface TopologyToolbarProps {
   onRunPing: () => void;
   onClearPing: () => void;
   onResetPositions: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onZoomReset: () => void;
 }
 
 /**
@@ -36,6 +40,7 @@ export const TopologyToolbar: React.FC<TopologyToolbarProps> = ({
   pingDst,
   pingActive,
   hasCustomPositions,
+  zoom,
   selectableDevices,
   onSetFloorFilter,
   onToggleCopper,
@@ -46,6 +51,9 @@ export const TopologyToolbar: React.FC<TopologyToolbarProps> = ({
   onRunPing,
   onClearPing,
   onResetPositions,
+  onZoomIn,
+  onZoomOut,
+  onZoomReset,
 }) => (
   <div
     style={{
@@ -157,6 +165,35 @@ export const TopologyToolbar: React.FC<TopologyToolbarProps> = ({
           Reordenar
         </button>
       )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 3, marginLeft: 4 }}>
+        <button
+          type="button"
+          className="btn-small mm-mono"
+          style={{ width: 'auto', padding: '4px 7px', fontSize: '0.72rem' }}
+          onClick={onZoomOut}
+          title="Alejar mapa"
+        >
+          <ZoomOut size={12} />
+        </button>
+        <button
+          type="button"
+          className="btn-small mm-mono"
+          style={{ width: 'auto', padding: '4px 7px', fontSize: '0.7rem', minWidth: 46 }}
+          onClick={onZoomReset}
+          title="Restablecer zoom 100%"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          className="btn-small mm-mono"
+          style={{ width: 'auto', padding: '4px 7px', fontSize: '0.72rem' }}
+          onClick={onZoomIn}
+          title="Acercar mapa"
+        >
+          <ZoomIn size={12} />
+        </button>
+      </div>
     </div>
   </div>
 );

@@ -61,6 +61,7 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<{ edge: TopoEdge; x: number; y: number } | null>(null);
+  const [zoom, setZoom] = useState<number>(1);
   const [customPositions, setCustomPositions] = useState<Record<string, { x: number; y: number }>>(() => {
     try {
       const raw = localStorage.getItem('vertice_topo_positions');
@@ -91,8 +92,8 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
     const onMouseMove = (e: MouseEvent) => {
       const d = dragRef.current;
       if (!d) return;
-      const dx = e.clientX - d.startClientX;
-      const dy = e.clientY - d.startClientY;
+      const dx = (e.clientX - d.startClientX) / zoom;
+      const dy = (e.clientY - d.startClientY) / zoom;
       if (!d.moved && Math.hypot(dx, dy) > 4) d.moved = true;
       if (d.moved) {
         setCustomPositions((prev) => ({
@@ -117,11 +118,14 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, []);
+  }, [zoom]);
 
   const [pingSrc, setPingSrc] = useState<string>('PC-VENTAS-01');
   const [pingDst, setPingDst] = useState<string>('SRV-04');
   const [pingActive, setPingActive] = useState(false);
+  const [pingRunKey, setPingRunKey] = useState(0);
+  const [pingStartTime, setPingStartTime] = useState(0);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const allDevices = useMemo(() => Object.values(devices || {}), [devices]);
   const rawEdges = useMemo(
@@ -134,14 +138,34 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
     return findLivePingPath(devices, rawEdges, pingSrc, pingDst);
   }, [pingActive, devices, rawEdges, pingSrc, pingDst]);
 
-  const pingEdgeSet = useMemo(() => {
-    const set = new Set<string>();
-    if (!pingResult || pingResult.hops.length < 2) return set;
-    for (let i = 0; i < pingResult.hops.length - 1; i++) {
-      set.add([pingResult.hops[i], pingResult.hops[i + 1]].sort().join('|'));
+  const pingHopByEdgeId = useMemo(() => {
+    const map = new Map<string, { hopIndex: number; fromNode: string; toNode: string }>();
+    if (!pingResult?.edgeIds || pingResult.hops.length < 2) return map;
+    for (let i = 0; i < pingResult.edgeIds.length; i++) {
+      map.set(pingResult.edgeIds[i], {
+        hopIndex: i,
+        fromNode: pingResult.hops[i],
+        toNode: pingResult.hops[i + 1],
+      });
     }
-    return set;
+    return map;
   }, [pingResult]);
+
+  const pingHopMap = useMemo(() => {
+    const map = new Map<string, { hopIndex: number; fromNode: string; toNode: string }>();
+    if (!pingResult || pingResult.hops.length < 2) return map;
+    for (let i = 0; i < pingResult.hops.length - 1; i++) {
+      const a = pingResult.hops[i];
+      const b = pingResult.hops[i + 1];
+      map.set([a, b].sort().join('|'), { hopIndex: i, fromNode: a, toNode: b });
+    }
+    return map;
+  }, [pingResult]);
+
+  const pingEdgeSet = useMemo(() => {
+    if (pingHopByEdgeId.size > 0) return new Set(pingHopByEdgeId.keys());
+    return new Set(pingHopMap.keys());
+  }, [pingHopByEdgeId, pingHopMap]);
 
   const { nodes, nodeMap, canvasWidth, canvasHeight, childToGroupMap } = useMemo(
     () =>
@@ -194,6 +218,7 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
         pingDst={pingDst}
         pingActive={pingActive}
         hasCustomPositions={Object.keys(customPositions).length > 0}
+        zoom={zoom}
         selectableDevices={selectableDevices}
         onSetFloorFilter={setFloorFilter}
         onToggleCopper={() => setShowCopper((v) => !v)}
@@ -201,9 +226,17 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
         onTogglePower={() => setShowPower((v) => !v)}
         onSetPingSrc={setPingSrc}
         onSetPingDst={setPingDst}
-        onRunPing={() => setPingActive(true)}
+        onRunPing={() => {
+          const nowSec = svgRef.current?.getCurrentTime?.() ?? 0;
+          setPingStartTime(Math.round(nowSec * 1000) / 1000);
+          setPingActive(true);
+          setPingRunKey((k) => k + 1);
+        }}
         onClearPing={() => setPingActive(false)}
         onResetPositions={() => setCustomPositions({})}
+        onZoomIn={() => setZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}
+        onZoomOut={() => setZoom((z) => Math.max(0.45, Math.round((z - 0.15) * 100) / 100))}
+        onZoomReset={() => setZoom(1)}
       />
 
       {pingResult && (
@@ -226,8 +259,32 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
       )}
 
       <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', minHeight: 0 }}>
-        <div style={{ position: 'relative', overflow: 'auto', background: 'radial-gradient(circle at 20% 20%, #0f1620 0%, #080b0e 70%)' }}>
-          <div style={{ position: 'relative', width: canvasWidth, height: canvasHeight }}>
+        <div
+          style={{ position: 'relative', overflow: 'auto', background: 'radial-gradient(circle at 20% 20%, #0f1620 0%, #080b0e 70%)' }}
+          onWheel={(e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey || Math.abs(e.deltaY) > 0) {
+              if (e.ctrlKey || e.metaKey) e.preventDefault();
+              const delta = e.deltaY < 0 ? 0.1 : -0.1;
+              setZoom((z) => Math.min(1.8, Math.max(0.45, Math.round((z + delta) * 100) / 100)));
+            }
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              width: canvasWidth * zoom,
+              height: canvasHeight * zoom,
+            }}
+          >
+            <div
+              style={{
+                position: 'relative',
+                width: canvasWidth,
+                height: canvasHeight,
+                transform: `scale(${zoom})`,
+                transformOrigin: '0 0',
+              }}
+            >
             {FLOOR_ORDER.filter((fl) => floorFilter === 'ALL' || floorFilter === fl).map((fl) => {
               const floorNodes = nodes.filter((n) => n.floor === fl);
               if (floorNodes.length === 0) return null;
@@ -251,16 +308,24 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
               );
             })}
 
-            <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1 }}>
+            <svg ref={svgRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1 }}>
               {visibleEdges.map(({ edge, x1, y1, x2, y2, curveOffset, isPingHop }) => {
+                const layerUpColor =
+                  edge.layer === 'fiber'
+                    ? '#22d3ee'
+                    : edge.layer === 'power'
+                      ? '#f59e0b'
+                      : edge.directSwitchWarning || edge.practiceWarning
+                        ? '#eab308'
+                        : '#22c55e';
                 const stroke = isPingHop
                   ? pingResult?.ok
                     ? '#38bdf8'
                     : '#ef4444'
                   : edge.status === 'LINK_UP'
-                    ? '#22c55e'
+                    ? layerUpColor
                     : edge.status === 'LINK_DOWN'
-                      ? '#f97316'
+                      ? '#64748b'
                       : '#ef4444';
 
                 const isDashed = edge.status === 'DISCONNECTED';
@@ -273,10 +338,157 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
                       d={d}
                       fill="none"
                       stroke={stroke}
-                      strokeWidth={isPingHop ? 3.5 : edge.layer === 'fiber' ? 2.8 : 1.8}
-                      strokeOpacity={isPingHop ? 0.95 : 0.72}
-                      strokeDasharray={isDashed ? '6 4' : undefined}
+                      strokeWidth={isPingHop ? 3.5 : edge.layer === 'fiber' ? 2.8 : edge.layer === 'power' ? 2.1 : 1.8}
+                      strokeOpacity={isPingHop ? 0.95 : edge.status === 'LINK_DOWN' ? 0.5 : 0.78}
+                      strokeDasharray={isDashed ? '6 4' : edge.layer === 'power' ? '4 2' : undefined}
                     />
+                    {isPingHop && (() => {
+                      const hopInfo =
+                        pingHopByEdgeId.get(edge.id) ||
+                        pingHopMap.get([edge.fromId, edge.toId].sort().join('|'));
+                      const totalHops = Math.max(1, (pingResult?.hops.length || 1) - 1);
+                      const stepDur = 0.65;
+                      const totalDur = (pingResult?.ok ? 2 * totalHops : totalHops) * stepDur;
+                      const hIdx = hopInfo?.hopIndex ?? 0;
+                      const isForwardDir = hopInfo ? edge.fromId === hopInfo.fromNode : true;
+                      const fStart = isForwardDir ? '0' : '1';
+                      const fEnd = isForwardDir ? '1' : '0';
+
+                      const t0 = hIdx / (pingResult?.ok ? 2 * totalHops : totalHops);
+                      const t1 = (hIdx + 1) / (pingResult?.ok ? 2 * totalHops : totalHops);
+                      const fKeyTimes = t0 === 0
+                        ? (t1 >= 1 ? '0;1' : `0;${t1.toFixed(4)};1`)
+                        : (t1 >= 1 ? `0;${t0.toFixed(4)};1` : `0;${t0.toFixed(4)};${t1.toFixed(4)};1`);
+                      const fKeyPoints = t0 === 0
+                        ? (t1 >= 1 ? `${fStart};${fEnd}` : `${fStart};${fEnd};${fEnd}`)
+                        : (t1 >= 1 ? `${fStart};${fStart};${fEnd}` : `${fStart};${fStart};${fEnd};${fEnd}`);
+                      const fOpTimes = t0 === 0
+                        ? (t1 >= 1 ? '0;1' : `0;${Math.max(0.001, t1 - 0.002).toFixed(4)};${t1.toFixed(4)};1`)
+                        : (t1 >= 1 ? `0;${Math.max(0.001, t0 - 0.002).toFixed(4)};${t0.toFixed(4)};1` : `0;${Math.max(0.001, t0 - 0.002).toFixed(4)};${t0.toFixed(4)};${Math.max(t0 + 0.001, t1 - 0.002).toFixed(4)};${t1.toFixed(4)};1`);
+                      const fOpVals = t0 === 0
+                        ? (t1 >= 1 ? '1;1' : '1;1;0;0')
+                        : (t1 >= 1 ? '0;0;1;1' : '0;0;1;1;0;0');
+
+                      const rIdx = 2 * totalHops - 1 - hIdx;
+                      const r0 = rIdx / (2 * totalHops);
+                      const r1 = (rIdx + 1) / (2 * totalHops);
+                      const rKeyTimes = r1 >= 1
+                        ? `0;${r0.toFixed(4)};1`
+                        : `0;${r0.toFixed(4)};${r1.toFixed(4)};1`;
+                      const rKeyPoints = r1 >= 1
+                        ? `${fEnd};${fEnd};${fStart}`
+                        : `${fEnd};${fEnd};${fStart};${fStart}`;
+                      const rOpTimes = r1 >= 1
+                        ? `0;${Math.max(0.001, r0 - 0.002).toFixed(4)};${r0.toFixed(4)};1`
+                        : `0;${Math.max(0.001, r0 - 0.002).toFixed(4)};${r0.toFixed(4)};${Math.max(r0 + 0.001, r1 - 0.002).toFixed(4)};${r1.toFixed(4)};1`;
+                      const rOpVals = r1 >= 1 ? '0;0;1;1' : '0;0;1;1;0;0';
+
+                      const isCrashHop = !pingResult?.ok && hIdx === totalHops - 1;
+                      const repeatCount = pingResult?.ok ? 'indefinite' : '3';
+                      const beginAttr = `${pingStartTime}s`;
+                      const crashX = isForwardDir ? x2 : x1;
+                      const crashY = isForwardDir ? y2 : y1;
+
+                      return (
+                        <g key={`ping-anim-${edge.id}-${pingRunKey}`}>
+                          <circle r={4.5} fill={pingResult?.ok ? '#38bdf8' : '#38bdf8'} opacity={0}>
+                            <animateMotion
+                              begin={beginAttr}
+                              dur={`${totalDur.toFixed(2)}s`}
+                              repeatCount={repeatCount}
+                              fill="freeze"
+                              path={d}
+                              keyPoints={fKeyPoints}
+                              keyTimes={fKeyTimes}
+                              calcMode="linear"
+                            />
+                            <animate
+                              begin={beginAttr}
+                              attributeName="opacity"
+                              dur={`${totalDur.toFixed(2)}s`}
+                              repeatCount={repeatCount}
+                              fill="freeze"
+                              values={
+                                isCrashHop
+                                  ? t0 === 0
+                                    ? '1;1'
+                                    : '0;0;1;1'
+                                  : fOpVals
+                              }
+                              keyTimes={
+                                isCrashHop
+                                  ? t0 === 0
+                                    ? '0;1'
+                                    : `0;${Math.max(0.001, t0 - 0.002).toFixed(4)};${t0.toFixed(4)};1`
+                                  : fOpTimes
+                              }
+                            />
+                            {isCrashHop && (
+                              <animate
+                                begin={beginAttr}
+                                attributeName="fill"
+                                dur={`${totalDur.toFixed(2)}s`}
+                                repeatCount={repeatCount}
+                                fill="freeze"
+                                values="#38bdf8;#38bdf8;#ef4444;#ef4444"
+                                keyTimes={`0;${Math.max(0.01, t1 - 0.12).toFixed(4)};${Math.max(0.02, t1 - 0.02).toFixed(4)};1`}
+                              />
+                            )}
+                          </circle>
+                          {isCrashHop && (
+                            <circle
+                              cx={crashX}
+                              cy={crashY}
+                              r={6}
+                              fill="none"
+                              stroke="#ef4444"
+                              strokeWidth={2}
+                              opacity={0}
+                            >
+                              <animate
+                                begin={beginAttr}
+                                attributeName="r"
+                                dur={`${totalDur.toFixed(2)}s`}
+                                repeatCount={repeatCount}
+                                fill="freeze"
+                                values="4;4;14"
+                                keyTimes="0;0.90;1"
+                              />
+                              <animate
+                                begin={beginAttr}
+                                attributeName="opacity"
+                                dur={`${totalDur.toFixed(2)}s`}
+                                repeatCount={repeatCount}
+                                fill="freeze"
+                                values="0;0;0.95;0"
+                                keyTimes="0;0.88;0.95;1"
+                              />
+                            </circle>
+                          )}
+                          {pingResult?.ok && (
+                            <circle r={4.2} fill="#4ade80" opacity={0}>
+                              <animateMotion
+                                begin={beginAttr}
+                                dur={`${totalDur.toFixed(2)}s`}
+                                repeatCount="indefinite"
+                                path={d}
+                                keyPoints={rKeyPoints}
+                                keyTimes={rKeyTimes}
+                                calcMode="linear"
+                              />
+                              <animate
+                                begin={beginAttr}
+                                attributeName="opacity"
+                                dur={`${totalDur.toFixed(2)}s`}
+                                repeatCount="indefinite"
+                                values={rOpVals}
+                                keyTimes={rOpTimes}
+                              />
+                            </circle>
+                          )}
+                        </g>
+                      );
+                    })()}
                     <path
                       d={d}
                       fill="none"
@@ -287,8 +499,8 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
                         const rect = e.currentTarget.ownerSVGElement?.getBoundingClientRect();
                         setHoveredEdge({
                           edge,
-                          x: rect ? e.clientX - rect.left : x1,
-                          y: rect ? e.clientY - rect.top : y1,
+                          x: rect ? (e.clientX - rect.left) / zoom : x1,
+                          y: rect ? (e.clientY - rect.top) / zoom : y1,
                         });
                       }}
                       onMouseLeave={() => setHoveredEdge(null)}
@@ -417,6 +629,44 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
                 </div>
               </div>
             )}
+            </div>
+          </div>
+
+          <div
+            className="mm-mono"
+            style={{
+              position: 'sticky',
+              left: 10,
+              bottom: 10,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 12,
+              margin: '0 0 10px 10px',
+              padding: '5px 10px',
+              borderRadius: 6,
+              background: 'rgba(13, 17, 23, 0.9)',
+              border: '1px solid #1e293b',
+              fontSize: '0.67rem',
+              color: '#cbd5e1',
+              zIndex: 12,
+              pointerEvents: 'none',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ width: 12, height: 3, background: '#22c55e', display: 'inline-block' }} /> Ethernet
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ width: 12, height: 3, background: '#22d3ee', display: 'inline-block' }} /> Fibra Óptica
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ width: 12, height: 3, background: '#f59e0b', display: 'inline-block' }} /> IEC / Energía
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ width: 12, height: 3, background: '#eab308', display: 'inline-block' }} /> Mala práctica
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ width: 12, height: 0, borderTop: '2px dashed #ef4444', display: 'inline-block' }} /> Cortado
+            </span>
           </div>
         </div>
 

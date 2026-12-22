@@ -12,6 +12,7 @@ export type LinkVisualStatus = 'LINK_UP' | 'LINK_DOWN' | 'DISCONNECTED';
 
 export interface TopoEdge {
   id: string;
+  chainId?: string;
   fromId: string;
   fromPort: string;
   toId: string;
@@ -28,6 +29,7 @@ export interface TopoEdge {
 export interface PingPathResult {
   ok: boolean;
   hops: string[];
+  edgeIds?: string[];
   failedAtNodeId?: string;
   reason: string;
 }
@@ -75,26 +77,62 @@ export function buildTopologyEdges(params: {
   const seenDirect = new Set<string>();
 
   if (l1Links && l1Links.length > 0) {
-    // Authoritative L1 chains resolved by the backend (NetworkEngine)
+    // Authoritative L1 chains resolved by the backend (NetworkEngine), expanded across DeviceState hops (PP / ODF)
     for (const l1 of l1Links) {
-      const hasPassiveHops = (l1.hops?.length || 0) > 2;
-      const toHop = hasPassiveHops && l1.hops ? l1.hops[l1.hops.length - 2] : null;
-      const targetPort = toHop && toHop.includes(':') ? toHop.split(':')[1] : l1.toPortId;
-      edges.push({
-        id: l1.linkId,
-        fromId: l1.fromDeviceId,
-        fromPort: l1.fromPortId,
-        toId: l1.toDeviceId,
-        toPort: targetPort || l1.toPortId,
-        layer: l1.media === 'FIBER_LC' ? 'fiber' : 'copper',
-        status: l1.status,
-        directSwitchWarning:
-          l1.practiceWarning === 'BYPASS_PATCH_PANEL' || l1.practiceWarning === 'DIRECT_PC_SWITCH',
-        practiceWarning: l1.practiceWarning,
-        hops: l1.hops,
-        missingSfp: l1.practiceWarning === 'MISSING_SFP',
-        note: l1.note || undefined,
-      });
+      const layer: LinkLayer = l1.media === 'FIBER_LC' ? 'fiber' : 'copper';
+      const warningFlag =
+        l1.practiceWarning === 'BYPASS_PATCH_PANEL' || l1.practiceWarning === 'DIRECT_PC_SWITCH';
+
+      // Extract DeviceState stops along l1.hops (merging consecutive ports on the same device like idc1 -> pp1)
+      const stops: { deviceId: string; inPort: string; outPort: string }[] = [];
+      for (const hop of l1.hops || []) {
+        const [devId, portId = ''] = hop.split(':');
+        if (!devices[devId]) continue;
+        const last = stops[stops.length - 1];
+        if (last && last.deviceId === devId) {
+          last.outPort = portId;
+        } else {
+          stops.push({ deviceId: devId, inPort: portId, outPort: portId });
+        }
+      }
+
+      if (stops.length >= 2) {
+        for (let i = 0; i < stops.length - 1; i++) {
+          const a = stops[i];
+          const b = stops[i + 1];
+          edges.push({
+            id: `${l1.linkId}#seg-${i}`,
+            chainId: l1.linkId,
+            fromId: a.deviceId,
+            fromPort: a.outPort,
+            toId: b.deviceId,
+            toPort: b.inPort,
+            layer,
+            status: l1.status,
+            directSwitchWarning: warningFlag,
+            practiceWarning: l1.practiceWarning,
+            hops: l1.hops,
+            missingSfp: l1.practiceWarning === 'MISSING_SFP',
+            note: l1.note || undefined,
+          });
+        }
+      } else {
+        edges.push({
+          id: l1.linkId,
+          chainId: l1.linkId,
+          fromId: l1.fromDeviceId,
+          fromPort: l1.fromPortId,
+          toId: l1.toDeviceId,
+          toPort: l1.toPortId,
+          layer,
+          status: l1.status,
+          directSwitchWarning: warningFlag,
+          practiceWarning: l1.practiceWarning,
+          hops: l1.hops,
+          missingSfp: l1.practiceWarning === 'MISSING_SFP',
+          note: l1.note || undefined,
+        });
+      }
     }
   } else {
     // Legacy fallback: 1. Direct NetInterface connections (copper & fiber)
@@ -144,7 +182,7 @@ export function buildTopologyEdges(params: {
     if (dev.type !== 'switch') continue;
     for (const iface of Object.values(dev.interfaces || {})) {
       if (!isFiberInterface(iface) || iface.connectedDeviceId) continue;
-      if (iface.portId === 'sfp4' && !iface.hasSfpModule) continue; // spare unpopulated port
+      if (iface.portId.startsWith('sfp') && !iface.hasSfpModule) continue; // spare unpopulated SFP+ slot
       const floorOdf = Object.values(devices).find(
         (d) => d.type === 'odf' && d.floor === dev.floor
       );
@@ -189,6 +227,46 @@ export function buildTopologyEdges(params: {
 
         const damaged = pt.cableHealth <= 0 || (rackPort && rackPort.cableHealth <= 0);
         const pcUp = Boolean(pcDev.interfaces?.eth0?.linkUp);
+
+        // If terminated on Patch Panel rear (idcX), emit PC -> PP and PP -> Switch with shared chainId
+        if (targetDev.type === 'patch_panel' && targetPortId.startsWith('idc')) {
+          const ppFrontId = `pp${targetPortId.slice(3)}`;
+          const ppFront = targetDev.interfaces?.[ppFrontId];
+          const swDev = ppFront?.connectedDeviceId ? devices[ppFront.connectedDeviceId] : null;
+          if (swDev && ppFront?.connectedPortId) {
+            const swPort = swDev.interfaces?.[ppFront.connectedPortId];
+            const bothUp = pcUp && Boolean(swPort?.linkUp);
+            const chainId = `fp-${fp.faceplateId}-${pt.portId}-${pcDev.deviceId}`;
+            const segStatus: LinkVisualStatus = damaged ? 'DISCONNECTED' : bothUp ? 'LINK_UP' : 'LINK_DOWN';
+            const note = damaged
+              ? 'Cable de pared dañado'
+              : `${fp.label}:${pt.portId} → ${rackFp?.label}:${pt.trunkPortId}`;
+            edges.push({
+              id: `${chainId}#seg-0`,
+              chainId,
+              fromId: pcDev.deviceId,
+              fromPort: 'eth0',
+              toId: targetDev.deviceId,
+              toPort: targetPortId,
+              layer: 'copper',
+              status: segStatus,
+              note,
+            });
+            edges.push({
+              id: `${chainId}#seg-1`,
+              chainId,
+              fromId: targetDev.deviceId,
+              fromPort: ppFrontId,
+              toId: swDev.deviceId,
+              toPort: ppFront.connectedPortId,
+              layer: 'copper',
+              status: segStatus,
+              note,
+            });
+            continue;
+          }
+        }
+
         const status: LinkVisualStatus = damaged
           ? 'DISCONNECTED'
           : pcUp
@@ -311,13 +389,18 @@ export function findLivePingPath(
 
   const netEdges = edges.filter((e) => e.layer !== 'power');
 
-  const bfs = (requireLinkUp: boolean): string[] | null => {
-    const q: string[][] = [[srcId]];
+  const bfs = (requireLinkUp: boolean): { hops: string[]; edgeIds: string[] } | null => {
+    interface BfsState {
+      hops: string[];
+      edgeIds: string[];
+      inChainId?: string;
+    }
+    const q: BfsState[] = [{ hops: [srcId], edgeIds: [] }];
     const visited = new Set<string>([srcId]);
     while (q.length > 0) {
-      const path = q.shift()!;
-      const cur = path[path.length - 1];
-      if (cur === dstId) return path;
+      const state = q.shift()!;
+      const cur = state.hops[state.hops.length - 1];
+      if (cur === dstId) return { hops: state.hops, edgeIds: state.edgeIds };
       const curDev = devices[cur];
       const isPassive = curDev?.osMode === 'passive' || curDev?.type === 'patch_panel' || curDev?.type === 'odf';
       if (requireLinkUp && curDev && !isPassive && (!(curDev.hasPower ?? true) || !curDev.powered)) {
@@ -326,29 +409,95 @@ export function findLivePingPath(
 
       for (const edge of netEdges) {
         if (requireLinkUp && edge.status !== 'LINK_UP') continue;
+        // Passive devices (Patch Panel / ODF) only pass through along the same physical chainId
+        if (cur !== srcId && isPassive && state.inChainId && edge.chainId !== state.inChainId) {
+          continue;
+        }
         const next =
           edge.fromId === cur ? edge.toId : edge.toId === cur ? edge.fromId : null;
-        if (next && !visited.has(next)) {
-          visited.add(next);
-          q.push([...path, next]);
+        if (!next) continue;
+        const nextDev = devices[next];
+        const nextIsPassive = nextDev?.osMode === 'passive' || nextDev?.type === 'patch_panel' || nextDev?.type === 'odf';
+        const visitKey = nextIsPassive && edge.chainId ? `${next}@${edge.chainId}` : next;
+        if (!visited.has(visitKey)) {
+          visited.add(visitKey);
+          q.push({
+            hops: [...state.hops, next],
+            edgeIds: [...state.edgeIds, edge.id],
+            inChainId: nextIsPassive ? edge.chainId : undefined,
+          });
         }
       }
     }
     return null;
   };
 
-  const livePath = bfs(true);
-  if (livePath) {
+  const liveRes = bfs(true);
+  if (liveRes) {
     return {
       ok: true,
-      hops: livePath,
-      reason: `Ruta L1 activa (${livePath.length - 1} saltos): ${livePath.join(' → ')}`,
+      hops: liveRes.hops,
+      edgeIds: liveRes.edgeIds,
+      reason: `Ruta L1 activa (${liveRes.hops.length - 1} saltos): ${liveRes.hops.join(' → ')}`,
     };
   }
 
   // Fallback structural path to locate exact failure hop
-  const structuralPath = bfs(false);
+  const structuralRes = bfs(false);
+  const structuralPath = structuralRes?.hops || null;
   if (!structuralPath) {
+    // Packet travels as far as the live network can reach toward dstId's floor/gateway and collides there
+    const dstDev = devices[dstId];
+    const candidateTargets = [
+      dstDev?.floor ? `IDF-${dstDev.floor}` : '',
+      'SW-CORE',
+      'ROUTER-06',
+      devices[srcId]?.floor ? `IDF-${devices[srcId].floor}` : '',
+    ].filter((id) => id && id !== srcId && devices[id]);
+
+    for (const targetId of candidateTargets) {
+      const qReach: { hops: string[]; edgeIds: string[]; inChainId?: string }[] = [{ hops: [srcId], edgeIds: [] }];
+      const visReach = new Set<string>([srcId]);
+      let found: { hops: string[]; edgeIds: string[] } | null = null;
+      while (qReach.length > 0) {
+        const st = qReach.shift()!;
+        const cur = st.hops[st.hops.length - 1];
+        if (cur === targetId) {
+          found = { hops: st.hops, edgeIds: st.edgeIds };
+          break;
+        }
+        const curDev = devices[cur];
+        const isPassive = curDev?.osMode === 'passive' || curDev?.type === 'patch_panel' || curDev?.type === 'odf';
+        if (curDev && !isPassive && (!(curDev.hasPower ?? true) || !curDev.powered)) continue;
+        for (const edge of netEdges) {
+          if (edge.status !== 'LINK_UP') continue;
+          if (cur !== srcId && isPassive && st.inChainId && edge.chainId !== st.inChainId) continue;
+          const next = edge.fromId === cur ? edge.toId : edge.toId === cur ? edge.fromId : null;
+          if (!next) continue;
+          const nextDev = devices[next];
+          const nextIsPassive = nextDev?.osMode === 'passive' || nextDev?.type === 'patch_panel' || nextDev?.type === 'odf';
+          const vk = nextIsPassive && edge.chainId ? `${next}@${edge.chainId}` : next;
+          if (!visReach.has(vk)) {
+            visReach.add(vk);
+            qReach.push({
+              hops: [...st.hops, next],
+              edgeIds: [...st.edgeIds, edge.id],
+              inChainId: nextIsPassive ? edge.chainId : undefined,
+            });
+          }
+        }
+      }
+      if (found && found.hops.length >= 2) {
+        return {
+          ok: false,
+          hops: found.hops,
+          edgeIds: found.edgeIds,
+          failedAtNodeId: targetId,
+          reason: `Paquete llega hasta ${targetId}, sin ruta hacia ${dstId} (cableado incompleto en destino).`,
+        };
+      }
+    }
+
     return {
       ok: false,
       hops: [srcId],
@@ -357,6 +506,7 @@ export function findLivePingPath(
     };
   }
 
+  const structuralEdgeIds = structuralRes?.edgeIds || [];
   for (let i = 0; i < structuralPath.length; i++) {
     const nid = structuralPath[i];
     const dev = devices[nid];
@@ -365,19 +515,24 @@ export function findLivePingPath(
       return {
         ok: false,
         hops: structuralPath.slice(0, i + 1),
+        edgeIds: structuralEdgeIds.slice(0, i),
         failedAtNodeId: nid,
         reason: `Corte en ${nid}: equipo apagado o sin energía eléctrica.`,
       };
     }
     if (i < structuralPath.length - 1) {
       const nextId = structuralPath[i + 1];
-      const seg = netEdges.find(
-        (e) => (e.fromId === nid && e.toId === nextId) || (e.fromId === nextId && e.toId === nid)
-      );
+      const segId = structuralEdgeIds[i];
+      const seg =
+        (segId ? netEdges.find((e) => e.id === segId) : undefined) ||
+        netEdges.find(
+          (e) => (e.fromId === nid && e.toId === nextId) || (e.fromId === nextId && e.toId === nid)
+        );
       if (!seg || seg.status !== 'LINK_UP') {
         return {
           ok: false,
           hops: structuralPath.slice(0, i + 2),
+          edgeIds: structuralEdgeIds.slice(0, i + 1),
           failedAtNodeId: nextId,
           reason: `Corte en enlace ${nid} ↔ ${nextId} (${seg?.note || seg?.status || 'SIN ENLACE'}).`,
         };
@@ -388,6 +543,7 @@ export function findLivePingPath(
   return {
     ok: false,
     hops: structuralPath,
+    edgeIds: structuralEdgeIds,
     reason: `Enlace interrumpido entre ${srcId} y ${dstId}.`,
   };
 }

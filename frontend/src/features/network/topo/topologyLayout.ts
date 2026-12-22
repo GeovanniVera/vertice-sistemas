@@ -308,7 +308,8 @@ export function projectVisibleEdges(
     pairCounts.set(pairId, idxInPair + 1);
     const curveOffset =
       idxInPair === 0 ? 0 : (idxInPair % 2 === 1 ? 1 : -1) * Math.ceil(idxInPair / 2) * 14;
-    const isPingHop = pingEdgeSet.has([edge.fromId, edge.toId].sort().join('|'));
+    const isPingHop =
+      pingEdgeSet.has(edge.id) || pingEdgeSet.has([edge.fromId, edge.toId].sort().join('|'));
 
     projected.push({
       edge,

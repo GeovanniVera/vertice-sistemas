@@ -41,6 +41,38 @@ public class DeviceModel {
         public Map<String, PduUnit> pduUnits = new LinkedHashMap<>();
         public Map<String, WorkstationDesk> desks = new LinkedHashMap<>();
         public Map<String, RackModel> racks = new LinkedHashMap<>();
+        public List<L1LinkPath> l1Links = new ArrayList<>();
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class L1LinkPath {
+        public String linkId;
+        public String fromDeviceId;
+        public String fromPortId;
+        public String toDeviceId;
+        public String toPortId;
+        public String media;           // COPPER_RJ45 | FIBER_LC
+        public String status;          // LINK_UP | LINK_DOWN | DISCONNECTED
+        public List<String> hops = new ArrayList<>(); // ordered node:port hops
+        public String practiceWarning; // null | DIRECT_PC_SWITCH | BYPASS_PATCH_PANEL | MISSING_SFP
+        public String note;
+
+        public L1LinkPath() {}
+
+        public L1LinkPath(String linkId, String fromDeviceId, String fromPortId,
+                          String toDeviceId, String toPortId, String media, String status,
+                          List<String> hops, String practiceWarning, String note) {
+            this.linkId = linkId;
+            this.fromDeviceId = fromDeviceId;
+            this.fromPortId = fromPortId;
+            this.toDeviceId = toDeviceId;
+            this.toPortId = toPortId;
+            this.media = media;
+            this.status = status;
+            if (hops != null) this.hops = hops;
+            this.practiceWarning = practiceWarning;
+            this.note = note;
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

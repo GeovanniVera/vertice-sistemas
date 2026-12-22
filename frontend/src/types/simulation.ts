@@ -302,6 +302,19 @@ export interface PendingUsb {
   iso: string;
 }
 
+export interface L1LinkPath {
+  linkId: string;
+  fromDeviceId: string;
+  fromPortId: string;
+  toDeviceId: string;
+  toPortId: string;
+  media: 'COPPER_RJ45' | 'FIBER_LC' | string;
+  status: 'LINK_UP' | 'LINK_DOWN' | 'DISCONNECTED';
+  hops: string[];
+  practiceWarning?: string | null;
+  note?: string | null;
+}
+
 export interface WorldState {
   roomCode: string;
   scenarioId: string;
@@ -330,6 +343,7 @@ export interface WorldState {
   pduUnits?: Record<string, PduUnit>;
   desks?: Record<string, WorkstationDesk>;
   racks?: Record<string, RackModel>;
+  l1Links?: L1LinkPath[];
 }
 
 export interface WorkstationDesk {

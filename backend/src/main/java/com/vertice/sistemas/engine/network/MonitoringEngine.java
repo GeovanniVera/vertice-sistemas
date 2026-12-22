@@ -8,7 +8,9 @@ import com.vertice.sistemas.model.DeviceModel.*;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Collects per-tick metrics, evaluates link/service/firewall alerts,
@@ -277,6 +279,67 @@ public class MonitoringEngine {
                         ));
                     }
                 }
+            }
+        }
+
+        if (state.l1Links != null) {
+            for (L1LinkPath l1 : state.l1Links) {
+                if ("DIRECT_PC_SWITCH".equals(l1.practiceWarning)) {
+                    currentAlerts.add(new Alert(
+                            "ALT-DIRECT-PC-SW-" + l1.fromDeviceId + "-" + l1.toDeviceId,
+                            l1.fromDeviceId,
+                            "WARN",
+                            "DIRECT_PC_SWITCH",
+                            String.format("Conexión directa %s:%s ↔ %s:%s sin cableado estructurado: mala práctica de infraestructura.",
+                                    l1.fromDeviceId, l1.fromPortId, l1.toDeviceId, l1.toPortId),
+                            true,
+                            state.tickCount
+                    ));
+                }
+            }
+        }
+
+        // L2/L3 conflict detection: duplicate MACs and duplicate IPs
+        Map<String, List<String>> macOwners = new java.util.LinkedHashMap<>();
+        Map<String, List<String>> ipOwners = new java.util.LinkedHashMap<>();
+        for (DeviceState dev : state.devices.values()) {
+            if (dev.interfaces == null) continue;
+            for (NetInterface iface : dev.interfaces.values()) {
+                if (!iface.portId.startsWith("vlan") && !"LOGICAL_VLAN".equals(iface.media)
+                        && iface.mac != null && !iface.mac.isBlank()) {
+                    macOwners.computeIfAbsent(iface.mac.toUpperCase(), k -> new java.util.ArrayList<>())
+                            .add(dev.deviceId + ":" + iface.portId);
+                }
+                if (iface.ip != null && !iface.ip.isBlank()) {
+                    ipOwners.computeIfAbsent(iface.ip, k -> new java.util.ArrayList<>())
+                            .add(dev.deviceId + ":" + iface.portId);
+                }
+            }
+        }
+        for (Map.Entry<String, List<String>> entry : macOwners.entrySet()) {
+            if (entry.getValue().size() > 1) {
+                currentAlerts.add(new Alert(
+                        "ALT-MAC-CONFLICT-" + entry.getKey(),
+                        entry.getValue().get(0).split(":")[0],
+                        "WARN",
+                        "MAC_CONFLICT",
+                        "Conflicto L2: MAC duplicada " + entry.getKey() + " en " + String.join(", ", entry.getValue()),
+                        true,
+                        state.tickCount
+                ));
+            }
+        }
+        for (Map.Entry<String, List<String>> entry : ipOwners.entrySet()) {
+            if (entry.getValue().size() > 1) {
+                currentAlerts.add(new Alert(
+                        "ALT-IP-CONFLICT-" + entry.getKey(),
+                        entry.getValue().get(0).split(":")[0],
+                        "WARN",
+                        "IP_CONFLICT",
+                        "Conflicto L3: IP duplicada " + entry.getKey() + " en " + String.join(", ", entry.getValue()),
+                        true,
+                        state.tickCount
+                ));
             }
         }
 

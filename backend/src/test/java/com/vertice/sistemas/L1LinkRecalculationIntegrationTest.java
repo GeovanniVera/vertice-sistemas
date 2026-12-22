@@ -110,4 +110,48 @@ class L1LinkRecalculationIntegrationTest {
         assertFalse(reloaded.devices.get("PC-VENTAS-01").interfaces.get("eth0").linkUp);
         assertFalse(reloaded.devices.get("IDF-P1").interfaces.get("p1").linkUp);
     }
+
+    @Test
+    void p9DirectPcToSwitchLinkUpAndRegistersBadPracticeAlert() {
+        GameRoom room = roomRegistry.createRoom("L1-05", "edificio-operando", 205L);
+        WorldState state = room.getWorldState();
+        DeviceState pc1 = state.devices.get("PC-VENTAS-01");
+        DeviceState idfP1 = state.devices.get("IDF-P1");
+
+        // Disconnect PC-VENTAS-01 from faceplate first, then connect directly to free switch port p45
+        assertTrue(gameBridge.handleAction(state, room.getLockManager(), "p1", "Inge",
+                "DISCONNECT_DEVICE_FACEPLATE", Map.of("faceplateId", "FP-VEN-01", "portId", "p1")).ok());
+        assertFalse(pc1.interfaces.get("eth0").linkUp);
+
+        assertTrue(gameBridge.handleAction(state, room.getLockManager(), "p1", "Inge",
+                "CONNECT_CABLE", Map.of("devA", "PC-VENTAS-01", "portA", "eth0", "devB", "IDF-P1", "portB", "p45")).ok());
+
+        assertTrue(pc1.interfaces.get("eth0").linkUp);
+        assertTrue(idfP1.interfaces.get("p45").linkUp);
+        assertTrue(state.l1Links.stream().anyMatch(l ->
+                "DIRECT_PC_SWITCH".equals(l.practiceWarning)
+                && ("PC-VENTAS-01".equals(l.fromDeviceId) || "PC-VENTAS-01".equals(l.toDeviceId))));
+        assertTrue(state.alerts.stream().anyMatch(a ->
+                "DIRECT_PC_SWITCH".equals(a.code) && "WARN".equals(a.severity) && a.active));
+    }
+
+    @Test
+    void p10DuplicateIpAndMacAreDetectedByTracePacket() {
+        GameRoom room = roomRegistry.createRoom("L1-06", "edificio-operando", 206L);
+        WorldState state = room.getWorldState();
+        DeviceState pc1 = state.devices.get("PC-VENTAS-01");
+        DeviceState pc2 = state.devices.get("PC-VENTAS-02");
+
+        String originalIp = pc2.interfaces.get("eth0").ip;
+        pc2.interfaces.get("eth0").ip = pc1.interfaces.get("eth0").ip;
+        var ipConflict = networkEngine.tracePacket(state, "PC-VENTAS-01", "SRV-04", 0);
+        assertFalse(ipConflict.success());
+        assertEquals("IP_CONFLICT", ipConflict.statusCode());
+
+        pc2.interfaces.get("eth0").ip = originalIp;
+        pc2.interfaces.get("eth0").mac = pc1.interfaces.get("eth0").mac;
+        var macConflict = networkEngine.tracePacket(state, "PC-VENTAS-01", "SRV-04", 0);
+        assertFalse(macConflict.success());
+        assertEquals("MAC_CONFLICT", macConflict.statusCode());
+    }
 }

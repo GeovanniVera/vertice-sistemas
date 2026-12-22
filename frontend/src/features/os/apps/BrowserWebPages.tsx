@@ -26,6 +26,7 @@ export const BrowserWebPages: React.FC<BrowserWebPagesProps> = ({
       <TopologyPanel
         devices={worldState.devices}
         faceplates={worldState.faceplates || {}}
+        l1Links={worldState.l1Links}
         upsUnits={worldState.upsUnits || {}}
         breakerBoxes={worldState.breakerBoxes || {}}
         racks={worldState.racks || {}}

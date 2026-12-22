@@ -27,78 +27,90 @@ public class NetworkEngine {
     }
 
     /**
-     * Recomputes L1 linkUp on both endpoints end-to-end:
-     * - Direct active-to-active links (e.g. Switch <-> Switch, Switch <-> Router, Switch <-> Server)
-     * - Structured cabling links (PC/Server -> Dept Faceplate -> Rack Faceplate -> Patch Panel -> Switch)
+     * Recomputes L1 linkUp across a unified physical graph:
+     * - Direct active-to-active links (including direct PC <-> Switch)
+     * - Optical ODF backbone links (Switch <-> ODF <-> ODF <-> Switch)
+     * - Structured cabling links (PC/Server -> Dept Faceplate -> Rack Faceplate -> Patch Panel / Switch)
      * - Logical VLAN subinterfaces inheriting trunk eth0 linkUp
      */
     public void recomputeL1Links(WorldState state) {
         if (state == null || state.devices == null) return;
 
-        // 1. Reset all linkUp flags first
+        // 1. Reset all linkUp flags and l1Links list
         for (DeviceState dev : state.devices.values()) {
             for (NetInterface iface : dev.interfaces.values()) {
                 iface.linkUp = false;
             }
         }
-
-        // 2. Direct active-to-active links (exclude passive/patch_panel/odf and logical vlan* interfaces)
-        for (DeviceState dev : state.devices.values()) {
-            if (!isDeviceOperational(dev)) continue;
-            for (NetInterface iface : dev.interfaces.values()) {
-                if (iface.portId.startsWith("vlan") || "LOGICAL_VLAN".equals(iface.media)) continue;
-                if (iface.connectedDeviceId == null || iface.connectedPortId == null) continue;
-                DeviceState remote = state.devices.get(iface.connectedDeviceId);
-                if (!isDeviceOperational(remote)) continue;
-                NetInterface remotePort = remote.interfaces.get(iface.connectedPortId);
-                if (remotePort != null
-                        && dev.deviceId.equals(remotePort.connectedDeviceId)
-                        && iface.portId.equals(remotePort.connectedPortId)) {
-                    boolean fiberOk = !"FIBER_LC".equals(iface.media) || (iface.hasSfpModule && remotePort.hasSfpModule);
-                    if (fiberOk) {
-                        iface.linkUp = true;
-                        remotePort.linkUp = true;
-                    }
-                }
-            }
+        if (state.l1Links == null) {
+            state.l1Links = new ArrayList<>();
+        } else {
+            state.l1Links.clear();
         }
-
-        // 2b. Optical ODF backbone links: SwitchA:sfp <-> ODF-A:lcN <-> ODF-A:riserN <-> ODF-B:riserM <-> ODF-B:lcM <-> SwitchB:sfp
-        for (DeviceState devA : state.devices.values()) {
-            if (!isDeviceOperational(devA)) continue;
-            for (NetInterface portA : devA.interfaces.values()) {
-                if (!"FIBER_LC".equals(portA.media) || !portA.hasSfpModule) continue;
-                OdfBackboneLink fiberLink = resolveOdfBackboneLink(state, devA, portA);
-                if (fiberLink != null && isDeviceOperational(fiberLink.devB) && fiberLink.portB.hasSfpModule) {
-                    portA.linkUp = true;
-                    fiberLink.odfPortAFront.linkUp = true;
-                    fiberLink.odfPortARear.linkUp = true;
-                    fiberLink.odfPortBRear.linkUp = true;
-                    fiberLink.odfPortBFront.linkUp = true;
-                    fiberLink.portB.linkUp = true;
-                }
-            }
-        }
-
-        // 3. Structured cabling: PC/Server <-> Dept Faceplate <-> Rack Faceplate <-> Patch Panel (or direct Switch) <-> Switch
         if (state.faceplates != null) {
             for (Faceplate fp : state.faceplates.values()) {
-                if (!"department".equals(fp.role) || !"INSTALLED".equals(fp.status)) {
-                    continue;
-                }
-                for (FaceplatePort fpPort : fp.ports.values()) {
-                    if (fpPort.deviceId == null || fpPort.cableHealth <= 0) {
-                        continue;
-                    }
-                    FaceplateLink link = resolveFaceplateLink(state, fpPort);
-                    if (link != null) {
-                        boolean up = isDeviceOperational(link.pcDev) && isDeviceOperational(link.swDev);
-                        link.pcPort.linkUp = up;
-                        if (link.ppRearPort != null) link.ppRearPort.linkUp = up;
-                        if (link.ppPort != null) link.ppPort.linkUp = up;
-                        link.swPort.linkUp = up;
+                if ("rack".equals(fp.role) && fp.ports != null) {
+                    for (FaceplatePort fpPort : fp.ports.values()) {
+                        fpPort.directSwitchWarning = false;
                     }
                 }
+            }
+        }
+
+        // 2. Build unified physical adjacency across NetInterfaces, passive pass-throughs, and Faceplates
+        Map<String, List<String>> adj = buildPhysicalAdjacency(state);
+
+        // 3. Walk from every active device physical port to resolve end-to-end L1 chains
+        for (DeviceState devA : state.devices.values()) {
+            if (isPassive(devA) || devA.interfaces == null) continue;
+            for (NetInterface portA : devA.interfaces.values()) {
+                if (portA.portId.startsWith("vlan") || "LOGICAL_VLAN".equals(portA.media)) continue;
+                String startKey = devA.deviceId + ":" + portA.portId;
+                List<String> hops = walkPassiveChainToActive(state, adj, startKey, devA.deviceId);
+                if (hops == null || hops.size() < 2) continue;
+
+                String endKey = hops.get(hops.size() - 1);
+                if (startKey.compareTo(endKey) >= 0) continue; // Canonical order to avoid duplicates
+
+                String[] endParts = endKey.split(":", 2);
+                if (endParts.length != 2) continue;
+                DeviceState devB = state.devices.get(endParts[0]);
+                NetInterface portB = devB != null ? devB.interfaces.get(endParts[1]) : null;
+                if (devB == null || portB == null) continue;
+
+                boolean fiberA = "FIBER_LC".equals(portA.media);
+                boolean fiberB = "FIBER_LC".equals(portB.media);
+                if (fiberA != fiberB) continue;
+
+                boolean missingSfp = fiberA && (!portA.hasSfpModule || !portB.hasSfpModule);
+                boolean bothOperational = isDeviceOperational(devA) && isDeviceOperational(devB);
+                boolean up = !missingSfp && bothOperational;
+
+                if (up) {
+                    portA.linkUp = true;
+                    portB.linkUp = true;
+                    for (int i = 1; i < hops.size() - 1; i++) {
+                        String[] hopParts = hops.get(i).split(":", 2);
+                        if (hopParts.length == 2) {
+                            DeviceState passiveDev = state.devices.get(hopParts[0]);
+                            if (passiveDev != null && isPassive(passiveDev)) {
+                                NetInterface passivePort = passiveDev.interfaces.get(hopParts[1]);
+                                if (passivePort != null) passivePort.linkUp = true;
+                            }
+                        }
+                    }
+                }
+
+                String practiceWarning = classifyPracticeWarning(state, devA, devB, hops, missingSfp);
+                String status = missingSfp ? "DISCONNECTED" : (up ? "LINK_UP" : "LINK_DOWN");
+                String media = fiberA ? "FIBER_LC" : "COPPER_RJ45";
+                String note = buildChainNote(state, hops, practiceWarning);
+                state.l1Links.add(new L1LinkPath(
+                        "l1-" + startKey + "|" + endKey,
+                        devA.deviceId, portA.portId,
+                        devB.deviceId, portB.portId,
+                        media, status, hops, practiceWarning, note
+                ));
             }
         }
 
@@ -114,100 +126,184 @@ public class NetworkEngine {
         }
     }
 
-    private record OdfBackboneLink(
-            DeviceState odfA,
-            NetInterface odfPortAFront,
-            NetInterface odfPortARear,
-            DeviceState odfB,
-            NetInterface odfPortBRear,
-            NetInterface odfPortBFront,
-            DeviceState devB,
-            NetInterface portB
-    ) {}
-
-    private OdfBackboneLink resolveOdfBackboneLink(WorldState state, DeviceState devA, NetInterface portA) {
-        if (portA.connectedDeviceId == null || portA.connectedPortId == null) return null;
-        DeviceState odfA = state.devices.get(portA.connectedDeviceId);
-        if (odfA == null || !"odf".equals(odfA.type)) return null;
-        NetInterface odfAFront = odfA.interfaces.get(portA.connectedPortId);
-        if (odfAFront == null || !devA.deviceId.equals(odfAFront.connectedDeviceId)) return null;
-
-        String rearPortIdA = odfAFront.portId.replaceFirst("^lc", "riser");
-        NetInterface odfARear = odfA.interfaces.get(rearPortIdA);
-        if (odfARear == null || odfARear.connectedDeviceId == null || odfARear.connectedPortId == null) return null;
-
-        DeviceState odfB = state.devices.get(odfARear.connectedDeviceId);
-        if (odfB == null || !"odf".equals(odfB.type)) return null;
-        NetInterface odfBRear = odfB.interfaces.get(odfARear.connectedPortId);
-        if (odfBRear == null || !odfA.deviceId.equals(odfBRear.connectedDeviceId)) return null;
-
-        String frontPortIdB = odfBRear.portId.replaceFirst("^riser", "lc");
-        NetInterface odfBFront = odfB.interfaces.get(frontPortIdB);
-        if (odfBFront == null || odfBFront.connectedDeviceId == null || odfBFront.connectedPortId == null) return null;
-
-        DeviceState devB = state.devices.get(odfBFront.connectedDeviceId);
-        if (devB == null || isPassive(devB)) return null;
-        NetInterface portB = devB.interfaces.get(odfBFront.connectedPortId);
-        if (portB == null || !"FIBER_LC".equals(portB.media) || !odfB.deviceId.equals(portB.connectedDeviceId)) return null;
-
-        return new OdfBackboneLink(odfA, odfAFront, odfARear, odfB, odfBRear, odfBFront, devB, portB);
+    private void addBidirectionalEdge(Map<String, List<String>> adj, String a, String b) {
+        adj.computeIfAbsent(a, k -> new ArrayList<>());
+        if (!adj.get(a).contains(b)) adj.get(a).add(b);
+        adj.computeIfAbsent(b, k -> new ArrayList<>());
+        if (!adj.get(b).contains(a)) adj.get(b).add(a);
     }
 
-    private record FaceplateLink(
-            DeviceState pcDev,
-            NetInterface pcPort,
-            Faceplate rackFp,
-            FaceplatePort rackPort,
-            NetInterface ppRearPort,
-            NetInterface ppPort,
-            DeviceState swDev,
-            NetInterface swPort
-    ) {}
+    private Map<String, List<String>> buildPhysicalAdjacency(WorldState state) {
+        Map<String, List<String>> adj = new LinkedHashMap<>();
 
-    private FaceplateLink resolveFaceplateLink(WorldState state, FaceplatePort deptPort) {
-        if (deptPort.deviceId == null || deptPort.cableHealth <= 0) return null;
-        DeviceState pcDev = state.devices.get(deptPort.deviceId);
-        NetInterface pcPort = pcDev != null ? pcDev.interfaces.get("eth0") : null;
-        if (pcDev == null || pcPort == null) return null;
+        // A. Direct NetInterface connections (active<->active, active<->passive, passive<->passive)
+        for (DeviceState dev : state.devices.values()) {
+            if (dev.interfaces == null) continue;
+            for (NetInterface iface : dev.interfaces.values()) {
+                if (iface.portId.startsWith("vlan") || "LOGICAL_VLAN".equals(iface.media)) continue;
+                if (iface.connectedDeviceId == null || iface.connectedPortId == null) continue;
+                DeviceState remote = state.devices.get(iface.connectedDeviceId);
+                NetInterface remotePort = remote != null ? remote.interfaces.get(iface.connectedPortId) : null;
+                if (remotePort != null
+                        && dev.deviceId.equals(remotePort.connectedDeviceId)
+                        && iface.portId.equals(remotePort.connectedPortId)) {
+                    addBidirectionalEdge(adj, dev.deviceId + ":" + iface.portId, remote.deviceId + ":" + remotePort.portId);
+                }
+            }
 
-        String rackFpId = deptPort.trunkFaceplateId != null ? deptPort.trunkFaceplateId : "FP-RACK-01";
-        Faceplate rackFp = state.faceplates != null ? state.faceplates.get(rackFpId) : null;
-        if (rackFp == null || !"INSTALLED".equals(rackFp.status) || deptPort.trunkPortId == null) return null;
-
-        FaceplatePort rackPort = rackFp.ports.get(deptPort.trunkPortId);
-        if (rackPort == null || rackPort.cableHealth <= 0 || rackPort.connectedTo == null) return null;
-
-        String[] targetParts = rackPort.connectedTo.split(":");
-        if (targetParts.length != 2) return null;
-        DeviceState targetDev = state.devices.get(targetParts[0]);
-        if (targetDev == null) return null;
-
-        // Option B (allowed bad practice): direct connection to switch RJ45 port bypassing Patch Panel
-        if ("switch".equals(targetDev.type)) {
-            NetInterface swPort = targetDev.interfaces.get(targetParts[1]);
-            if (swPort == null || !"COPPER_RJ45".equals(swPort.media)) return null;
-            rackPort.directSwitchWarning = true;
-            return new FaceplateLink(pcDev, pcPort, rackFp, rackPort, null, null, targetDev, swPort);
+            // B. Passive internal pass-throughs (Patch Panel idcX<->ppX, ODF lcX<->riserX)
+            if ("patch_panel".equals(dev.type)) {
+                for (String portId : dev.interfaces.keySet()) {
+                    if (portId.startsWith("idc")) {
+                        String frontId = "pp" + portId.substring(3);
+                        if (dev.interfaces.containsKey(frontId)) {
+                            addBidirectionalEdge(adj, dev.deviceId + ":" + portId, dev.deviceId + ":" + frontId);
+                        }
+                    }
+                }
+            } else if ("odf".equals(dev.type)) {
+                for (String portId : dev.interfaces.keySet()) {
+                    if (portId.startsWith("lc")) {
+                        String rearId = "riser" + portId.substring(2);
+                        if (dev.interfaces.containsKey(rearId)) {
+                            addBidirectionalEdge(adj, dev.deviceId + ":" + portId, dev.deviceId + ":" + rearId);
+                        }
+                    }
+                }
+            }
         }
 
-        // Option A (recommended): Patch Panel rear IDC110 (idcX) -> front (ppX) -> Switch
-        // Front (ppX) plugged directly with wall cable fits physically, but has no rear IDC punch-down so no link.
-        rackPort.directSwitchWarning = false;
-        String rawPort = targetParts[1];
-        if (!rawPort.startsWith("idc")) return null;
-        NetInterface ppRearPort = targetDev.interfaces.get(rawPort);
-        String frontPortId = "pp" + rawPort.substring(3);
-        NetInterface ppFrontPort = targetDev.interfaces.get(frontPortId);
-        if (ppFrontPort == null || ppFrontPort.connectedDeviceId == null || ppFrontPort.connectedPortId == null) return null;
+        // C. Structured cabling Faceplates (Dept Faceplate <-> Rack Faceplate <-> Patch Panel idcX / Switch)
+        if (state.faceplates != null) {
+            for (Faceplate fp : state.faceplates.values()) {
+                if (!"department".equals(fp.role) || !"INSTALLED".equals(fp.status) || fp.ports == null) continue;
+                for (FaceplatePort fpPort : fp.ports.values()) {
+                    if (fpPort.deviceId == null || fpPort.cableHealth <= 0) continue;
+                    DeviceState pcDev = state.devices.get(fpPort.deviceId);
+                    if (pcDev == null || !pcDev.interfaces.containsKey("eth0")) continue;
 
-        DeviceState swDev = state.devices.get(ppFrontPort.connectedDeviceId);
-        NetInterface swPort = swDev != null ? swDev.interfaces.get(ppFrontPort.connectedPortId) : null;
-        if (swDev == null || swPort == null) return null;
-        if (!targetDev.deviceId.equals(swPort.connectedDeviceId) || !ppFrontPort.portId.equals(swPort.connectedPortId)) {
-            return null;
+                    String deptNode = fp.faceplateId + ":" + fpPort.portId;
+                    addBidirectionalEdge(adj, pcDev.deviceId + ":eth0", deptNode);
+
+                    String rackFpId = fpPort.trunkFaceplateId != null ? fpPort.trunkFaceplateId : "FP-RACK-01";
+                    Faceplate rackFp = state.faceplates.get(rackFpId);
+                    FaceplatePort rackPort = (rackFp != null && "INSTALLED".equals(rackFp.status) && fpPort.trunkPortId != null)
+                            ? rackFp.ports.get(fpPort.trunkPortId) : null;
+                    if (rackPort == null || rackPort.cableHealth <= 0) continue;
+
+                    String rackNode = rackFp.faceplateId + ":" + rackPort.portId;
+                    addBidirectionalEdge(adj, deptNode, rackNode);
+
+                    if (rackPort.connectedTo == null || !rackPort.connectedTo.contains(":")) continue;
+                    String[] targetParts = rackPort.connectedTo.split(":", 2);
+                    DeviceState targetDev = state.devices.get(targetParts[0]);
+                    if (targetDev == null) continue;
+                    String targetPortId = targetParts[1];
+                    if ("patch_panel".equals(targetDev.type) && !targetPortId.startsWith("idc")) {
+                        continue; // Front ppX has no rear IDC punch-down
+                    }
+                    NetInterface targetPort = targetDev.interfaces.get(targetPortId);
+                    if (targetPort == null) continue;
+                    if ("switch".equals(targetDev.type) && !"COPPER_RJ45".equals(targetPort.media)) continue;
+
+                    addBidirectionalEdge(adj, rackNode, targetDev.deviceId + ":" + targetPortId);
+                }
+            }
         }
 
-        return new FaceplateLink(pcDev, pcPort, rackFp, rackPort, ppRearPort, ppFrontPort, swDev, swPort);
+        return adj;
+    }
+
+    private List<String> walkPassiveChainToActive(WorldState state, Map<String, List<String>> adj,
+                                                  String startKey, String startDevId) {
+        List<String> initialNeighbors = adj.get(startKey);
+        if (initialNeighbors == null || initialNeighbors.isEmpty()) return null;
+
+        Queue<List<String>> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        visited.add(startKey);
+        for (String n : initialNeighbors) {
+            List<String> path = new ArrayList<>();
+            path.add(startKey);
+            path.add(n);
+            queue.add(path);
+            visited.add(n);
+        }
+
+        while (!queue.isEmpty()) {
+            List<String> path = queue.poll();
+            String curr = path.get(path.size() - 1);
+            String currDevId = curr.split(":", 2)[0];
+            DeviceState currDev = state.devices.get(currDevId);
+            boolean isActiveDevice = currDev != null && !isPassive(currDev);
+            if (isActiveDevice) {
+                if (!currDevId.equals(startDevId)) {
+                    return path;
+                }
+                continue;
+            }
+            for (String next : adj.getOrDefault(curr, List.of())) {
+                if (!visited.contains(next)) {
+                    visited.add(next);
+                    List<String> nextPath = new ArrayList<>(path);
+                    nextPath.add(next);
+                    queue.add(nextPath);
+                }
+            }
+        }
+        return null;
+    }
+
+    private String classifyPracticeWarning(WorldState state, DeviceState devA, DeviceState devB,
+                                           List<String> hops, boolean missingSfp) {
+        if (missingSfp) return "MISSING_SFP";
+        boolean pcToSwitch = ("pc".equals(devA.type) && "switch".equals(devB.type))
+                || ("switch".equals(devA.type) && "pc".equals(devB.type));
+        if (!pcToSwitch) return null;
+
+        if (hops.size() == 2) {
+            return "DIRECT_PC_SWITCH";
+        }
+        boolean hasPatchPanel = false;
+        Faceplate rackFpFound = null;
+        String rackPortIdFound = null;
+        for (int i = 1; i < hops.size() - 1; i++) {
+            String[] parts = hops.get(i).split(":", 2);
+            DeviceState hopDev = state.devices.get(parts[0]);
+            if (hopDev != null && "patch_panel".equals(hopDev.type)) {
+                hasPatchPanel = true;
+            }
+            if (state.faceplates != null && state.faceplates.containsKey(parts[0])) {
+                Faceplate fp = state.faceplates.get(parts[0]);
+                if ("rack".equals(fp.role) && parts.length == 2) {
+                    rackFpFound = fp;
+                    rackPortIdFound = parts[1];
+                }
+            }
+        }
+        if (!hasPatchPanel && rackFpFound != null) {
+            FaceplatePort rp = rackFpFound.ports.get(rackPortIdFound);
+            if (rp != null) rp.directSwitchWarning = true;
+            return "BYPASS_PATCH_PANEL";
+        }
+        return null;
+    }
+
+    private String buildChainNote(WorldState state, List<String> hops, String practiceWarning) {
+        if ("MISSING_SFP".equals(practiceWarning)) return "Módulo SFP+ faltante";
+        if ("DIRECT_PC_SWITCH".equals(practiceWarning)) return "Conexión directa PC → Switch (sin cableado estructurado)";
+        if (hops.size() > 2) {
+            List<String> labels = new ArrayList<>();
+            for (int i = 1; i < hops.size() - 1; i++) {
+                String[] p = hops.get(i).split(":", 2);
+                if (state.faceplates != null && state.faceplates.containsKey(p[0])) {
+                    Faceplate fp = state.faceplates.get(p[0]);
+                    labels.add(fp.label + ":" + (p.length > 1 ? p[1] : ""));
+                }
+            }
+            if (!labels.isEmpty()) return String.join(" → ", labels);
+        }
+        return null;
     }
 
     public boolean connectCable(WorldState state, String devAId, String portAId, String devBId, String portBId) {
@@ -293,6 +389,18 @@ public class NetworkEngine {
             return new TraceResult(false, "NO_LINK", "Sin enlace físico en " + sourceDeviceId + " (cable desconectado o switch sin energía).", null, List.of(sourceDeviceId), 0);
         }
 
+        // L2/L3 uniqueness checks on source
+        if (hasDuplicateMac(state, srcIface.mac)) {
+            return new TraceResult(false, "MAC_CONFLICT",
+                    "Conflicto L2: dirección MAC duplicada (" + srcIface.mac + ") en " + sourceDeviceId + ".",
+                    null, List.of(sourceDeviceId), 0);
+        }
+        if (hasDuplicateIp(state, srcIface.ip)) {
+            return new TraceResult(false, "IP_CONFLICT",
+                    "Conflicto L3: dirección IP duplicada (" + srcIface.ip + ") en " + sourceDeviceId + ".",
+                    srcIface.ip, List.of(sourceDeviceId), 0);
+        }
+
         String targetIp = targetHostOrIp;
         if (!isIpv4(targetHostOrIp)) {
             if (srcIface.dnsServer == null || srcIface.dnsServer.isBlank()) {
@@ -316,12 +424,23 @@ public class NetworkEngine {
             targetIp = resolved;
         }
 
+        if (hasDuplicateIp(state, targetIp)) {
+            return new TraceResult(false, "IP_CONFLICT",
+                    "Conflicto L3: dirección IP duplicada (" + targetIp + ") en la red.",
+                    targetIp, List.of(sourceDeviceId), 0);
+        }
         DeviceState dst = findDeviceByIp(state, targetIp);
         if (dst == null) {
             return new TraceResult(false, "NO_ROUTE", "Host inalcanzable: " + targetIp, targetIp, List.of(sourceDeviceId), 0);
         }
         if (!dst.powered) {
             return new TraceResult(false, "NO_POWER", "El equipo destino (" + dst.deviceId + ") está apagado.", targetIp, List.of(sourceDeviceId), 0);
+        }
+        NetInterface dstIface = findInterfaceByIp(dst, targetIp);
+        if (dstIface != null && hasDuplicateMac(state, dstIface.mac)) {
+            return new TraceResult(false, "MAC_CONFLICT",
+                    "Conflicto L2: dirección MAC duplicada (" + dstIface.mac + ") en " + dst.deviceId + ".",
+                    targetIp, List.of(sourceDeviceId), 0);
         }
 
         // Physical L1/L2/L3 path check via BFS across linkUp interfaces
@@ -413,6 +532,9 @@ public class NetworkEngine {
     }
 
     private List<String> findPhysicalPath(WorldState state, String startId, String targetId) {
+        if (state.l1Links == null || state.l1Links.isEmpty()) {
+            recomputeL1Links(state);
+        }
         Queue<List<String>> queue = new ArrayDeque<>();
         Set<String> visited = new HashSet<>();
         queue.add(List.of(startId));
@@ -428,64 +550,78 @@ public class NetworkEngine {
             if (current == null || !current.powered) {
                 continue;
             }
-            if (!isPassive(current)) {
-                for (NetInterface iface : current.interfaces.values()) {
-                    if (!iface.linkUp || iface.connectedDeviceId == null) continue;
-                    DeviceState directNext = state.devices.get(iface.connectedDeviceId);
-                    if (directNext != null && !isPassive(directNext) && !visited.contains(directNext.deviceId)) {
-                        visited.add(directNext.deviceId);
-                        List<String> nextPath = new ArrayList<>(path);
-                        nextPath.add(directNext.deviceId);
-                        queue.add(nextPath);
-                    } else if (directNext != null && "odf".equals(directNext.type)) {
-                        OdfBackboneLink fiberLink = resolveOdfBackboneLink(state, current, iface);
-                        if (fiberLink != null && isDeviceOperational(fiberLink.devB) && fiberLink.portB.hasSfpModule
-                                && !visited.contains(fiberLink.devB.deviceId)) {
-                            visited.add(fiberLink.devB.deviceId);
-                            List<String> nextPath = new ArrayList<>(path);
-                            nextPath.add(fiberLink.odfA.deviceId + ":" + fiberLink.odfPortAFront.portId);
-                            nextPath.add(fiberLink.odfB.deviceId + ":" + fiberLink.odfPortBFront.portId);
-                            nextPath.add(fiberLink.devB.deviceId);
-                            queue.add(nextPath);
-                        }
-                    }
-                }
-            }
 
-            // Traverse installed Faceplate (dept) <-> Rack Faceplate <-> Patch Panel (or direct Switch) <-> Switch links
-            if (state.faceplates != null) {
-                for (Faceplate fp : state.faceplates.values()) {
-                    if (!"department".equals(fp.role) || !"INSTALLED".equals(fp.status)) continue;
-                    for (FaceplatePort fpPort : fp.ports.values()) {
-                        FaceplateLink link = resolveFaceplateLink(state, fpPort);
-                        if (link == null || !link.swPort.linkUp) continue;
-                        String swId = link.swDev.deviceId;
-                        String rackFpLabel = link.rackFp.faceplateId;
-                        String panelLabel = link.rackPort.connectedTo != null && link.rackPort.connectedTo.contains(":")
-                                ? link.rackPort.connectedTo.split(":")[0]
-                                : "PATCH-PANEL";
-                        if (currentId.equals(link.pcDev.deviceId) && !visited.contains(swId)) {
-                            visited.add(swId);
-                            List<String> nextPath = new ArrayList<>(path);
-                            nextPath.add(fp.faceplateId + ":" + fpPort.portId);
-                            nextPath.add(rackFpLabel);
-                            nextPath.add(panelLabel);
-                            nextPath.add(swId);
-                            queue.add(nextPath);
-                        } else if (currentId.equals(swId) && !visited.contains(link.pcDev.deviceId)) {
-                            visited.add(link.pcDev.deviceId);
-                            List<String> nextPath = new ArrayList<>(path);
-                            nextPath.add(panelLabel);
-                            nextPath.add(rackFpLabel);
-                            nextPath.add(fp.faceplateId + ":" + fpPort.portId);
-                            nextPath.add(link.pcDev.deviceId);
-                            queue.add(nextPath);
+            for (L1LinkPath link : state.l1Links) {
+                if (!"LINK_UP".equals(link.status)) continue;
+                String nextId = null;
+                boolean forward = true;
+                if (currentId.equals(link.fromDeviceId)) {
+                    nextId = link.toDeviceId;
+                } else if (currentId.equals(link.toDeviceId)) {
+                    nextId = link.fromDeviceId;
+                    forward = false;
+                }
+                if (nextId == null || visited.contains(nextId)) continue;
+                DeviceState nextDev = state.devices.get(nextId);
+                if (nextDev == null || !nextDev.powered) continue;
+
+                visited.add(nextId);
+                List<String> nextPath = new ArrayList<>(path);
+                if (link.hops != null && link.hops.size() > 2) {
+                    if (forward) {
+                        for (int i = 1; i < link.hops.size() - 1; i++) {
+                            nextPath.add(link.hops.get(i));
+                        }
+                    } else {
+                        for (int i = link.hops.size() - 2; i >= 1; i--) {
+                            nextPath.add(link.hops.get(i));
                         }
                     }
                 }
+                nextPath.add(nextId);
+                queue.add(nextPath);
             }
         }
         return List.of();
+    }
+
+    private boolean hasDuplicateMac(WorldState state, String mac) {
+        if (mac == null || mac.isBlank()) return false;
+        int count = 0;
+        for (DeviceState dev : state.devices.values()) {
+            if (dev.interfaces == null) continue;
+            for (NetInterface iface : dev.interfaces.values()) {
+                if (iface.portId.startsWith("vlan") || "LOGICAL_VLAN".equals(iface.media)) continue;
+                if (mac.equalsIgnoreCase(iface.mac)) {
+                    count++;
+                    if (count > 1) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean hasDuplicateIp(WorldState state, String ip) {
+        if (ip == null || ip.isBlank()) return false;
+        int count = 0;
+        for (DeviceState dev : state.devices.values()) {
+            if (dev.interfaces == null) continue;
+            for (NetInterface iface : dev.interfaces.values()) {
+                if (ip.equals(iface.ip)) {
+                    count++;
+                    if (count > 1) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private NetInterface findInterfaceByIp(DeviceState dev, String ip) {
+        if (dev == null || dev.interfaces == null || ip == null) return null;
+        for (NetInterface iface : dev.interfaces.values()) {
+            if (ip.equals(iface.ip)) return iface;
+        }
+        return null;
     }
 
     private NetInterface primaryIpInterface(DeviceState dev) {

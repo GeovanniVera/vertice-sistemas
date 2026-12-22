@@ -2,6 +2,7 @@ import {
   BreakerBox,
   DeviceState,
   Faceplate,
+  L1LinkPath,
   NetInterface,
   UpsUnit,
 } from '../../types/simulation';
@@ -18,6 +19,8 @@ export interface TopoEdge {
   layer: LinkLayer;
   status: LinkVisualStatus;
   directSwitchWarning?: boolean;
+  practiceWarning?: string | null;
+  hops?: string[];
   missingSfp?: boolean;
   note?: string;
 }
@@ -63,15 +66,39 @@ export function isFiberInterface(iface: NetInterface): boolean {
 export function buildTopologyEdges(params: {
   devices: Record<string, DeviceState>;
   faceplates: Record<string, Faceplate>;
+  l1Links?: L1LinkPath[];
   upsUnits: Record<string, UpsUnit>;
   breakerBoxes: Record<string, BreakerBox>;
 }): TopoEdge[] {
-  const { devices, faceplates, upsUnits, breakerBoxes } = params;
+  const { devices, faceplates, l1Links, upsUnits, breakerBoxes } = params;
   const edges: TopoEdge[] = [];
   const seenDirect = new Set<string>();
 
-  // 1. Direct NetInterface connections (copper & fiber)
-  for (const dev of Object.values(devices)) {
+  if (l1Links && l1Links.length > 0) {
+    // Authoritative L1 chains resolved by the backend (NetworkEngine)
+    for (const l1 of l1Links) {
+      const hasPassiveHops = (l1.hops?.length || 0) > 2;
+      const toHop = hasPassiveHops && l1.hops ? l1.hops[l1.hops.length - 2] : null;
+      const targetPort = toHop && toHop.includes(':') ? toHop.split(':')[1] : l1.toPortId;
+      edges.push({
+        id: l1.linkId,
+        fromId: l1.fromDeviceId,
+        fromPort: l1.fromPortId,
+        toId: l1.toDeviceId,
+        toPort: targetPort || l1.toPortId,
+        layer: l1.media === 'FIBER_LC' ? 'fiber' : 'copper',
+        status: l1.status,
+        directSwitchWarning:
+          l1.practiceWarning === 'BYPASS_PATCH_PANEL' || l1.practiceWarning === 'DIRECT_PC_SWITCH',
+        practiceWarning: l1.practiceWarning,
+        hops: l1.hops,
+        missingSfp: l1.practiceWarning === 'MISSING_SFP',
+        note: l1.note || undefined,
+      });
+    }
+  } else {
+    // Legacy fallback: 1. Direct NetInterface connections (copper & fiber)
+    for (const dev of Object.values(devices)) {
     for (const iface of Object.values(dev.interfaces || {})) {
       if (iface.media === 'LOGICAL_VLAN' || iface.portId.startsWith('vlan')) continue;
       if (!iface.connectedDeviceId || !iface.connectedPortId) continue;
@@ -109,6 +136,7 @@ export function buildTopologyEdges(params: {
         note: missingSfp ? 'Módulo SFP+ faltante' : undefined,
       });
     }
+  }
   }
 
   // 2. Unplugged fiber uplinks on switches (show broken link to floor ODF if present)
@@ -154,6 +182,7 @@ export function buildTopologyEdges(params: {
       const targetRef = rackPort?.connectedTo || null;
 
       if (targetRef && targetRef.includes(':')) {
+        if (l1Links && l1Links.length > 0) continue; // Already emitted by authoritative l1Links
         const [targetDevId, targetPortId] = targetRef.split(':');
         const targetDev = devices[targetDevId];
         if (!targetDev) continue;

@@ -16,6 +16,7 @@ import {
   BreakerBox,
   DeviceState,
   Faceplate,
+  L1LinkPath,
   LockInfo,
   RackModel,
   UpsUnit,
@@ -34,6 +35,7 @@ import { TopologyInspector } from './topo/TopologyInspector';
 interface TopologyPanelProps {
   devices: Record<string, DeviceState>;
   faceplates?: Record<string, Faceplate>;
+  l1Links?: L1LinkPath[];
   upsUnits?: Record<string, UpsUnit>;
   breakerBoxes?: Record<string, BreakerBox>;
   racks?: Record<string, RackModel>;
@@ -47,6 +49,7 @@ interface TopologyPanelProps {
 export const TopologyPanel: React.FC<TopologyPanelProps> = ({
   devices,
   faceplates = {},
+  l1Links,
   upsUnits = {},
   breakerBoxes = {},
 }) => {
@@ -122,8 +125,8 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
 
   const allDevices = useMemo(() => Object.values(devices || {}), [devices]);
   const rawEdges = useMemo(
-    () => buildTopologyEdges({ devices, faceplates, upsUnits, breakerBoxes }),
-    [devices, faceplates, upsUnits, breakerBoxes]
+    () => buildTopologyEdges({ devices, faceplates, l1Links, upsUnits, breakerBoxes }),
+    [devices, faceplates, l1Links, upsUnits, breakerBoxes]
   );
 
   const pingResult = useMemo(() => {
@@ -405,7 +408,11 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
                   }}
                 >
                   {hoveredEdge.edge.status} · {hoveredEdge.edge.layer.toUpperCase()}
-                  {hoveredEdge.edge.directSwitchWarning ? ' · ⚠️ Sin Patch Panel' : ''}
+                  {hoveredEdge.edge.practiceWarning === 'DIRECT_PC_SWITCH'
+                    ? ' · ⚠️ PC directo a Switch'
+                    : hoveredEdge.edge.directSwitchWarning
+                      ? ' · ⚠️ Sin Patch Panel'
+                      : ''}
                   {hoveredEdge.edge.note ? ` · ${hoveredEdge.edge.note}` : ''}
                 </div>
               </div>

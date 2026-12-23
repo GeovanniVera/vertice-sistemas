@@ -33,6 +33,7 @@ export interface WorldAssets {
   playerSheet: HTMLImageElement | null;
   pcSprite: HTMLImageElement | null;
   rackSprite: HTMLImageElement | null;
+  rackEmptySprite: HTMLImageElement | null;
   wallImgs: Record<string, HTMLImageElement>;
   animImgs: Record<OutletAnimType, HTMLImageElement> | null;
 }

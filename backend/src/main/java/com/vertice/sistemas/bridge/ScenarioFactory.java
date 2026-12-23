@@ -156,9 +156,9 @@ public class ScenarioFactory {
         mountInRack(rackP1, idfP1, 3);
         state.devices.put(idfP1.deviceId, idfP1);
 
-        // 42 Ventas workstations on fixed grid (6 rows x 7 cols: y=10,12,14,18,20,22; x=2,4,6,8,10,12,14)
-        int[] ventasRows = {10, 12, 14, 18, 20, 22};
-        int[] ventasCols = {2, 4, 6, 8, 10, 12, 14};
+        // 42 Ventas workstations on 39x34 left-side grid (6 rows x 7 cols: y=13,15,17,24,26,28; x=5,7,9,11,13,15,17)
+        int[] ventasRows = {13, 15, 17, 24, 26, 28};
+        int[] ventasCols = {5, 7, 9, 11, 13, 15, 17};
         int vIdx = 1;
         for (int r : ventasRows) {
             for (int c : ventasCols) {
@@ -213,8 +213,8 @@ public class ScenarioFactory {
         state.devices.put(idfP3.deviceId, idfP3);
 
         DeviceState pcTi = makeDevice("PC-TI-01", "PC-TI-01 (SysAdmin OS)", "pc", "P2", "TI", "desktop", "sysadmin-ti-01", 8192);
-        pcTi.tx = 18;
-        pcTi.ty = 10;
+        pcTi.tx = 21;
+        pcTi.ty = 13;
         pcTi.interfaces.put("eth0", new NetInterface("eth0", "02:00:00:50:00:10", "10.0.50.10", "10.0.50.1", "10.0.100.1"));
         pcTi.services.put("openssh-server", new ServiceState("openssh-server", 22, "tcp", true, 32));
         pcTi.vfsFiles.put("/etc/hostname", "sysadmin-ti-01");
@@ -244,15 +244,16 @@ public class ScenarioFactory {
         }
         networkEngine.connectCable(state, "PP-P2-01", "pp1", "IDF-P2", "p1");
 
-        // 7 Ventas 6-port Faceplates (42 ports, y=8 top wall of Ventas) + 7 IDF-P1 output Faceplates (y=0 top wall of IDF-P1)
-        int[] leftWallX = {2, 4, 6, 8, 10, 12, 14};
-        int[] rightWallX = {18, 20, 22, 24, 26, 28, 30};
+        // 7 Ventas 6-port Faceplates (42 ports) + 7 IDF-P1 output Faceplates (y=0 in 39x34)
+        int[] ventasFpX = {5, 7, 9, 11, 5, 7, 9};
+        int[] ventasFpY = {11, 11, 11, 11, 22, 22, 22};
+        int[] idfOutX = {3, 5, 7, 9, 11, 13, 15};
         for (int k = 0; k < 7; k++) {
             int fpNum = k + 1;
             String venFpId = String.format("FP-VEN-%02d", fpNum);
             String idfOutId = String.format("FP-IDF-P1-L%d", fpNum);
-            Faceplate fpVen = new Faceplate(venFpId, "FP-V" + fpNum, "department", "P1", leftWallX[k], 8, "INSTALLED", "FP-INIT-V" + fpNum);
-            Faceplate fpIdfOut = new Faceplate(idfOutId, "IDF-L" + fpNum, "rack", "P1", leftWallX[k], 0, "INSTALLED", "FP-INIT-IDF1-L" + fpNum);
+            Faceplate fpVen = new Faceplate(venFpId, "FP-V" + fpNum, "department", "P1", ventasFpX[k], ventasFpY[k], "INSTALLED", "FP-INIT-V" + fpNum);
+            Faceplate fpIdfOut = new Faceplate(idfOutId, "IDF-L" + fpNum, "rack", "P1", idfOutX[k], 0, "INSTALLED", "FP-INIT-IDF1-L" + fpNum);
             for (int p = 1; p <= 6; p++) {
                 int pcNum = k * 6 + p;
                 String pid = "p" + p;
@@ -265,52 +266,91 @@ public class ScenarioFactory {
             state.faceplates.put(fpIdfOut.faceplateId, fpIdfOut);
         }
 
-        // P2 TI-01 Faceplate (x=18, y=8) -> IDF-P2-R1 (x=18, y=0) -> FP-RACK-08 (B1)
-        Faceplate fpTi1 = new Faceplate("FP-TI-01", "FP-T1", "department", "P2", 18, 8, "INSTALLED", "FP-INIT-TI");
+        // P2 TI-01 Faceplate (x=21, y=11) -> IDF-P2-R1 (x=19, y=0)
+        Faceplate fpTi1 = new Faceplate("FP-TI-01", "FP-T1", "department", "P2", 21, 11, "INSTALLED", "FP-INIT-TI");
         fpTi1.ports.put("p1", new FaceplatePort("p1", "PC-TI-01", "PC-TI-01:eth0", 100, "FP-IDF-P2-R1", "p1"));
         state.faceplates.put(fpTi1.faceplateId, fpTi1);
 
-        Faceplate fpIdfP2R1 = new Faceplate("FP-IDF-P2-R1", "IDF-R1", "rack", "P2", 18, 0, "INSTALLED", "FP-INIT-IDF2-R1");
+        Faceplate fpIdfP2R1 = new Faceplate("FP-IDF-P2-R1", "IDF-R1", "rack", "P2", 19, 0, "INSTALLED", "FP-INIT-IDF2-R1");
         fpIdfP2R1.ports.put("p1", new FaceplatePort("p1", "PP-P2-01", "PP-P2-01:idc1", 100, null, null));
         state.faceplates.put(fpIdfP2R1.faceplateId, fpIdfP2R1);
 
-        // Fixed EMPTY_WALL Faceplate locations across P1 (RH), P2 (Contab & TI), P3 (Oper & Dir) at y=8
-        // plus 14 IDF output slots at y=0 and 1 Fiber Trunk slot at (16, 0) per floor
-        for (int k = 0; k < 7; k++) {
+        // Fixed EMPTY_WALL Faceplate locations on 39x34 (16 G dept + 16 P rack per floor P1-P3; 2 G + 16 P on B1)
+        int[] leftDeptX = {5, 7, 9, 11};
+        int[] rightDeptX = {21, 23, 25, 27};
+        int[] idfLeftOutX = {3, 5, 7, 9, 11, 13, 15, 17};
+        int[] idfRightOutX = {19, 21, 23, 25, 27, 29, 31, 33};
+
+        // P1 remaining slots: 8th left slot (11,22) + 8th IDF-L8 (17,0), 4 RH (y=11), 4 Cap (y=22), 8 IDF-R
+        state.faceplates.put("FP-VEN-08", new Faceplate("FP-VEN-08", "FP-V8", "department", "P1", 11, 22, "EMPTY_WALL", null));
+        state.faceplates.put("FP-IDF-P1-L8", new Faceplate("FP-IDF-P1-L8", "IDF-L8", "rack", "P1", 17, 0, "EMPTY_WALL", null));
+        for (int k = 0; k < 4; k++) {
             int n = k + 1;
-            state.faceplates.put("FP-RH-0" + n, new Faceplate("FP-RH-0" + n, "FP-RH" + n, "department", "P1", rightWallX[k], 8, "EMPTY_WALL", null));
-            state.faceplates.put("FP-IDF-P1-R" + n, new Faceplate("FP-IDF-P1-R" + n, "IDF-R" + n, "rack", "P1", rightWallX[k], 0, "EMPTY_WALL", null));
-
-            state.faceplates.put("FP-CON-0" + n, new Faceplate("FP-CON-0" + n, "FP-C" + n, "department", "P2", leftWallX[k], 8, "EMPTY_WALL", null));
-            state.faceplates.put("FP-IDF-P2-L" + n, new Faceplate("FP-IDF-P2-L" + n, "IDF-L" + n, "rack", "P2", leftWallX[k], 0, "EMPTY_WALL", null));
-            if (rightWallX[k] != 18) {
-                state.faceplates.put("FP-TI-0" + n, new Faceplate("FP-TI-0" + n, "FP-T" + n, "department", "P2", rightWallX[k], 8, "EMPTY_WALL", null));
-                state.faceplates.put("FP-IDF-P2-R" + n, new Faceplate("FP-IDF-P2-R" + n, "IDF-R" + n, "rack", "P2", rightWallX[k], 0, "EMPTY_WALL", null));
-            }
-
-            state.faceplates.put("FP-OP-0" + n, new Faceplate("FP-OP-0" + n, "FP-OP" + n, "department", "P3", leftWallX[k], 8, "EMPTY_WALL", null));
-            state.faceplates.put("FP-DIR-0" + n, new Faceplate("FP-DIR-0" + n, "FP-D" + n, "department", "P3", rightWallX[k], 8, "EMPTY_WALL", null));
-            state.faceplates.put("FP-IDF-P3-L" + n, new Faceplate("FP-IDF-P3-L" + n, "IDF-L" + n, "rack", "P3", leftWallX[k], 0, "EMPTY_WALL", null));
-            state.faceplates.put("FP-IDF-P3-R" + n, new Faceplate("FP-IDF-P3-R" + n, "IDF-R" + n, "rack", "P3", rightWallX[k], 0, "EMPTY_WALL", null));
+            state.faceplates.put("FP-RH-0" + n, new Faceplate("FP-RH-0" + n, "FP-RH" + n, "department", "P1", rightDeptX[k], 11, "EMPTY_WALL", null));
+            state.faceplates.put("FP-CAP-0" + n, new Faceplate("FP-CAP-0" + n, "FP-CP" + n, "department", "P1", rightDeptX[k], 22, "EMPTY_WALL", null));
+        }
+        for (int k = 0; k < 8; k++) {
+            int n = k + 1;
+            state.faceplates.put("FP-IDF-P1-R" + n, new Faceplate("FP-IDF-P1-R" + n, "IDF-R" + n, "rack", "P1", idfRightOutX[k], 0, "EMPTY_WALL", null));
         }
 
-        // Root Main Electrical Panel (127/220V building feeder)
-        BreakerBox mainBox = new BreakerBox("BOX-MAIN", "Tablero Principal (127/220V)", "B1", "SUBESTACION", 2, 18);
+        // P2: 4 Contab (y=11), 4 Auditoría (y=22), 3 TI (y=11, #1 installed), 4 NOC (y=22), 8 IDF-L, 7 IDF-R (#1 installed)
+        for (int k = 0; k < 4; k++) {
+            int n = k + 1;
+            state.faceplates.put("FP-CON-0" + n, new Faceplate("FP-CON-0" + n, "FP-C" + n, "department", "P2", leftDeptX[k], 11, "EMPTY_WALL", null));
+            state.faceplates.put("FP-AUD-0" + n, new Faceplate("FP-AUD-0" + n, "FP-A" + n, "department", "P2", leftDeptX[k], 22, "EMPTY_WALL", null));
+            if (n > 1) {
+                state.faceplates.put("FP-TI-0" + n, new Faceplate("FP-TI-0" + n, "FP-T" + n, "department", "P2", rightDeptX[k], 11, "EMPTY_WALL", null));
+            }
+            state.faceplates.put("FP-NOC-0" + n, new Faceplate("FP-NOC-0" + n, "FP-N" + n, "department", "P2", rightDeptX[k], 22, "EMPTY_WALL", null));
+        }
+        for (int k = 0; k < 8; k++) {
+            int n = k + 1;
+            state.faceplates.put("FP-IDF-P2-L" + n, new Faceplate("FP-IDF-P2-L" + n, "IDF-L" + n, "rack", "P2", idfLeftOutX[k], 0, "EMPTY_WALL", null));
+            if (n > 1) {
+                state.faceplates.put("FP-IDF-P2-R" + n, new Faceplate("FP-IDF-P2-R" + n, "IDF-R" + n, "rack", "P2", idfRightOutX[k], 0, "EMPTY_WALL", null));
+            }
+        }
+
+        // P3: 4 Oper (y=11), 4 Logística (y=22), 4 Dir (y=11), 4 Legal (y=22), 8 IDF-L, 8 IDF-R
+        for (int k = 0; k < 4; k++) {
+            int n = k + 1;
+            state.faceplates.put("FP-OP-0" + n, new Faceplate("FP-OP-0" + n, "FP-OP" + n, "department", "P3", leftDeptX[k], 11, "EMPTY_WALL", null));
+            state.faceplates.put("FP-LOG-0" + n, new Faceplate("FP-LOG-0" + n, "FP-LG" + n, "department", "P3", leftDeptX[k], 22, "EMPTY_WALL", null));
+            state.faceplates.put("FP-DIR-0" + n, new Faceplate("FP-DIR-0" + n, "FP-D" + n, "department", "P3", rightDeptX[k], 11, "EMPTY_WALL", null));
+            state.faceplates.put("FP-LEG-0" + n, new Faceplate("FP-LEG-0" + n, "FP-LE" + n, "department", "P3", rightDeptX[k], 22, "EMPTY_WALL", null));
+        }
+        for (int k = 0; k < 8; k++) {
+            int n = k + 1;
+            state.faceplates.put("FP-IDF-P3-L" + n, new Faceplate("FP-IDF-P3-L" + n, "IDF-L" + n, "rack", "P3", idfLeftOutX[k], 0, "EMPTY_WALL", null));
+            state.faceplates.put("FP-IDF-P3-R" + n, new Faceplate("FP-IDF-P3-R" + n, "IDF-R" + n, "rack", "P3", idfRightOutX[k], 0, "EMPTY_WALL", null));
+        }
+
+        // B1: 2 G dept faceplates (17,11), (21,11) + 16 P MDF output faceplates (y=0)
+        state.faceplates.put("FP-B1-01", new Faceplate("FP-B1-01", "FP-B1", "department", "B1", 17, 11, "EMPTY_WALL", null));
+        state.faceplates.put("FP-B1-02", new Faceplate("FP-B1-02", "FP-B2", "department", "B1", 21, 11, "EMPTY_WALL", null));
+        for (int k = 0; k < 8; k++) {
+            state.faceplates.put(String.format("FP-MDF-%02d", k + 1), new Faceplate(String.format("FP-MDF-%02d", k + 1), "MDF-L" + (k + 1), "rack", "B1", idfLeftOutX[k], 0, "EMPTY_WALL", null));
+            state.faceplates.put(String.format("FP-MDF-%02d", k + 9), new Faceplate(String.format("FP-MDF-%02d", k + 9), "MDF-R" + (k + 1), "rack", "B1", idfRightOutX[k], 0, "EMPTY_WALL", null));
+        }
+
+        // Root Main Electrical Panel (127/220V building feeder at B1 18,24)
+        BreakerBox mainBox = new BreakerBox("BOX-MAIN", "Tablero Principal (127/220V)", "B1", "SUBESTACION", 18, 24);
         mainBox.breakers.put("b-B1", new BreakerSlot("b-B1", "Alimentador Piso B1", 0, "ON", 0, 20000));
         mainBox.breakers.put("b-P1", new BreakerSlot("b-P1", "Alimentador Piso P1", 0, "ON", 0, 20000));
         mainBox.breakers.put("b-P2", new BreakerSlot("b-P2", "Alimentador Piso P2", 0, "ON", 0, 20000));
         mainBox.breakers.put("b-P3", new BreakerSlot("b-P3", "Alimentador Piso P3", 0, "ON", 0, 20000));
         state.breakerBoxes.put("BOX-MAIN", mainBox);
 
-        // Electrical Breaker Boxes (1 per dept at right wall row 1 y=10, plus IDF rooms & B1 MDF)
-        state.breakerBoxes.put("BOX-P1-VEN", makeDeptBreakerBox("BOX-P1-VEN", "CC-VENTAS", "P1", "VENTAS", 16, 10, 10));
-        state.breakerBoxes.put("BOX-P1-RH", makeDeptBreakerBox("BOX-P1-RH", "CC-RH", "P1", "RH", 32, 10, 10));
-        state.breakerBoxes.put("BOX-P2-CON", makeDeptBreakerBox("BOX-P2-CON", "CC-CONTAB", "P2", "CONTABILIDAD", 16, 10, 10));
-        state.breakerBoxes.put("BOX-P2-TI", makeDeptBreakerBox("BOX-P2-TI", "CC-TI", "P2", "TI", 32, 10, 10));
-        state.breakerBoxes.put("BOX-P3-OP", makeDeptBreakerBox("BOX-P3-OP", "CC-OPER", "P3", "OPERACIONES", 16, 10, 10));
-        state.breakerBoxes.put("BOX-P3-DIR", makeDeptBreakerBox("BOX-P3-DIR", "CC-DIR", "P3", "DIRECCION", 32, 10, 10));
-        state.breakerBoxes.put("BOX-B1-ALM", makeDeptBreakerBox("BOX-B1-ALM", "CC-ALMACEN", "B1", "ALMACEN", 16, 2, 2));
-        BreakerBox srvBox = new BreakerBox("BOX-B1-SRV", "CC-SERVIDORES", "B1", "SERVIDORES", 32, 18);
+        // Electrical Breaker Boxes aligned to 39x34 CAD ('A' at x=19/35, y=1/12)
+        state.breakerBoxes.put("BOX-P1-VEN", makeDeptBreakerBox("BOX-P1-VEN", "CC-VENTAS", "P1", "VENTAS", 19, 12, 13));
+        state.breakerBoxes.put("BOX-P1-RH", makeDeptBreakerBox("BOX-P1-RH", "CC-RH", "P1", "RH", 35, 12, 13));
+        state.breakerBoxes.put("BOX-P2-CON", makeDeptBreakerBox("BOX-P2-CON", "CC-CONTAB", "P2", "CONTABILIDAD", 19, 12, 13));
+        state.breakerBoxes.put("BOX-P2-TI", makeDeptBreakerBox("BOX-P2-TI", "CC-TI", "P2", "TI", 35, 12, 13));
+        state.breakerBoxes.put("BOX-P3-OP", makeDeptBreakerBox("BOX-P3-OP", "CC-OPER", "P3", "OPERACIONES", 19, 12, 13));
+        state.breakerBoxes.put("BOX-P3-DIR", makeDeptBreakerBox("BOX-P3-DIR", "CC-DIR", "P3", "DIRECCION", 35, 12, 13));
+        state.breakerBoxes.put("BOX-B1-ALM", makeDeptBreakerBox("BOX-B1-ALM", "CC-ALMACEN", "B1", "ALMACEN", 19, 12, 13));
+        BreakerBox srvBox = new BreakerBox("BOX-B1-SRV", "CC-SERVIDORES", "B1", "SERVIDORES", 35, 1);
         srvBox.parentBoxId = "BOX-MAIN";
         srvBox.parentBreakerId = "b-B1";
         srvBox.breakers.put("b1", new BreakerSlot("b1", "UPS / Rack Principal", 21, "ON", 0, 2400));
@@ -332,9 +372,9 @@ public class ScenarioFactory {
         b1Pdu.connectOutlet("c5", "FW-01");
         state.pduUnits.put("PDU-B1-01", b1Pdu);
 
-        // Top IDF Rooms across P1, P2, P3: BreakerBox (32,2), PDU (U10, 1U) + UPS (U11-U12, 2U) inside Rack
+        // Top IDF Rooms across P1, P2, P3: BreakerBox (35,1), PDU (U10, 1U) + UPS (U11-U12, 2U) inside Rack
         for (String fl : List.of("P1", "P2", "P3")) {
-            BreakerBox idfBox = new BreakerBox("BOX-" + fl + "-IDF", "CC-IDF-" + fl, fl, "IDF-" + fl, 32, 2);
+            BreakerBox idfBox = new BreakerBox("BOX-" + fl + "-IDF", "CC-IDF-" + fl, fl, "IDF-" + fl, 35, 1);
             idfBox.parentBoxId = "BOX-MAIN";
             idfBox.parentBreakerId = "b-" + fl;
             idfBox.breakers.put("b1", new BreakerSlot("b1", "Switches IDF / UPS", 4, "ON", 0, 2400));
@@ -534,9 +574,9 @@ public class ScenarioFactory {
         BreakerBox box = new BreakerBox(boxId, label, floor, room, tx, ty);
         box.parentBoxId = "BOX-MAIN";
         box.parentBreakerId = "b-" + floor;
-        int[] rows = firstRowY == 10
-                ? new int[]{10, 12, 14, 18, 20, 22}
-                : new int[]{2, 4, 6, 10, 12, 14};
+        int[] rows = firstRowY == 13
+                ? new int[]{13, 15, 17, 24, 26, 28}
+                : new int[]{10, 12, 14, 18, 20, 22};
         for (int i = 0; i < rows.length; i++) {
             String sid = "b" + (i + 1);
             box.breakers.put(sid, new BreakerSlot(sid, "Circuito Fila " + (i + 1), rows[i], "ON", 0, 1800));

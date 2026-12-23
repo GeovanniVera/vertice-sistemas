@@ -8,51 +8,41 @@ import {
   UpsUnit,
   WorkstationDesk,
 } from '../../types/simulation';
+import floorPlanData from '../../data/floor_plan_39x34.json';
 
 export type Direction = 'down' | 'left' | 'right' | 'up';
 export type FloorId = 'B1' | 'P1' | 'P2' | 'P3';
 
 export const TILE_SIZE = 48;
-export const COLS = 33;
-export const ROWS = 27;
+export const COLS = floorPlanData.gridWidth;
+export const ROWS = floorPlanData.gridHeight;
 export const SPRITE_W = 64;
 export const SPRITE_H = 96;
 
+export interface CadFloorPlan {
+  '0': string[][];
+  '1': string[][];
+  '2': string[][];
+  '3': string[][];
+}
+
+export const FLOOR_CAD_LAYERS = floorPlanData.floors as Record<FloorId, CadFloorPlan>;
+
 export const FLOORS: { id: FloorId; label: string; leftRoom: string; rightRoom: string }[] = [
-  { id: 'B1', label: 'B1 · Sótano', leftRoom: 'ALMACÉN / TALLER', rightRoom: 'ENERGÍA / ISP (ONT)' },
-  { id: 'P1', label: 'P1 · Ventas / RH', leftRoom: 'VENTAS (17×17)', rightRoom: 'RECURSOS HUMANOS (17×17)' },
-  { id: 'P2', label: 'P2 · Contab. / TI', leftRoom: 'CONTABILIDAD (17×17)', rightRoom: 'OFICINA DE TI (17×17)' },
-  { id: 'P3', label: 'P3 · Oper. / Dir.', leftRoom: 'OPERACIONES (17×17)', rightRoom: 'DIRECCIÓN (17×17)' },
+  { id: 'B1', label: 'B1 · Sótano', leftRoom: 'ALMACÉN / TALLER / ISP', rightRoom: 'DESCARGA / SUBESTACIÓN' },
+  { id: 'P1', label: 'P1 · Ventas / RH', leftRoom: 'VENTAS / SOPORTE', rightRoom: 'RH / CAPACITACIÓN' },
+  { id: 'P2', label: 'P2 · Contab. / TI', leftRoom: 'CONTABILIDAD / AUDITORÍA', rightRoom: 'OFICINA DE TI / NOC' },
+  { id: 'P3', label: 'P3 · Oper. / Dir.', leftRoom: 'OPERACIONES / LOGÍSTICA', rightRoom: 'DIRECCIÓN / LEGAL' },
 ];
 
-export const getFloorRows = (floor: FloorId): number => (floor === 'B1' ? 27 : 25);
+export const getFloorRows = (_floor: FloorId): number => ROWS;
 
 export const buildFloorGrid = (floor: FloorId): number[][] => {
-  const rows = getFloorRows(floor);
-  return Array.from({ length: rows }, (_, r) =>
-    Array.from({ length: COLS }, (_, c) => {
-      if (r === 0 || r === rows - 1 || c === 0 || c === COLS - 1) return 1;
-      if (floor === 'B1') {
-        if (c === 16) {
-          if ((r >= 7 && r <= 9) || (r >= 20 && r <= 22)) return 4;
-          return 1;
-        }
-        if (r === 16) {
-          if ((c >= 7 && c <= 9) || (c >= 23 && c <= 25)) return 4;
-          return 1;
-        }
-        if (r === 8) return 4;
-        return 0;
-      }
-      if (r === 8) {
-        if (c === 1 || c === 31) return 4;
-        return 1;
-      }
-      if (r > 8 && c === 16) {
-        if (r >= 15 && r <= 17) return 4;
-        return 1;
-      }
-      if (r === 4 || (r > 8 && r === 16)) return 4;
+  const layer0 = FLOOR_CAD_LAYERS[floor]['0'];
+  return layer0.map((row) =>
+    row.map((cell) => {
+      if (cell === 'M' || cell === 'C' || cell === 'E') return 1;
+      if (cell === 'D') return 4;
       return 0;
     })
   );
@@ -73,19 +63,19 @@ export interface PcNode {
 }
 
 export const PC_NODES: PcNode[] = [
-  { deviceId: 'PC-VENTAS-01', shortLabel: 'VEN-01', tx: 2, ty: 10 },
-  { deviceId: 'PC-VENTAS-02', shortLabel: 'VEN-02', tx: 6, ty: 10 },
-  { deviceId: 'PC-VENTAS-03', shortLabel: 'VEN-03', tx: 2, ty: 22 },
-  { deviceId: 'PC-VENTAS-04', shortLabel: 'VEN-04', tx: 6, ty: 22 },
-  { deviceId: 'PC-TI-01', shortLabel: 'TI-01', tx: 18, ty: 10 },
+  { deviceId: 'PC-VENTAS-01', shortLabel: 'VEN-01', tx: 5, ty: 13 },
+  { deviceId: 'PC-VENTAS-02', shortLabel: 'VEN-02', tx: 7, ty: 13 },
+  { deviceId: 'PC-VENTAS-03', shortLabel: 'VEN-03', tx: 9, ty: 13 },
+  { deviceId: 'PC-VENTAS-04', shortLabel: 'VEN-04', tx: 11, ty: 13 },
+  { deviceId: 'PC-TI-01', shortLabel: 'TI-01', tx: 21, ty: 13 },
 ];
 
-export const RACK_NODE = { id: 'RACK-B1', shortLabel: 'RACK', tx: 24, ty: 21 };
-export const IDF_RACK_NODE = { shortLabel: 'IDF-RACK', tx: 14, ty: 4 };
+export const RACK_NODE = { id: 'RACK-B1', shortLabel: 'RACK', tx: 17, ty: 4 };
+export const IDF_RACK_NODE = { shortLabel: 'IDF-RACK', tx: 17, ty: 4 };
 export const IDF_RACKS = [IDF_RACK_NODE];
 
-export const WAREHOUSE_NODE = { tx: 4, ty: 4, label: 'ALMACÉN' };
-export const WORKBENCH_NODE = { tx: 10, ty: 4, label: 'TALLER' };
+export const WAREHOUSE_NODE = { tx: 9, ty: 15, label: 'ALMACÉN' };
+export const WORKBENCH_NODE = { tx: 17, ty: 15, label: 'TALLER' };
 
 export type InteractTarget =
   | { kind: 'pc'; deviceId: string; label: string }
@@ -115,7 +105,7 @@ export interface WorldInteractionState {
 }
 
 export function resolveSpawnPos(inv?: PlayerInventory): { x: number; y: number } {
-  if (!inv) return { x: 24.5, y: 13.5 };
+  if (!inv) return { x: 19.5, y: 10.0 };
   const sx = Math.max(1.5, Math.min(COLS - 1.5, (inv.x / 100) * COLS));
   const sy = Math.max(1.5, Math.min(ROWS - 1.5, (inv.y / 100) * ROWS));
   const col = Math.floor(sx);
@@ -126,7 +116,7 @@ export function resolveSpawnPos(inv?: PlayerInventory): { x: number; y: number }
     tile === 2 ||
     (col === RACK_NODE.tx && row === RACK_NODE.ty) ||
     PC_NODES.some((pc) => col === pc.tx && row === pc.ty);
-  return blocked ? { x: 24.5, y: 13.5 } : { x: sx, y: sy };
+  return blocked ? { x: 19.5, y: 10.0 } : { x: sx, y: sy };
 }
 
 export function getPcNodesForFloor(
@@ -170,22 +160,18 @@ export function getIncompleteDesksForFloor(
 }
 
 export function isDepartmentFloor(floor: FloorId, tx: number, ty: number): string | null {
-  if (floor === 'B1') return null;
-  if (tx >= 1 && tx <= 15 && ty >= 9 && ty <= 23) {
-    return floor === 'P1' ? 'Ventas' : floor === 'P2' ? 'Contabilidad' : 'Operaciones';
-  }
-  if (tx >= 17 && tx <= 31 && ty >= 9 && ty <= 23) {
-    return floor === 'P1' ? 'RH' : floor === 'P2' ? 'TI' : 'Dirección';
-  }
-  return null;
+  const cell = FLOOR_CAD_LAYERS[floor]?.['3']?.[ty]?.[tx];
+  if (cell !== 'F') return null;
+  if (floor === 'B1') return 'Sótano';
+  const isLeft = tx < 19;
+  const isTop = ty < 20;
+  if (floor === 'P1') return isLeft ? (isTop ? 'Ventas' : 'Soporte') : (isTop ? 'RH' : 'Capacitación');
+  if (floor === 'P2') return isLeft ? (isTop ? 'Contabilidad' : 'Auditoría') : (isTop ? 'TI' : 'NOC');
+  return isLeft ? (isTop ? 'Operaciones' : 'Logística') : (isTop ? 'Dirección' : 'Legal');
 }
 
 export function isGridStationSlot(floor: FloorId, tx: number, ty: number): boolean {
-  const dept = isDepartmentFloor(floor, tx, ty);
-  if (!dept || ty === 16) return false;
-  const lx = tx >= 16 ? tx - 16 : tx;
-  const ly = ty - 8;
-  return lx % 2 === 0 && ly % 2 === 0;
+  return FLOOR_CAD_LAYERS[floor]?.['3']?.[ty]?.[tx] === 'F';
 }
 
 export function getAimedTile(px: number, py: number, dir: Direction): { tx: number; ty: number } {
@@ -299,13 +285,30 @@ export function findBestInteractable(
     if (fp.floor && fp.floor !== state.activeFloor) continue;
     const occ = Object.values(fp.ports || {}).filter((p) => Boolean(p.deviceId)).length;
     const isInstalled = fp.status === 'INSTALLED';
-    const suffix = isInstalled ? `${occ}/6` : fp.status;
-    const allowed = isInstalled ? (state.showConduitLayer || Boolean(state.pendingCable)) : state.placementMode;
-    const reqHint = isInstalled ? 'Requiere Lentes [1]+[V]' : 'Requiere Casco Obra [2]+[V]';
+    let label = '';
+    if (isInstalled) {
+      label = state.showConduitLayer || state.pendingCable
+        ? `[E] Faceplate ${fp.label} (${occ}/6)`
+        : `[E] ${fp.label} (Requiere Lentes [1]+[V])`;
+    } else if (!state.placementMode) {
+      label = `[E] ${fp.label} (Requiere Casco Obra [2]+[V])`;
+    } else if (fp.status === 'EMPTY_WALL') {
+      label = `[E] Abrir muro ${fp.label}`;
+    } else if (fp.status === 'CUT_OPEN') {
+      if (state.pendingCable?.fromKind === 'wall_trunk') {
+        label = state.pendingCable.faceplateId === fp.faceplateId
+          ? `[E] Soltar mazo UTP (${fp.label})`
+          : `[E] Sacar mazo UTP en ${fp.label}`;
+      } else {
+        label = `[E] Meter mazo UTP en ${fp.label}`;
+      }
+    } else {
+      label = `[E] Ponchar Faceplate ${fp.label}`;
+    }
     consider(fp.tx + 0.5, fp.ty + 0.5, {
       kind: 'faceplate',
       faceplateId: fp.faceplateId,
-      label: allowed ? `[E] Faceplate ${fp.label} (${suffix})` : `[E] ${fp.label} (${reqHint})`,
+      label,
     });
   }
 
@@ -349,7 +352,7 @@ export function findBestInteractable(
     });
   }
 
-  const elevY = state.activeFloor === 'B1' ? 8.5 : 16.5;
+  const elevY = 10.0;
   consider(0.5, elevY, {
     kind: 'elevator',
     label: `[E] Elevador (${state.activeFloor})`,
@@ -363,6 +366,9 @@ export interface InteractionHandlers {
   onOpenTerminal: (deviceId: string) => void;
   onOpenRack?: (floor: FloorId, rackId: string) => void;
   onOpenFaceplate?: (faceplateId: string) => void;
+  onPlayStepAnim?: (faceplateId: string, type: 'cortar' | 'jalar' | 'instalar', extraPayload?: Record<string, unknown>) => void;
+  onStartCable?: (cable: PendingCable) => void;
+  onClearCable?: () => void;
   onOpenBreakerBox: (boxId: string) => void;
   onOpenWarehouse: () => void;
   onOpenWorkbench: () => void;
@@ -390,15 +396,51 @@ export function executeInteraction(
   if (hit.kind === 'faceplate') {
     const fp = state.faceplates?.[hit.faceplateId];
     const isInstalled = fp?.status === 'INSTALLED';
-    if (isInstalled && !state.showConduitLayer && !state.pendingCable) {
-      handlers.onShowHint('Equipa [1] Lentes de Diagnóstico ([V]) para conectar cables Ethernet.');
+    if (isInstalled) {
+      if (!state.showConduitLayer && !state.pendingCable) {
+        handlers.onShowHint('Equipa [1] Lentes de Diagnóstico ([V]) para conectar cables Ethernet.');
+        return;
+      }
+      handlers.onOpenFaceplate?.(hit.faceplateId);
       return;
     }
-    if (!isInstalled && !state.placementMode) {
+    if (!state.placementMode) {
       handlers.onShowHint('Equipa [2] Casco de Obra ([V]) para abrir muros e instalar Faceplates.');
       return;
     }
-    handlers.onOpenFaceplate?.(hit.faceplateId);
+    if (!fp) return;
+    if (fp.status === 'EMPTY_WALL') {
+      handlers.onPlayStepAnim?.(fp.faceplateId, 'cortar');
+      return;
+    }
+    if (fp.status === 'CUT_OPEN') {
+      if (state.pendingCable?.fromKind === 'wall_trunk') {
+        if (state.pendingCable.faceplateId === fp.faceplateId) {
+          handlers.onClearCable?.();
+          return;
+        }
+        const srcFp = state.pendingCable.faceplateId ? state.faceplates?.[state.pendingCable.faceplateId] : null;
+        if (!srcFp || srcFp.role === fp.role) {
+          handlers.onShowHint('Saca el cable en una pared de salida del IDF/MDF (o viceversa).');
+          return;
+        }
+        handlers.onAction('CONNECT_WALL_TRUNK', {
+          fromFaceplateId: srcFp.faceplateId,
+          toFaceplateId: fp.faceplateId,
+        });
+        handlers.onClearCable?.();
+        handlers.onPlayStepAnim?.(fp.faceplateId, 'jalar', { skipAdvance: true });
+        return;
+      }
+      handlers.onStartCable?.({
+        fromKind: 'wall_trunk',
+        faceplateId: fp.faceplateId,
+        label: `Mazo UTP (${fp.label})`,
+      });
+      return;
+    }
+    // CABLE_PULLED or PUNCH_DOWN -> punch down & install directly
+    handlers.onPlayStepAnim?.(fp.faceplateId, 'instalar', { targetStatus: 'INSTALLED' });
     return;
   }
   if (hit.kind === 'breaker') {

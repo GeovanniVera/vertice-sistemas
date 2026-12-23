@@ -1,5 +1,6 @@
 import {
   COLS,
+  FLOOR_CAD_LAYERS,
   FLOOR_GRIDS,
   FLOORS,
   FloorId,
@@ -94,7 +95,7 @@ function drawAnimatedElevator(
   if (doorRatio < targetRatio) doorRatio = Math.min(targetRatio, doorRatio + speed * dt);
   else if (doorRatio > targetRatio) doorRatio = Math.max(targetRatio, doorRatio - speed * dt);
 
-  const elevTopRow = curFloor === 'B1' ? 7 : 15;
+  const elevTopRow = 9;
   const ex = 2;
   const ey = elevTopRow * TILE_SIZE + 2;
   const ew = TILE_SIZE - 4;
@@ -167,9 +168,44 @@ export function renderTilesAndRooms(
   const curRows = getFloorRows(curFloor);
   const curGrid = FLOOR_GRIDS[curFloor];
 
+  const layer0 = FLOOR_CAD_LAYERS[curFloor]['0'];
+  const layer3 = FLOOR_CAD_LAYERS[curFloor]['3'];
   for (let r = 0; r < curRows; r++) {
     for (let c = 0; c < COLS; c++) {
       drawCleanTile(ctx, curGrid[r][c], c, r, TILE_SIZE);
+      const x = c * TILE_SIZE;
+      const y = r * TILE_SIZE;
+      const c0 = layer0[r]?.[c] || '';
+      const c3 = layer3[r]?.[c] || '';
+      if (c0 === 'E') {
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
+        ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      } else if (c0 === 'N') {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+        ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+      }
+      if (c3 === 'H') {
+        ctx.fillStyle = 'rgba(120, 53, 15, 0.45)';
+        ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+        ctx.strokeStyle = '#d97706';
+        ctx.strokeRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+      } else if (c3 === 'L') {
+        ctx.fillStyle = 'rgba(124, 45, 18, 0.45)';
+        ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+        ctx.strokeStyle = '#ea580c';
+        ctx.strokeRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+      } else if (c3 === 'I') {
+        ctx.fillStyle = 'rgba(3, 105, 161, 0.45)';
+        ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+      } else if (c3 === 'S') {
+        ctx.fillStyle = 'rgba(20, 184, 166, 0.22)';
+        ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      } else if (c3 === 'R') {
+        ctx.fillStyle = 'rgba(20, 184, 166, 0.42)';
+        ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+      }
     }
   }
 
@@ -179,24 +215,16 @@ export function renderTilesAndRooms(
   ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
 
   if (curFloor === 'B1') {
-    ctx.fillText(floorMeta.leftRoom, 8.5 * TILE_SIZE, 1.4 * TILE_SIZE);
-    ctx.fillText(floorMeta.rightRoom, 24.5 * TILE_SIZE, 1.4 * TILE_SIZE);
-    ctx.fillText('MDF / SALA DE RACKS', 24.5 * TILE_SIZE, 17.4 * TILE_SIZE);
+    ctx.fillText('MDF / SALA DE SERVIDORES (B1)', 18 * TILE_SIZE, 1.3 * TILE_SIZE);
+    ctx.fillText(floorMeta.leftRoom, 11.5 * TILE_SIZE, 12.6 * TILE_SIZE);
+    ctx.fillText(floorMeta.rightRoom, 28 * TILE_SIZE, 12.6 * TILE_SIZE);
 
-    ctx.fillStyle = 'rgba(234, 179, 8, 0.2)';
-    ctx.fillRect(21 * TILE_SIZE + 4, 2 * TILE_SIZE + 4, TILE_SIZE * 2 - 8, TILE_SIZE - 8);
-    ctx.strokeStyle = '#eab308';
-    ctx.strokeRect(21 * TILE_SIZE + 4, 2 * TILE_SIZE + 4, TILE_SIZE * 2 - 8, TILE_SIZE - 8);
-    ctx.fillStyle = '#854d0e';
-    ctx.font = '700 9px monospace';
-    ctx.fillText('GEN-01 / UPS', 22 * TILE_SIZE, 2.55 * TILE_SIZE);
-
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
-    ctx.fillRect(27 * TILE_SIZE + 4, 2 * TILE_SIZE + 4, TILE_SIZE * 2 - 8, TILE_SIZE - 8);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.strokeRect(27 * TILE_SIZE + 4, 2 * TILE_SIZE + 4, TILE_SIZE * 2 - 8, TILE_SIZE - 8);
     ctx.fillStyle = '#0369a1';
-    ctx.fillText('ISP / ONT', 28 * TILE_SIZE, 2.55 * TILE_SIZE);
+    ctx.font = '700 9px monospace';
+    ctx.fillText('ISP / ONT', 4.5 * TILE_SIZE, 24.5 * TILE_SIZE);
+    ctx.fillStyle = '#0f766e';
+    ctx.fillText('ZONA DE DESCARGA', 29.5 * TILE_SIZE, 24.5 * TILE_SIZE);
+    ctx.fillText('VEHÍCULO ENTREGA', 28.5 * TILE_SIZE, 29.2 * TILE_SIZE);
 
     for (const bNode of [
       { ...WAREHOUSE_NODE, img: assets.wallImgs.WAREHOUSE_IMG, color: '#38bdf8' },
@@ -218,9 +246,9 @@ export function renderTilesAndRooms(
       ctx.fillText(bNode.label, nx + TILE_SIZE / 2, ny + TILE_SIZE - 4);
     }
   } else {
-    ctx.fillText(`SALA IDF — PISO ${curFloor} (33×9)`, 16.5 * TILE_SIZE, 1.35 * TILE_SIZE);
-    ctx.fillText(floorMeta.leftRoom, 8.5 * TILE_SIZE, 9.4 * TILE_SIZE);
-    ctx.fillText(floorMeta.rightRoom, 24.5 * TILE_SIZE, 9.4 * TILE_SIZE);
+    ctx.fillText(`SALA IDF — PISO ${curFloor}`, 18 * TILE_SIZE, 1.3 * TILE_SIZE);
+    ctx.fillText(floorMeta.leftRoom, 11.5 * TILE_SIZE, 12.6 * TILE_SIZE);
+    ctx.fillText(floorMeta.rightRoom, 27.5 * TILE_SIZE, 12.6 * TILE_SIZE);
   }
 
   drawAnimatedElevator(ctx, curFloor, elevatorDoorState);

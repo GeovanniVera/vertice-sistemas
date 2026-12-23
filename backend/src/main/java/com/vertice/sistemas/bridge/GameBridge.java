@@ -802,6 +802,41 @@ public class GameBridge {
                         state.tickCount, fp.label, portId, targetRackId, rackPortId, playerName));
                 yield new ActionResult(true, "Par aplicado: " + fp.label + ":" + portId + " ↔ " + targetRackId + ":" + rackPortId + ".", action);
             }
+            case "CONNECT_WALL_TRUNK" -> {
+                String fromId = str(payload, "fromFaceplateId");
+                String toId = str(payload, "toFaceplateId");
+                Faceplate fpA = state.faceplates.get(fromId);
+                Faceplate fpB = state.faceplates.get(toId);
+                if (fpA == null || fpB == null || fromId.equals(toId)) {
+                    yield new ActionResult(false, "Faceplate inválido para pasar mazo UTP.", action);
+                }
+                if (fpA.floor != null && fpB.floor != null && !fpA.floor.equals(fpB.floor)) {
+                    yield new ActionResult(false, "Ambos faceplates deben estar en el mismo piso (" + fpA.floor + ").", action);
+                }
+                if (fpA.role != null && fpA.role.equals(fpB.role)) {
+                    yield new ActionResult(false, "Conecta un faceplate de departamento con uno de salida en IDF/MDF.", action);
+                }
+                if ("EMPTY_WALL".equals(fpA.status) || "EMPTY_WALL".equals(fpB.status)) {
+                    yield new ActionResult(false, "Primero abre ambas paredes antes de pasar el cable.", action);
+                }
+                Faceplate deptFp = "department".equals(fpA.role) ? fpA : fpB;
+                Faceplate rackFp = "rack".equals(fpA.role) ? fpA : fpB;
+                for (int i = 1; i <= Faceplate.MAX_PORTS; i++) {
+                    String pid = "p" + i;
+                    FaceplatePort deptPort = deptFp.ports.get(pid);
+                    if (deptPort != null) {
+                        deptPort.trunkFaceplateId = rackFp.faceplateId;
+                        deptPort.trunkPortId = pid;
+                    }
+                }
+                if ("CUT_OPEN".equals(deptFp.status)) deptFp.status = "CABLE_PULLED";
+                if ("CUT_OPEN".equals(rackFp.status)) rackFp.status = "CABLE_PULLED";
+                networkEngine.tick(state);
+                monitoringEngine.tick(state);
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] Mazo UTP pasado: %s <-> %s (%s).",
+                        state.tickCount, deptFp.label, rackFp.label, playerName));
+                yield new ActionResult(true, "Mazo UTP conectado: " + deptFp.label + " ↔ " + rackFp.label + ". Poncha ambos lados.", action);
+            }
             case "CONNECT_DEVICE_FACEPLATE" -> {
                 String faceplateId = str(payload, "faceplateId");
                 String portId = str(payload, "portId");

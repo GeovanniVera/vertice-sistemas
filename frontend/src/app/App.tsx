@@ -298,9 +298,15 @@ export const App: React.FC = () => {
           pendingUsb={pendingUsb}
           onSelectUsb={handleSelectUsb}
           onClearUsb={handleClearUsb}
+          onStartCable={(c) => setPendingCable(c)}
           onCancelCable={handleCancelCable}
+          onPlayStepAnim={(fpId, type: OutletAnimType, extraPayload?: Record<string, unknown>) => {
+            seqRef.current += 1;
+            setPendingOutletAnim({ slotId: fpId, type, seq: seqRef.current, extraPayload });
+          }}
           onOutletAnimComplete={(faceplateId, type, extraPayload) => {
             setPendingOutletAnim(null);
+            if (extraPayload?.skipAdvance) return;
             if (extraPayload?.isNewWall) {
               sendAction('CREATE_FACEPLATE', {
                 tx: extraPayload.tx,

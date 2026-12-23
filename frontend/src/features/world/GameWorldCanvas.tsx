@@ -72,7 +72,9 @@ interface GameWorldCanvasProps {
   pendingOutletAnim?: PendingOutletAnim | null;
   pendingCable?: PendingCable | null;
   pendingUsb?: PendingUsb | null;
+  onStartCable?: (cable: PendingCable) => void;
   onCancelCable?: () => void;
+  onPlayStepAnim?: (faceplateId: string, type: OutletAnimType, extraPayload?: Record<string, unknown>) => void;
   onSelectUsb?: (usb: PendingUsb | null) => void;
   onClearUsb?: () => void;
   onOutletAnimComplete?: (slotId: string, type: OutletAnimType, extraPayload?: Record<string, unknown>) => void;
@@ -107,7 +109,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   pendingOutletAnim,
   pendingCable,
   pendingUsb,
+  onStartCable,
   onCancelCable,
+  onPlayStepAnim,
   onSelectUsb,
   onClearUsb,
   onOutletAnimComplete,
@@ -131,6 +135,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     playerSheet: null,
     pcSprite: null,
     rackSprite: null,
+    rackEmptySprite: null,
     wallImgs: {},
     animImgs: null,
   });
@@ -297,6 +302,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     onOpenRack,
     onOpenFaceplate,
     onOpenEmptyWall,
+    onPlayStepAnim,
+    onStartCable,
+    onCancelCable,
   });
   stateRef.current = {
     interactionState,
@@ -306,6 +314,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     onOpenRack,
     onOpenFaceplate,
     onOpenEmptyWall,
+    onPlayStepAnim,
+    onStartCable,
+    onCancelCable,
   };
 
   const showHint = (message: string) => {
@@ -324,6 +335,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       onOpenTerminal: current.onOpenTerminal,
       onOpenRack: current.onOpenRack,
       onOpenFaceplate: current.onOpenFaceplate,
+      onPlayStepAnim: current.onPlayStepAnim,
+      onStartCable: current.onStartCable,
+      onClearCable: current.onCancelCable,
       onOpenBreakerBox: (boxId) => setActiveBreakerBoxId(boxId),
       onOpenWarehouse: () => setWarehouseModalOpen(true),
       onOpenWorkbench: () => setWorkbenchModalOpen(true),
@@ -350,6 +364,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       playerSheet: loadImg('/sprites/player/inge-sheet.png'),
       pcSprite: loadImg('/sprites/infrastructure/pc_sprite_192x192.png'),
       rackSprite: loadImg('/sprites/infrastructure/rack_servidor_sprite_128x192.png'),
+      rackEmptySprite: loadImg('/sprites/infrastructure/rack_vacio_128x192.png'),
       wallImgs: {
         EMPTY_WALL: loadImg('/sprites/infrastructure/pared_1_muro.png'),
         CUT_OPEN: loadImg('/sprites/infrastructure/pared_2_hueco.png'),
@@ -359,6 +374,8 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         FP_VACIO: loadImg('/sprites/infrastructure/faceplate_6p_vacio.png'),
         FP_PARCIAL: loadImg('/sprites/infrastructure/faceplate_6p_parcial_f2.png'),
         LOSETA_LIBRE: loadImg('/sprites/infrastructure/loseta_libre_f1.png'),
+        LOSETA_RACK_LIBRE: loadImg('/sprites/infrastructure/loseta_rack_libre.png'),
+        LOSETA_RACK_SELECCION: loadImg('/sprites/infrastructure/loseta_rack_seleccion.png'),
         LOSETA_OCUPADA: loadImg('/sprites/infrastructure/loseta_ocupada.png'),
         LOSETA_SELECCION: loadImg('/sprites/infrastructure/loseta_seleccion_f1.png'),
         ELEV_CLOSED: loadImg('/sprites/elevator/elevador_cerrado_f1.png'),
@@ -596,7 +613,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
               Cable en mano: <strong>{pendingCable.label}</strong> —{' '}
               {pendingCable.mode === 'disconnecting'
                 ? 'acércate al dispositivo resaltado en amarillo para desconectarlo o conéctalo a otro puerto'
-                : 'camina al otro extremo para conectarlo'}
+                : pendingCable.fromKind === 'wall_trunk'
+                  ? 've a una pared abierta en IDF/MDF (o viceversa) y presiona [E] para sacar el cable'
+                  : 'camina al otro extremo para conectarlo'}
             </span>
             {onCancelCable && pendingCable.mode !== 'disconnecting' && (
               <button

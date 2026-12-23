@@ -290,7 +290,7 @@ export interface Faceplate {
 }
 
 export interface PendingCable {
-  fromKind: 'faceplate_port' | 'pc' | 'rack_faceplate_port' | 'patch_panel';
+  fromKind: 'faceplate_port' | 'pc' | 'rack_faceplate_port' | 'patch_panel' | 'wall_trunk';
   faceplateId?: string;
   portId?: string;
   deviceId?: string;

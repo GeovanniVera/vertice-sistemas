@@ -2,6 +2,7 @@ import { Faceplate } from '../../../types/simulation';
 import {
   COLS,
   Direction,
+  FLOOR_CAD_LAYERS,
   FloorId,
   getAimedTile,
   getFloorRows,
@@ -49,10 +50,20 @@ export function renderFaceplates(
     }
 
     if (state.placementMode && fp.status !== 'INSTALLED') {
+      const hasTrunkCable =
+        fp.status === 'CABLE_PULLED' ||
+        fp.status === 'PUNCH_DOWN' ||
+        Object.values(fp.ports || {}).some((pt) => Boolean(pt.trunkFaceplateId)) ||
+        (fp.role === 'rack' &&
+          Object.values(state.faceplates || {}).some(
+            (df) =>
+              df.role === 'department' &&
+              Object.values(df.ports || {}).some((pt) => pt.trunkFaceplateId === fp.faceplateId)
+          ));
       ctx.save();
-      ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+      ctx.fillStyle = hasTrunkCable ? 'rgba(250, 204, 21, 0.24)' : 'rgba(34, 197, 94, 0.22)';
       ctx.fillRect(fx + 2, fy + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-      ctx.strokeStyle = '#22c55e';
+      ctx.strokeStyle = hasTrunkCable ? '#facc15' : '#22c55e';
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 3]);
       ctx.strokeRect(fx + 3, fy + 3, TILE_SIZE - 6, TILE_SIZE - 6);
@@ -140,6 +151,31 @@ export function renderPlacementAndWorkstations(
           const img = isAimed ? selImg : libreImg;
           if (img && img.complete && img.naturalWidth > 0) {
             ctx.drawImage(img, c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+          }
+        }
+      }
+    }
+
+    // Highlight available Rack slots ('O' in CAD layer 3): green (free), blue (selected), red (occupied)
+    const layer3 = FLOOR_CAD_LAYERS[curFloor]?.['3'] || [];
+    const rackLibreImg = assets.wallImgs.LOSETA_RACK_LIBRE || libreImg;
+    const rackSelImg = assets.wallImgs.LOSETA_RACK_SELECCION || selImg;
+    const activeRackPositions = (curFloor === 'B1' ? [RACK_NODE] : IDF_RACKS).map((rk) => `${rk.tx},${rk.ty}`);
+    for (let r = 1; r < curRows - 1; r++) {
+      for (let c = 1; c < COLS - 1; c++) {
+        if (layer3[r]?.[c] !== 'O') continue;
+        const isRackOccupied = activeRackPositions.includes(`${c},${r}`);
+        const isAimed = c === aimed.tx && r === aimed.ty;
+        const rx = c * TILE_SIZE;
+        const ry = r * TILE_SIZE;
+        if (isRackOccupied) {
+          if (ocupadaImg && ocupadaImg.complete && ocupadaImg.naturalWidth > 0) {
+            ctx.drawImage(ocupadaImg, rx, ry, TILE_SIZE, TILE_SIZE);
+          }
+        } else {
+          const img = isAimed ? rackSelImg : rackLibreImg;
+          if (img && img.complete && img.naturalWidth > 0) {
+            ctx.drawImage(img, rx, ry, TILE_SIZE, TILE_SIZE);
           }
         }
       }
@@ -383,7 +419,15 @@ export function renderRacksAndPowerUnits(
     const dy = Math.round(ry + TILE_SIZE - drawH - 2);
 
     const rackId = (rackDrawNode as { id?: string }).id || `RACK-${curFloor}`;
-    const borderColor = resolveRackUplinkBorder(rackId);
+    const mountedInRack = Object.values(state.devices).filter(
+      (d) => d.rackId === rackId && d.mountingState === 'INSTALLED'
+    );
+    const isEmptyRack = mountedInRack.length === 0;
+    const chosenRackImg = isEmptyRack && assets.rackEmptySprite?.complete && assets.rackEmptySprite.naturalWidth > 0
+      ? assets.rackEmptySprite
+      : rackImg;
+
+    const borderColor = isEmptyRack ? null : resolveRackUplinkBorder(rackId);
     if (borderColor) {
       ctx.save();
       ctx.strokeStyle = borderColor;
@@ -394,15 +438,17 @@ export function renderRacksAndPowerUnits(
       ctx.restore();
     }
 
-    if (rackImg && rackImg.complete && rackImg.naturalWidth > 0) {
-      ctx.drawImage(rackImg, dx, dy, drawW, drawH);
+    if (chosenRackImg && chosenRackImg.complete && chosenRackImg.naturalWidth > 0) {
+      ctx.drawImage(chosenRackImg, dx, dy, drawW, drawH);
     } else {
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(dx, dy, drawW, drawH);
     }
 
-    ctx.fillStyle = anyServerUp ? '#4ade80' : '#ef4444';
-    ctx.fillRect(rx + TILE_SIZE - 10, ry + 4, 4, 4);
+    if (!isEmptyRack) {
+      ctx.fillStyle = anyServerUp ? '#4ade80' : '#ef4444';
+      ctx.fillRect(rx + TILE_SIZE - 10, ry + 4, 4, 4);
+    }
 
     ctx.font = '700 8px monospace';
     ctx.fillStyle = 'rgba(9,13,22,0.88)';

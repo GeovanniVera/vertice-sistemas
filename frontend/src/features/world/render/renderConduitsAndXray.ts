@@ -1,5 +1,6 @@
 import { Faceplate } from '../../../types/simulation';
 import {
+  FLOOR_CAD_LAYERS,
   FloorId,
   IDF_RACK_NODE,
   IDF_RACKS,
@@ -9,6 +10,47 @@ import {
   WorldInteractionState,
 } from '../interactions';
 import type { PcGridNode } from '../renderer';
+
+/**
+ * Finds the shortest orthogonal path between two tiles walking only through CAD conduit cells (e.g. 'Q' or 'J').
+ */
+function findGridConduitPath(
+  layerGrid: string[][],
+  conduitCode: string,
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number
+): Array<{ x: number; y: number }> | null {
+  const rows = layerGrid.length;
+  const cols = layerGrid[0]?.length || 0;
+  const key = (x: number, y: number) => `${x},${y}`;
+  const q: Array<Array<{ x: number; y: number }>> = [[{ x: sx, y: sy }]];
+  const visited = new Set<string>([key(sx, sy)]);
+  const dirs = [
+    [0, 1],
+    [0, -1],
+    [1, 0],
+    [-1, 0],
+  ];
+  while (q.length > 0) {
+    const path = q.shift()!;
+    const cur = path[path.length - 1];
+    if (cur.x === tx && cur.y === ty) return path;
+    for (const [dx, dy] of dirs) {
+      const nx = cur.x + dx;
+      const ny = cur.y + dy;
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+      const k = key(nx, ny);
+      if (visited.has(k)) continue;
+      const isTarget = nx === tx && ny === ty;
+      if (!isTarget && layerGrid[ny]?.[nx] !== conduitCode) continue;
+      visited.add(k);
+      q.push([...path, { x: nx, y: ny }]);
+    }
+  }
+  return null;
+}
 
 /**
  * Draws electrical conduits (when Electrician Kit is active) under PCs, racks, and player.
@@ -25,31 +67,99 @@ export function renderElectricalConduits(
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+
+  // Use CAD layer 1 ('J') internally for routing electrical lines without drawing raw guide squares
+  const layer1 = FLOOR_CAD_LAYERS[curFloor]?.['1'] || [];
   const boxesOnFloor = Object.values(state.breakerBoxes || {}).filter((b) => b.floor === curFloor);
   const focusedPcId = currentTarget?.kind === 'pc' ? currentTarget.deviceId : null;
   const focusedBoxId = currentTarget?.kind === 'breaker' ? currentTarget.boxId : null;
 
-  ctx.strokeStyle = 'rgba(217, 119, 6, 0.35)';
-  ctx.lineWidth = 3;
+  // Draw main/riser feeder lines: from BOX-MAIN on B1, or decorative corridor riser box on P1-P3
+  const mainBox = state.breakerBoxes?.['BOX-MAIN'];
+  const floorFeederId = `b-${curFloor}`;
+  const feederSlot = mainBox?.breakers?.[floorFeederId];
+  const floorFeederOn = !mainBox || (mainBox.mainSwitchOn && (!feederSlot || feederSlot.status === 'ON'));
+
+  let riserX = 0;
+  let riserY = 0;
+  if (curFloor === 'B1' && mainBox) {
+    riserX = mainBox.tx * TILE_SIZE + TILE_SIZE / 2;
+    riserY = mainBox.ty * TILE_SIZE + TILE_SIZE / 2;
+  } else {
+    // Decorative non-functional corridor riser box on P1/P2/P3 at (2, 9)
+    const rx = 2 * TILE_SIZE;
+    const ry = 9 * TILE_SIZE;
+    riserX = rx + TILE_SIZE / 2;
+    riserY = ry + TILE_SIZE / 2;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(rx + 9, ry + 7, TILE_SIZE - 18, TILE_SIZE - 14);
+    ctx.strokeStyle = floorFeederOn ? '#eab308' : '#ef4444';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx + 9, ry + 7, TILE_SIZE - 18, TILE_SIZE - 14);
+    ctx.fillStyle = floorFeederOn ? '#facc15' : '#ef4444';
+    ctx.font = '700 7px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('AC-' + curFloor, riserX, ry + TILE_SIZE - 9);
+  }
+
+  ctx.strokeStyle = floorFeederOn ? 'rgba(234, 179, 8, 0.5)' : 'rgba(239, 68, 68, 0.45)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash(floorFeederOn ? [] : [6, 4]);
   for (const box of boxesOnFloor) {
+    if (box.boxId === 'BOX-MAIN') continue;
     const bx = box.tx * TILE_SIZE + TILE_SIZE / 2;
     const by = box.ty * TILE_SIZE + TILE_SIZE / 2;
-    const wallPipeX = (box.tx - 0.5) * TILE_SIZE;
-    const maxRowY = Math.max(box.ty, ...Object.values(box.breakers || {}).map((s) => s.rowY));
     ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(wallPipeX, by);
-    ctx.lineTo(wallPipeX, (maxRowY + 1) * TILE_SIZE - 8);
+    ctx.moveTo(riserX, riserY);
+    ctx.lineTo(riserX, by);
+    ctx.lineTo(bx, by);
     ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Highlight all potential PC ('F') slots (gray square when empty) and draw their pre-wired J conduit lines
+  const layer3 = FLOOR_CAD_LAYERS[curFloor]?.['3'] || [];
+  const activePcSet = new Set(dynamicPcs.map((p) => `${p.tx},${p.ty}`));
+  for (let r = 0; r < layer3.length; r++) {
+    for (let c = 0; c < (layer3[r]?.length || 0); c++) {
+      if (layer3[r][c] !== 'F') continue;
+      if (activePcSet.has(`${c},${r}`)) continue;
+      const box = boxesOnFloor.find((b) => {
+        if (b.room.startsWith('IDF') || b.boxId === 'BOX-MAIN') return false;
+        const sameSide = (c >= 19) === (b.tx >= 20);
+        const sameHalf = curFloor !== 'B1' || (r >= 20) === (b.ty >= 20);
+        return sameSide && sameHalf;
+      });
+      if (box) {
+        const jPath = findGridConduitPath(layer1, 'J', box.tx, box.ty, c, r);
+        if (jPath && jPath.length >= 2) {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(jPath[0].x * TILE_SIZE + TILE_SIZE / 2, jPath[0].y * TILE_SIZE + TILE_SIZE / 2);
+          for (let k = 1; k < jPath.length; k++) {
+            ctx.lineTo(jPath[k].x * TILE_SIZE + TILE_SIZE / 2, jPath[k].y * TILE_SIZE + TILE_SIZE / 2);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.fillRect(c * TILE_SIZE + 8, r * TILE_SIZE + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(c * TILE_SIZE + 8, r * TILE_SIZE + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+    }
   }
 
   for (const pc of dynamicPcs) {
     const dev = state.devices[pc.deviceId];
     if (dev && dev.pduConnected === false) continue;
     const box = boxesOnFloor.find((b) => {
-      if (b.room.startsWith('IDF')) return false;
-      const sameSide = (pc.tx >= 16) === (b.tx >= 20);
-      const sameHalf = curFloor !== 'B1' || (pc.ty >= 16) === (b.ty >= 16);
+      if (b.room.startsWith('IDF') || b.boxId === 'BOX-MAIN') return false;
+      const sameSide = (pc.tx >= 19) === (b.tx >= 20);
+      const sameHalf = curFloor !== 'B1' || (pc.ty >= 20) === (b.ty >= 20);
       return sameSide && sameHalf;
     });
     if (!box) continue;
@@ -62,7 +172,6 @@ export function renderElectricalConduits(
 
     const bx = box.tx * TILE_SIZE + TILE_SIZE / 2;
     const by = box.ty * TILE_SIZE + TILE_SIZE / 2;
-    const wallPipeX = (box.tx - 0.5) * TILE_SIZE;
     const px = pc.tx * TILE_SIZE + TILE_SIZE / 2;
     const py = (pc.ty + 1) * TILE_SIZE - 6;
     const rowCorridorY = (pc.ty + 1) * TILE_SIZE - 2;
@@ -82,12 +191,17 @@ export function renderElectricalConduits(
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = isFocused ? 3 : 1.5;
     ctx.setLineDash(circuitOn && pcPowered ? [] : [5, 4]);
+    const jPath = findGridConduitPath(layer1, 'J', box.tx, box.ty, pc.tx, pc.ty);
     ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px, rowCorridorY);
-    ctx.lineTo(wallPipeX, rowCorridorY);
-    ctx.lineTo(wallPipeX, by);
-    ctx.lineTo(bx, by);
+    if (jPath && jPath.length >= 2) {
+      ctx.moveTo(jPath[0].x * TILE_SIZE + TILE_SIZE / 2, jPath[0].y * TILE_SIZE + TILE_SIZE / 2);
+      for (let k = 1; k < jPath.length; k++) {
+        ctx.lineTo(jPath[k].x * TILE_SIZE + TILE_SIZE / 2, jPath[k].y * TILE_SIZE + TILE_SIZE / 2);
+      }
+    } else {
+      ctx.moveTo(px, py);
+      ctx.lineTo(bx, by);
+    }
     ctx.stroke();
 
     if (isFocused) {
@@ -113,49 +227,85 @@ export function renderElectricalConduits(
   const targetBox = boxesOnFloor.find((b) => b.boxId === (isB1 ? 'BOX-B1-SRV' : `BOX-${curFloor}-IDF`));
   const ups = state.upsUnits?.[isB1 ? 'UPS-MDF-01' : `UPS-${curFloor}-IDF`];
   const rackTargets = isB1 ? [RACK_NODE] : IDF_RACKS;
-  if (targetBox && ups) {
+  if (targetBox) {
     const slot = targetBox.breakers?.['b1'];
-    const acOn = targetBox.mainSwitchOn && (!slot || slot.status === 'ON');
-    const upsFeeding = ups.status !== 'OFF' && ups.status !== 'FAULT';
+    const acOn = floorFeederOn && targetBox.mainSwitchOn && (!slot || slot.status === 'ON');
     const isFocused = focusedBoxId === targetBox.boxId || currentTarget?.kind === 'rack';
-
     const bx = targetBox.tx * TILE_SIZE + TILE_SIZE / 2;
     const by = targetBox.ty * TILE_SIZE + TILE_SIZE / 2;
-    const wallPipeX = (targetBox.tx - 0.5) * TILE_SIZE;
-    const ux = ups.tx * TILE_SIZE + TILE_SIZE / 2;
-    const uy = (ups.ty + 1) * TILE_SIZE - 4;
+    const spineX = 34 * TILE_SIZE + TILE_SIZE / 2;
 
+    // Draw pre-wired potential lines to all 3 rack rows (y = 2, 4, 6) in the exact same style as PC potential lines
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(spineX, by);
+    ctx.lineTo(spineX, 6 * TILE_SIZE + TILE_SIZE / 2);
+    for (const rackRow of [2, 4, 6]) {
+      const ry = rackRow * TILE_SIZE + TILE_SIZE / 2;
+      ctx.moveTo(spineX, ry);
+      ctx.lineTo(3 * TILE_SIZE + TILE_SIZE / 2, ry);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Draw live energized orthogonal line to active rack(s) along spineX (c=34) -> rack row
     ctx.strokeStyle = isFocused
       ? acOn
         ? '#eab308'
         : '#ef4444'
       : acOn
-        ? 'rgba(217, 119, 6, 0.42)'
-        : 'rgba(239, 68, 68, 0.38)';
+        ? 'rgba(217, 119, 6, 0.55)'
+        : 'rgba(239, 68, 68, 0.45)';
     ctx.lineWidth = isFocused ? 3 : 2;
     ctx.setLineDash(acOn ? [] : [5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(wallPipeX, by);
-    ctx.lineTo(wallPipeX, uy);
-    ctx.lineTo(ux, uy);
-    ctx.stroke();
-
-    ctx.strokeStyle = isFocused
-      ? upsFeeding
-        ? '#22c55e'
-        : '#ef4444'
-      : upsFeeding
-        ? 'rgba(34, 197, 94, 0.45)'
-        : 'rgba(239, 68, 68, 0.38)';
-    ctx.setLineDash(upsFeeding ? [] : [5, 4]);
     for (const rackTarget of rackTargets) {
       const rx = rackTarget.tx * TILE_SIZE + TILE_SIZE / 2;
-      const ry = (rackTarget.ty + 1) * TILE_SIZE - 4;
+      const ry = rackTarget.ty * TILE_SIZE + TILE_SIZE / 2;
       ctx.beginPath();
-      ctx.moveTo(ux, uy);
+      ctx.moveTo(bx, by);
+      ctx.lineTo(spineX, by);
+      ctx.lineTo(spineX, ry);
       ctx.lineTo(rx, ry);
       ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Mark potential empty rack slots ('O') in gray
+    const activeRackSet = new Set(rackTargets.map((rk) => `${rk.tx},${rk.ty}`));
+    for (const rackRow of [2, 4, 6]) {
+      for (let c = 3; c <= 33; c++) {
+        if (layer3[rackRow]?.[c] !== 'O' || activeRackSet.has(`${c},${rackRow}`)) continue;
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.fillRect(c * TILE_SIZE + 8, rackRow * TILE_SIZE + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(c * TILE_SIZE + 8, rackRow * TILE_SIZE + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+      }
+    }
+
+    if (ups && ups.tx >= 0 && ups.ty >= 0) {
+      const upsFeeding = ups.status !== 'OFF' && ups.status !== 'FAULT';
+      const ux = ups.tx * TILE_SIZE + TILE_SIZE / 2;
+      const uy = (ups.ty + 1) * TILE_SIZE - 4;
+      ctx.strokeStyle = isFocused
+        ? upsFeeding
+          ? '#22c55e'
+          : '#ef4444'
+        : upsFeeding
+          ? 'rgba(34, 197, 94, 0.45)'
+          : 'rgba(239, 68, 68, 0.38)';
+      ctx.setLineDash(upsFeeding ? [] : [5, 4]);
+      for (const rackTarget of rackTargets) {
+        const rx = rackTarget.tx * TILE_SIZE + TILE_SIZE / 2;
+        const ry = (rackTarget.ty + 1) * TILE_SIZE - 4;
+        ctx.beginPath();
+        ctx.moveTo(ux, uy);
+        ctx.lineTo(rx, ry);
+        ctx.stroke();
+      }
     }
   }
   ctx.restore();
@@ -172,32 +322,12 @@ export function renderXrayNetworkLayer(
   currentTarget: InteractTarget | null,
   state: WorldInteractionState
 ): void {
-  if (!state.showConduitLayer) return;
+  if (!state.showConduitLayer && !state.placementMode) return;
+
+  // Use CAD layer 2 ('Q') internally for routing cables without drawing raw guide squares
+  const layer2 = FLOOR_CAD_LAYERS[curFloor]?.['2'] || [];
 
   ctx.save();
-  if (curFloor !== 'B1') {
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.25)';
-    ctx.lineWidth = 4;
-    for (const railCol of [1, 17]) {
-      const rx = railCol * TILE_SIZE + TILE_SIZE / 2;
-      const endX = (railCol === 1 ? 14 : 30) * TILE_SIZE + TILE_SIZE / 2;
-      ctx.beginPath();
-      ctx.moveTo(rx, 9.5 * TILE_SIZE);
-      ctx.lineTo(endX, 9.5 * TILE_SIZE);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(rx, 9.5 * TILE_SIZE);
-      ctx.lineTo(rx, 21.5 * TILE_SIZE);
-      ctx.stroke();
-      for (const rowY of [11.5, 13.5, 19.5, 21.5]) {
-        ctx.beginPath();
-        ctx.moveTo(rx, rowY * TILE_SIZE);
-        ctx.lineTo(endX, rowY * TILE_SIZE);
-        ctx.stroke();
-      }
-    }
-  }
-
   const focusedPcId = currentTarget?.kind === 'pc' ? currentTarget.deviceId : null;
   const focusedFpId = currentTarget?.kind === 'faceplate' ? currentTarget.faceplateId : null;
 
@@ -236,11 +366,11 @@ export function renderXrayNetworkLayer(
         ctx.strokeStyle = anyPortLinkUp
           ? isTrunkFocused
             ? '#22c55e'
-            : 'rgba(34, 197, 94, 0.4)'
+            : 'rgba(34, 197, 94, 0.65)'
           : isTrunkFocused
-            ? '#94a3b8'
-            : 'rgba(148, 163, 184, 0.38)';
-        ctx.lineWidth = isTrunkFocused ? 3 : 1.75;
+            ? '#4ade80'
+            : 'rgba(34, 197, 94, 0.45)';
+        ctx.lineWidth = isTrunkFocused ? 3 : 2;
         ctx.setLineDash([6, 4]);
         ctx.beginPath();
         ctx.moveTo(fx, fy);
@@ -249,6 +379,8 @@ export function renderXrayNetworkLayer(
         ctx.restore();
       }
     }
+
+    if (!state.showConduitLayer) continue;
 
     for (const pt of ports) {
       if (!pt.deviceId) continue;
@@ -268,10 +400,6 @@ export function renderXrayNetworkLayer(
       const linkUp = dev?.interfaces?.eth0?.linkUp;
       const isFocused = focusedPcId === pcNode.deviceId || focusedFpId === fp.faceplateId;
 
-      const rowCorridorY = (pcNode.ty - 1) * TILE_SIZE + TILE_SIZE / 2;
-      const wallRailX = (pcNode.tx >= 16 ? 17 : 1) * TILE_SIZE + TILE_SIZE / 2;
-      const wallRailY = (fp.ty + 1) * TILE_SIZE + TILE_SIZE / 2;
-
       ctx.strokeStyle = isFocused
         ? pt.cableHealth <= 0
           ? '#ef4444'
@@ -280,21 +408,21 @@ export function renderXrayNetworkLayer(
             : '#f59e0b'
         : 'rgba(148, 163, 184, 0.22)';
       ctx.lineWidth = isFocused ? 3 : 1.5;
+      const qPath = findGridConduitPath(layer2, 'Q', fp.tx, fp.ty, pcNode.tx, pcNode.ty);
       ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px, rowCorridorY);
-      if (Math.abs(pcNode.ty - fp.ty) <= 2) {
-        ctx.lineTo(fx, rowCorridorY);
-        ctx.lineTo(fx, fy);
+      if (qPath && qPath.length >= 2) {
+        ctx.moveTo(qPath[0].x * TILE_SIZE + TILE_SIZE / 2, qPath[0].y * TILE_SIZE + TILE_SIZE / 2);
+        for (let k = 1; k < qPath.length; k++) {
+          ctx.lineTo(qPath[k].x * TILE_SIZE + TILE_SIZE / 2, qPath[k].y * TILE_SIZE + TILE_SIZE / 2);
+        }
       } else {
-        ctx.lineTo(wallRailX, rowCorridorY);
-        ctx.lineTo(wallRailX, wallRailY);
-        ctx.lineTo(fx, wallRailY);
+        ctx.moveTo(px, py);
         ctx.lineTo(fx, fy);
       }
       ctx.stroke();
 
       if (isFocused) {
+        const rowCorridorY = (pcNode.ty - 1) * TILE_SIZE + TILE_SIZE / 2;
         ctx.fillStyle = pt.cableHealth <= 0 ? '#ef4444' : linkUp ? '#38bdf8' : '#f59e0b';
         ctx.beginPath();
         ctx.arc(px, py, 4, 0, Math.PI * 2);

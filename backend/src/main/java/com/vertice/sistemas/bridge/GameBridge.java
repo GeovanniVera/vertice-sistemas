@@ -1562,20 +1562,82 @@ public class GameBridge {
                 if (trace == null || !state.workbench.partsTraySerials.contains(serial)) {
                     yield new ActionResult(false, "Coloca la pieza " + serial + " en la bandeja de la mesa primero.", action);
                 }
+                String requestedSlot = str(payload, "targetSlot");
+                String targetSlot = !requestedSlot.isBlank() ? requestedSlot : trace.slot;
+                if ("ram".equals(trace.slot) && requestedSlot.isBlank()) {
+                    if (!dev.components.containsKey("ram1") && !dev.components.containsKey("ram")) targetSlot = "ram1";
+                    else if (!dev.components.containsKey("ram2")) targetSlot = "ram2";
+                    else if (!dev.components.containsKey("ram3")) targetSlot = "ram3";
+                    else if (!dev.components.containsKey("ram4")) targetSlot = "ram4";
+                    else targetSlot = "ram1";
+                } else if ("psu".equals(trace.slot) && requestedSlot.isBlank() && ("server".equals(dev.type) || "nas".equals(dev.type))) {
+                    targetSlot = !dev.components.containsKey("psuA") ? "psuA" : "psuB";
+                }
+                String check = hardwareEngine.canInstallComponent(dev, targetSlot);
+                if (!"OK".equals(check)) {
+                    yield new ActionResult(false, check, action);
+                }
                 state.workbench.partsTraySerials.remove(serial);
-                dev.components.put(trace.slot, new HardwareComponent(trace.slot, serial, trace.name, 100, trace.capacityValue));
+                dev.components.put(targetSlot, new HardwareComponent(targetSlot, serial, trace.name, 100, trace.capacityValue));
                 if ("ram".equals(trace.slot)) {
-                    dev.ramTotalMb = Math.max(dev.ramTotalMb, trace.capacityValue);
-                } else if ("disk".equals(trace.slot)) {
-                    dev.diskTotalGb = Math.max(dev.diskTotalGb, trace.capacityValue);
-                } else if ("nic".equals(trace.slot)) {
+                    int totalRam = dev.components.values().stream()
+                            .filter(c -> c.slot != null && c.slot.startsWith("ram") && c.health > 0)
+                            .mapToInt(c -> c.capacityValue)
+                            .sum();
+                    dev.ramTotalMb = Math.max(dev.ramTotalMb, totalRam);
+                } else if ("disk".equals(trace.slot) || "ssd_nvme".equals(trace.slot)) {
+                    int totalDisk = dev.components.values().stream()
+                            .filter(c -> ("disk".equals(c.slot) || "ssd_nvme".equals(c.slot)) && c.health > 0)
+                            .mapToInt(c -> c.capacityValue)
+                            .sum();
+                    dev.diskTotalGb = Math.max(dev.diskTotalGb, totalDisk);
+                } else if ("cmosBattery".equals(targetSlot)) {
+                    dev.bios.cmosBatteryOk = true;
+                } else if ("nic".equals(targetSlot)) {
                     dev.interfaces.putIfAbsent("eth0", new NetInterface("eth0",
                             String.format("02:00:00:99:00:%02x", state.devices.size()), null, null, null));
                 }
-                storeInventoryEngine.recordAssetEvent(state, serial, "INSTALLED", playerName, targetDevId, "Instalado en mesa de ensamblaje");
-                MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s (%s) instalado en %s por %s.",
-                        state.tickCount, trace.name, serial, targetDevId, playerName));
-                yield new ActionResult(true, trace.name + " instalado en " + targetDevId + ".", action);
+                storeInventoryEngine.recordAssetEvent(state, serial, "INSTALLED", playerName, targetDevId, "Instalado en " + targetSlot);
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s (%s) instalado en %s [%s] por %s.",
+                        state.tickCount, trace.name, serial, targetDevId, targetSlot, playerName));
+                yield new ActionResult(true, trace.name + " instalado en " + targetDevId + " (" + targetSlot + ").", action);
+            }
+            case "REMOVE_WORKBENCH_PART" -> {
+                String slot = str(payload, "slot");
+                String targetDevId = state.workbench.assemblySlotDeviceId;
+                if (targetDevId == null) {
+                    yield new ActionResult(false, "No hay ningún equipo en la mesa de ensamblaje.", action);
+                }
+                DeviceState dev = state.devices.get(targetDevId);
+                if (dev == null) yield new ActionResult(false, "Equipo no encontrado.", action);
+                String check = hardwareEngine.canRemoveComponent(dev, slot);
+                if (!"OK".equals(check)) {
+                    yield new ActionResult(false, check, action);
+                }
+                HardwareComponent removed = dev.components.remove(slot);
+                if (removed != null && removed.serial != null && !removed.serial.isBlank()) {
+                    if (!state.workbench.partsTraySerials.contains(removed.serial)) {
+                        state.workbench.partsTraySerials.add(removed.serial);
+                    }
+                    storeInventoryEngine.recordAssetEvent(state, removed.serial, "STAGED_WORKBENCH", playerName,
+                            "Mesa de Ensamblaje (B1)", "Desmontado de " + targetDevId + " (" + slot + ")");
+                }
+                if (slot.startsWith("ram")) {
+                    dev.ramTotalMb = dev.components.values().stream()
+                            .filter(c -> c.slot != null && c.slot.startsWith("ram") && c.health > 0)
+                            .mapToInt(c -> c.capacityValue)
+                            .sum();
+                } else if ("disk".equals(slot) || "ssd_nvme".equals(slot)) {
+                    dev.diskTotalGb = dev.components.values().stream()
+                            .filter(c -> ("disk".equals(c.slot) || "ssd_nvme".equals(c.slot)) && c.health > 0)
+                            .mapToInt(c -> c.capacityValue)
+                            .sum();
+                } else if ("cmosBattery".equals(slot)) {
+                    dev.bios.cmosBatteryOk = false;
+                }
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s desmontó %s de %s.",
+                        state.tickCount, playerName, slot, targetDevId));
+                yield new ActionResult(true, "Componente " + slot + " desmontado a la bandeja.", action);
             }
             case "TOGGLE_MAIN_SWITCH" -> {
                 String boxId = str(payload, "boxId");

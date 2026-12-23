@@ -12,15 +12,37 @@ interface WorkbenchModalProps {
   onClose: () => void;
 }
 
-const REQUIRED_PC_SLOTS = [
-  { slot: 'motherboard', label: 'Placa Base' },
-  { slot: 'cpu', label: 'CPU' },
-  { slot: 'coolingFan', label: 'Ventilador' },
-  { slot: 'ram', label: 'RAM' },
-  { slot: 'disk', label: 'SSD' },
-  { slot: 'psu', label: 'Fuente PSU' },
-  { slot: 'nic', label: 'NIC Red' },
-  { slot: 'gpu', label: 'Tarjeta Video' },
+const TREE_LEVELS = [
+  {
+    level: 1,
+    title: 'NIVEL 1 · FIJOS AL GABINETE / CHASIS',
+    slots: [
+      { slot: 'motherboard', label: 'Placa Base ATX', parent: null },
+      { slot: 'psu', label: 'Fuente PSU', parent: null },
+      { slot: 'disk', label: 'Disco SATA (Trasero)', parent: null },
+    ],
+  },
+  {
+    level: 2,
+    title: 'NIVEL 2/3 · SOCKETS Y PIEZAS EN PLACA MADRE',
+    slots: [
+      { slot: 'cpu', label: 'CPU (Socket)', parent: 'motherboard' },
+      { slot: 'ram1', label: 'RAM Slot 1', parent: 'motherboard', fallback: 'ram' },
+      { slot: 'ram2', label: 'RAM Slot 2', parent: 'motherboard' },
+      { slot: 'ram3', label: 'RAM Slot 3', parent: 'motherboard' },
+      { slot: 'ram4', label: 'RAM Slot 4', parent: 'motherboard' },
+      { slot: 'ssd_nvme', label: 'M.2 NVMe', parent: 'motherboard' },
+      { slot: 'nic', label: 'NIC PCIe', parent: 'motherboard' },
+      { slot: 'wifi', label: 'Wi-Fi PCIe', parent: 'motherboard' },
+      { slot: 'gpu', label: 'GPU PCIe', parent: 'motherboard' },
+      { slot: 'cmosBattery', label: 'Pila CMOS CR2032', parent: 'motherboard' },
+    ],
+  },
+  {
+    level: 4,
+    title: 'NIVEL 4 · SOBRE PROCESADOR',
+    slots: [{ slot: 'coolingFan', label: 'Ventilador CPU', parent: 'cpu' }],
+  },
 ];
 
 export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
@@ -121,30 +143,112 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
               )}
             </div>
 
-            {mountedDev && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-                {REQUIRED_PC_SLOTS.map((req) => {
-                  const comp = mountedDev.components?.[req.slot];
-                  const ok = Boolean(comp && comp.health > 0);
-                  return (
-                    <span
-                      key={req.slot}
-                      className="mm-mono"
-                      style={{
-                        fontSize: '0.69rem',
-                        padding: '3px 7px',
-                        borderRadius: 4,
-                        background: ok ? 'rgba(34, 197, 94, 0.14)' : 'rgba(239, 68, 68, 0.14)',
-                        border: `1px solid ${ok ? 'rgba(34, 197, 94, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
-                        color: ok ? '#4ade80' : '#fca5a5',
-                      }}
-                    >
-                      {req.label}: {ok ? 'OK' : 'Falta'}
+            {mountedDev && (() => {
+              const comps = mountedDev.components || {};
+              const devTypeStr = String(mountedDev.type);
+              const isRackHost = devTypeStr === 'server' || devTypeStr === 'nas';
+              const totalWatts =
+                (devTypeStr === 'server' ? 35 : devTypeStr === 'nas' ? 25 : 15) +
+                Object.values(comps).reduce((acc, c) => acc + (c && c.health > 0 ? c.watts || 0 : 0), 0);
+              const psuCap = isRackHost
+                ? Math.max(comps.psuA?.capacityValue || 0, comps.psuB?.capacityValue || 0, comps.psu?.capacityValue || 0)
+                : comps.psu?.capacityValue || 0;
+              const psuOverload = psuCap > 0 && totalWatts > psuCap;
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
+                  <div
+                    className="mm-mono"
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '0.72rem',
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      background: psuOverload ? 'rgba(239, 68, 68, 0.16)' : 'rgba(15, 23, 42, 0.7)',
+                      border: `1px solid ${psuOverload ? '#ef4444' : '#334155'}`,
+                      color: psuOverload ? '#fca5a5' : '#cbd5e1',
+                    }}
+                  >
+                    <span>NIVEL 0 · CHASIS: {mountedDev.type.toUpperCase()}</span>
+                    <span>
+                      Consumo real: <strong style={{ color: psuOverload ? '#f87171' : '#38bdf8' }}>{totalWatts}W</strong> / PSU{' '}
+                      <strong>{psuCap > 0 ? `${psuCap}W` : 'Sin fuente'}</strong>
+                      {isRackHost && (comps.psuA || comps.psuB) ? ' (Redundante A/B)' : ''}
                     </span>
-                  );
-                })}
-              </div>
-            )}
+                  </div>
+
+                  {TREE_LEVELS.map((lvl) => {
+                    const levelSlots =
+                      lvl.level === 1 && isRackHost
+                        ? [
+                            { slot: 'motherboard', label: 'Placa Base Servidor', parent: null },
+                            { slot: 'psuA', label: 'Fuente PSU-A (Hot-Swap)', parent: null, fallback: 'psu' },
+                            { slot: 'psuB', label: 'Fuente PSU-B (Hot-Swap)', parent: null },
+                          ]
+                        : lvl.slots;
+                    return (
+                      <div key={lvl.level} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div className="mm-mono" style={{ fontSize: '0.67rem', color: '#94a3b8' }}>
+                          {lvl.title}
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {levelSlots.map((req) => {
+                            const actualKey = comps[req.slot] ? req.slot : req.fallback && comps[req.fallback] ? req.fallback : req.slot;
+                            const comp = comps[actualKey];
+                            const parentOk = !req.parent || Boolean(comps[req.parent] && comps[req.parent].health > 0);
+                            const ok = Boolean(comp && comp.health > 0);
+                            const hasChild = Object.values(comps).some(
+                              (c) => c && c.slot !== actualKey && c.parentSlot === actualKey
+                            );
+                            return (
+                              <div
+                                key={req.slot}
+                                className="mm-mono"
+                                style={{
+                                  fontSize: '0.68rem',
+                                  padding: '4px 7px',
+                                  borderRadius: 5,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  background: !parentOk
+                                    ? 'rgba(30, 41, 59, 0.45)'
+                                    : ok
+                                      ? 'rgba(34, 197, 94, 0.14)'
+                                      : 'rgba(239, 68, 68, 0.12)',
+                                  border: `1px solid ${
+                                    !parentOk ? '#334155' : ok ? 'rgba(34, 197, 94, 0.4)' : 'rgba(239, 68, 68, 0.35)'
+                                  }`,
+                                  color: !parentOk ? '#64748b' : ok ? '#4ade80' : '#fca5a5',
+                                }}
+                              >
+                                <span>
+                                  {req.label}:{' '}
+                                  {!parentOk
+                                    ? `Bloqueado (${req.parent})`
+                                    : ok
+                                      ? `${comp!.watts ? `${comp!.watts}W` : 'OK'}`
+                                      : 'Vacío'}
+                                </span>
+                                {ok && !hasChild && !mountedDev.powered && (
+                                  <button
+                                    className="btn-secondary mm-mono"
+                                    style={{ fontSize: '0.62rem', padding: '1px 5px' }}
+                                    onClick={() => onAction('REMOVE_WORKBENCH_PART', { slot: actualKey })}
+                                  >
+                                    Retirar
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Parts Tray */}

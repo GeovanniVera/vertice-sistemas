@@ -501,9 +501,37 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
             </div>
           )}
 
+          {(() => {
+            const comps = device.components || {};
+            const hasMobo = Boolean(comps.motherboard && comps.motherboard.health > 0);
+            const hasCpu = hasMobo && Boolean(comps.cpu && comps.cpu.health > 0);
+            const hasFan = hasCpu && Boolean(comps.coolingFan && comps.coolingFan.health > 0);
+            const totalWatts =
+              15 +
+              Object.values(comps).reduce((acc, c) => acc + (c && c.health > 0 ? c.watts || 0 : 0), 0);
+            const psuCap = comps.psu?.capacityValue || 0;
+            return (
+              <div className="mm-mono" style={{ fontSize: '0.68rem', color: '#94a3b8', marginBottom: 6, display: 'flex', justifyContent: 'space-between' }}>
+                <span>Árbol: Chasis → {hasMobo ? 'Mobo' : 'Sin Mobo'} → {hasCpu ? 'CPU' : 'Sin CPU'} → {hasFan ? 'Fan' : 'Sin Fan'}</span>
+                <span style={{ color: psuCap > 0 && totalWatts > psuCap ? '#f87171' : '#38bdf8' }}>
+                  {totalWatts}W / {psuCap > 0 ? `${psuCap}W` : 'Sin PSU'}
+                </span>
+              </div>
+            );
+          })()}
+
           <svg className="opti-chassis" viewBox="18 4 284 372" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
             <rect x="20" y="6" width="280" height="368" rx="12" fill="#0b0f16" stroke="#334155" strokeWidth="2" />
-            <rect x="34" y="18" width="252" height="262" rx="6" fill="#10211d" stroke="#1e3f35" />
+            <rect
+              x="34"
+              y="18"
+              width="252"
+              height="262"
+              rx="6"
+              fill={device.components?.motherboard ? '#10211d' : '#090d13'}
+              stroke={device.components?.motherboard ? '#1e3f35' : '#1e293b'}
+              strokeDasharray={device.components?.motherboard ? undefined : '5 4'}
+            />
 
             {/* Motherboard */}
             <g
@@ -515,101 +543,163 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
               <rect className="opti-ring" x="38" y="22" width="244" height="254" rx="5" fill="transparent" stroke="transparent" />
             </g>
 
-            {/* CPU + Cooler */}
-            <g
-              className={`opti-comp${resolvedSelectedKey === 'cpu' ? ' selected' : ''}${
-                (device.components?.cpu?.health ?? 100) <= 0 ? ' dead' : ''
-              }`}
-              onClick={() => setSelectedSlot('cpu')}
-            >
-              <rect className="opti-ring" x="50" y="36" width="84" height="84" rx="6" fill="#1f2937" stroke="#374151" />
-              <circle cx="92" cy="78" r="30" fill="#0a0e14" />
-              <FanBlades cx={92} cy={78} r={26} spinning={fanOn} />
-              <text x="92" y="114" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#cbd5e1">
-                CPU
-              </text>
-            </g>
-
-            {/* 4 DDR4 RAM Slots */}
-            {[1, 2, 3, 4].map((n, i) => {
-              const slotKey = device.components?.[`ram${n}`] ? `ram${n}` : 'ram';
-              const comp = device.components?.[slotKey];
-              const isSel = selectedSlot === `ram${n}` || (resolvedSelectedKey === 'ram' && selectedSlot === 'ram');
-              return (
+            {device.components?.motherboard && (
+              <>
+                {/* CPU + Cooler (Level 3 + Level 4) */}
                 <g
-                  key={n}
-                  className={`opti-comp${isSel ? ' selected' : ''}${(comp?.health ?? 100) <= 0 ? ' dead' : ''}`}
-                  onClick={() => setSelectedSlot(device.components?.[`ram${n}`] ? `ram${n}` : 'ram')}
+                  className={`opti-comp${resolvedSelectedKey === 'cpu' ? ' selected' : ''}${
+                    (device.components?.cpu?.health ?? 100) <= 0 ? ' dead' : ''
+                  }`}
+                  onClick={() => setSelectedSlot('cpu')}
                 >
                   <rect
                     className="opti-ring"
-                    x={156 + i * 24}
+                    x="50"
                     y="36"
-                    width="18"
+                    width="84"
                     height="84"
-                    rx="3"
-                    fill="#17202e"
-                    stroke="#3b4b63"
+                    rx="6"
+                    fill={device.components?.cpu ? '#1f2937' : '#0b1018'}
+                    stroke="#374151"
+                    strokeDasharray={device.components?.cpu ? undefined : '4 3'}
                   />
-                  <rect x={159 + i * 24} y="42" width="12" height="10" rx="1" fill="#eab308" />
-                  <text x={165 + i * 24} y="114" textAnchor="middle" fontFamily="monospace" fontSize="6.5" fill="#cbd5e1">
-                    R{n}
+                  {device.components?.cpu && (
+                    <>
+                      <circle cx="92" cy="78" r="30" fill="#0a0e14" />
+                      {device.components?.coolingFan && <FanBlades cx={92} cy={78} r={26} spinning={fanOn} />}
+                    </>
+                  )}
+                  <text x="92" y="114" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#cbd5e1">
+                    {device.components?.cpu ? (device.components?.coolingFan ? 'CPU+FAN' : 'CPU') : 'SOCKET CPU'}
                   </text>
                 </g>
-              );
-            })}
 
-            {/* SSD NVMe M.2 */}
-            <g
-              className={`opti-comp${resolvedSelectedKey === 'disk' ? ' selected' : ''}${
-                (device.components?.disk?.health ?? 100) <= 0 ? ' dead' : ''
-              }`}
-              onClick={() => setSelectedSlot('disk')}
-            >
-              <rect className="opti-ring" x="50" y="138" width="90" height="24" rx="3" fill="#1e293b" stroke="#475569" />
-              <text x="95" y="153" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#93c5fd">
-                NVMe M.2
-              </text>
-            </g>
+                {/* 4 DDR4 RAM Slots */}
+                {[1, 2, 3, 4].map((n, i) => {
+                  const slotKey = device.components?.[`ram${n}`] ? `ram${n}` : n === 1 && device.components?.ram ? 'ram' : `ram${n}`;
+                  const comp = device.components?.[slotKey];
+                  const isSel = selectedSlot === `ram${n}` || (resolvedSelectedKey === 'ram' && selectedSlot === 'ram');
+                  return (
+                    <g
+                      key={n}
+                      className={`opti-comp${isSel ? ' selected' : ''}${comp && comp.health <= 0 ? ' dead' : ''}`}
+                      onClick={() => setSelectedSlot(slotKey)}
+                    >
+                      <rect
+                        className="opti-ring"
+                        x={156 + i * 24}
+                        y="36"
+                        width="18"
+                        height="84"
+                        rx="3"
+                        fill={comp ? '#17202e' : '#0b1018'}
+                        stroke="#3b4b63"
+                        strokeDasharray={comp ? undefined : '3 3'}
+                      />
+                      {comp && <rect x={159 + i * 24} y="42" width="12" height="10" rx="1" fill="#eab308" />}
+                      <text x={165 + i * 24} y="114" textAnchor="middle" fontFamily="monospace" fontSize="6.5" fill="#cbd5e1">
+                        R{n}
+                      </text>
+                    </g>
+                  );
+                })}
 
-            {/* CMOS Battery */}
-            <g
-              className={`opti-comp${resolvedSelectedKey === 'cmosBattery' ? ' selected' : ''}${
-                (device.components?.cmosBattery?.health ?? 100) <= 0 ? ' dead' : ''
-              }`}
-              onClick={() => setSelectedSlot('cmosBattery')}
-            >
-              <circle className="opti-ring" cx="176" cy="150" r="14" fill="#cbd5e1" stroke="#475569" strokeWidth="1.5" />
-              <text x="176" y="152.5" textAnchor="middle" fontFamily="monospace" fontSize="6" fill="#0f172a" fontWeight="700">
-                CR2032
-              </text>
-            </g>
+                {/* SSD NVMe M.2 */}
+                <g
+                  className={`opti-comp${resolvedSelectedKey === 'disk' || resolvedSelectedKey === 'ssd_nvme' ? ' selected' : ''}${
+                    ((device.components?.ssd_nvme ?? device.components?.disk)?.health ?? 100) <= 0 ? ' dead' : ''
+                  }`}
+                  onClick={() => setSelectedSlot(device.components?.ssd_nvme ? 'ssd_nvme' : 'disk')}
+                >
+                  <rect
+                    className="opti-ring"
+                    x="50"
+                    y="138"
+                    width="90"
+                    height="24"
+                    rx="3"
+                    fill={device.components?.ssd_nvme || device.components?.disk ? '#1e293b' : '#0b1018'}
+                    stroke="#475569"
+                    strokeDasharray={device.components?.ssd_nvme || device.components?.disk ? undefined : '3 3'}
+                  />
+                  <text x="95" y="153" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#93c5fd">
+                    {device.components?.ssd_nvme || device.components?.disk ? 'NVMe M.2' : 'M.2 VACÍO'}
+                  </text>
+                </g>
 
-            {/* GPU PCIe x16 */}
-            <g
-              className={`opti-comp${resolvedSelectedKey === 'gpu' ? ' selected' : ''}${gpuDead ? ' dead' : ''}`}
-              onClick={() => setSelectedSlot('gpu')}
-            >
-              <rect className="opti-ring" x="50" y="180" width="218" height="44" rx="4" fill="#1b222f" stroke="#475569" />
-              <FanBlades cx={110} cy={202} r={14} spinning={fanOn && !gpuDead} />
-              <FanBlades cx={208} cy={202} r={14} spinning={fanOn && !gpuDead} />
-              <text x="159" y="205" textAnchor="middle" fontFamily="monospace" fontSize="8" fill="#cbd5e1">
-                GPU PCIe
-              </text>
-            </g>
+                {/* CMOS Battery */}
+                <g
+                  className={`opti-comp${resolvedSelectedKey === 'cmosBattery' ? ' selected' : ''}${
+                    (device.components?.cmosBattery?.health ?? 100) <= 0 ? ' dead' : ''
+                  }`}
+                  onClick={() => setSelectedSlot('cmosBattery')}
+                >
+                  <circle
+                    className="opti-ring"
+                    cx="176"
+                    cy="150"
+                    r="14"
+                    fill={device.components?.cmosBattery ? '#cbd5e1' : '#0b1018'}
+                    stroke="#475569"
+                    strokeWidth="1.5"
+                    strokeDasharray={device.components?.cmosBattery ? undefined : '3 2'}
+                  />
+                  <text x="176" y="152.5" textAnchor="middle" fontFamily="monospace" fontSize="6" fill={device.components?.cmosBattery ? '#0f172a' : '#64748b'} fontWeight="700">
+                    CR2032
+                  </text>
+                </g>
 
-            {/* NIC 1GbE */}
-            <g
-              className={`opti-comp${resolvedSelectedKey === 'nic' ? ' selected' : ''}${
-                (device.components?.nic?.health ?? 100) <= 0 ? ' dead' : ''
-              }`}
-              onClick={() => setSelectedSlot('nic')}
-            >
-              <rect className="opti-ring" x="50" y="234" width="110" height="28" rx="4" fill="#172554" stroke="#3b82f6" />
-              <text x="105" y="251" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#bfdbfe">
-                NIC 1GbE
-              </text>
-            </g>
+                {/* GPU PCIe x16 */}
+                <g
+                  className={`opti-comp${resolvedSelectedKey === 'gpu' ? ' selected' : ''}${gpuDead ? ' dead' : ''}`}
+                  onClick={() => setSelectedSlot('gpu')}
+                >
+                  <rect
+                    className="opti-ring"
+                    x="50"
+                    y="180"
+                    width="218"
+                    height="44"
+                    rx="4"
+                    fill={gpuComp ? '#1b222f' : '#0b1018'}
+                    stroke="#475569"
+                    strokeDasharray={gpuComp ? undefined : '4 3'}
+                  />
+                  {gpuComp && (
+                    <>
+                      <FanBlades cx={110} cy={202} r={14} spinning={fanOn && !gpuDead} />
+                      <FanBlades cx={208} cy={202} r={14} spinning={fanOn && !gpuDead} />
+                    </>
+                  )}
+                  <text x="159" y="205" textAnchor="middle" fontFamily="monospace" fontSize="8" fill="#cbd5e1">
+                    {gpuComp ? 'GPU PCIe' : 'SLOT PCIe x16'}
+                  </text>
+                </g>
+
+                {/* NIC 1GbE */}
+                <g
+                  className={`opti-comp${resolvedSelectedKey === 'nic' ? ' selected' : ''}${
+                    (device.components?.nic?.health ?? 100) <= 0 ? ' dead' : ''
+                  }`}
+                  onClick={() => setSelectedSlot('nic')}
+                >
+                  <rect
+                    className="opti-ring"
+                    x="50"
+                    y="234"
+                    width="110"
+                    height="28"
+                    rx="4"
+                    fill={device.components?.nic ? '#172554' : '#0b1018'}
+                    stroke="#3b82f6"
+                    strokeDasharray={device.components?.nic ? undefined : '3 3'}
+                  />
+                  <text x="105" y="251" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#bfdbfe">
+                    {device.components?.nic ? 'NIC 1GbE' : 'SLOT NIC'}
+                  </text>
+                </g>
+              </>
+            )}
 
             {/* PSU Bay */}
             <g
@@ -618,9 +708,19 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
               }`}
               onClick={() => setSelectedSlot('psu')}
             >
-              <rect className="opti-ring" x="34" y="294" width="252" height="68" rx="6" fill="#141a24" stroke="#334155" />
+              <rect
+                className="opti-ring"
+                x="34"
+                y="294"
+                width="252"
+                height="68"
+                rx="6"
+                fill={device.components?.psu ? '#141a24' : '#090d13'}
+                stroke="#334155"
+                strokeDasharray={device.components?.psu ? undefined : '4 3'}
+              />
               <text x="160" y="331" textAnchor="middle" fontFamily="monospace" fontSize="9" fill="#94a3b8">
-                PSU 500W REDUNDANT
+                {device.components?.psu ? `${device.components.psu.modelName} (${device.components.psu.capacityValue || 500}W)` : 'BAHÍA PSU VACÍA'}
               </text>
             </g>
           </svg>

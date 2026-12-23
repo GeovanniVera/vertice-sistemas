@@ -171,11 +171,26 @@ public class HardwareEngine {
         return false;
     }
 
-    /** Single-responsibility check: device has healthy PSU, physical I/O switch ON, and AC cord plugged. */
-    private boolean isDeviceInputReady(DeviceState dev) {
+    /** Single-responsibility check: device has healthy PSU within wattage capacity, physical I/O switch ON, and AC cord plugged. */
+    public boolean isDeviceInputReady(DeviceState dev) {
         if (dev == null || !dev.pduConnected || !dev.psuSwitch) return false;
+        int requiredWatts = computeComponentWatts(dev);
+        HardwareComponent psuA = dev.components.get("psuA");
+        HardwareComponent psuB = dev.components.get("psuB");
+        if (psuA != null || psuB != null) {
+            boolean aReady = dev.psuAOn && psuA != null && psuA.health > 0 && (psuA.capacityValue <= 0 || requiredWatts <= psuA.capacityValue);
+            boolean bReady = dev.psuBOn && psuB != null && psuB.health > 0 && (psuB.capacityValue <= 0 || requiredWatts <= psuB.capacityValue);
+            if (aReady || bReady) return true;
+            // Fallback for non-modular racks where psuAOn/psuBOn weren't split yet
+            if (!dev.psuAOn && !dev.psuBOn) {
+                boolean aOk = psuA != null && psuA.health > 0 && (psuA.capacityValue <= 0 || requiredWatts <= psuA.capacityValue);
+                boolean bOk = psuB != null && psuB.health > 0 && (psuB.capacityValue <= 0 || requiredWatts <= psuB.capacityValue);
+                return aOk || bOk;
+            }
+            return false;
+        }
         HardwareComponent psu = dev.components.get("psu");
-        return psu != null && psu.health > 0;
+        return psu != null && psu.health > 0 && (psu.capacityValue <= 0 || requiredWatts <= psu.capacityValue);
     }
 
     /** Resolves rack power supply via modular PDU/UPS outlets (supporting 1 or 2 redundant PSUs). */
@@ -321,18 +336,43 @@ public class HardwareEngine {
         }
     }
 
+    public static int computeComponentWatts(DeviceState dev) {
+        if (dev == null || isPassive(dev)) return 0;
+        int base = switch (dev.type != null ? dev.type : "") {
+            case "pc" -> 15;
+            case "server" -> 35;
+            case "nas" -> 25;
+            case "switch" -> 90;
+            case "router" -> 60;
+            case "firewall" -> 40;
+            default -> 80;
+        };
+        if ("switch".equals(dev.type) || "router".equals(dev.type) || "firewall".equals(dev.type)) {
+            return base;
+        }
+        int sum = base;
+        if (dev.components != null) {
+            for (HardwareComponent c : dev.components.values()) {
+                if (c != null && c.health > 0) {
+                    sum += c.watts > 0 ? c.watts : HardwareComponent.defaultWattsForSlot(c.slot);
+                }
+            }
+        }
+        if (dev.storageBays != null) {
+            for (StorageBay bay : dev.storageBays) {
+                if ("OCCUPIED".equals(bay.slotState)) {
+                    sum += 10;
+                }
+            }
+        }
+        return sum;
+    }
+
     public static int getDeviceWatts(DeviceState dev) {
         if (dev == null || isPassive(dev) || !dev.hasPower || !dev.powered) {
             return 0;
         }
-        return switch (dev.type != null ? dev.type : "") {
-            case "pc" -> 240;
-            case "server" -> 380;
-            case "switch" -> 90;
-            case "router" -> 60;
-            case "firewall" -> 40;
-            default -> 100;
-        };
+        return computeComponentWatts(dev);
     }
 
     public static double estimateUpsMinutesRemaining(UpsUnit ups) {
@@ -828,6 +868,35 @@ public class HardwareEngine {
             return false;
         }
         return dev.interfaces.values().stream().noneMatch(i -> i.connectedDeviceId != null);
+    }
+
+    public String canInstallComponent(DeviceState dev, String targetSlot) {
+        if (dev == null || isPassive(dev)) {
+            return "ERROR: Equipo inválido para ensamblaje interno.";
+        }
+        String parent = HardwareComponent.defaultParentForSlot(targetSlot);
+        if (parent != null) {
+            HardwareComponent parentComp = dev.components.get(parent);
+            if (parentComp == null || parentComp.health <= 0) {
+                String parentLabel = "motherboard".equals(parent) ? "Placa Base (motherboard)" : "Procesador (cpu)";
+                return "ERROR: Requiere instalar primero " + parentLabel + " antes de instalar " + targetSlot + ".";
+            }
+        }
+        return "OK";
+    }
+
+    public String canRemoveComponent(DeviceState dev, String slot) {
+        if (dev == null || isPassive(dev)) return "ERROR: Equipo inválido.";
+        if (dev.powered) return "ERROR: Apaga el equipo antes de desmontar componentes.";
+        if (!dev.components.containsKey(slot)) return "ERROR: No hay pieza instalada en " + slot + ".";
+        for (HardwareComponent c : dev.components.values()) {
+            if (c == null || slot.equals(c.slot)) continue;
+            String parent = c.parentSlot != null ? c.parentSlot : HardwareComponent.defaultParentForSlot(c.slot);
+            if (slot.equals(parent)) {
+                return "ERROR: Desmonta primero '" + c.slot + "' antes de retirar '" + slot + "'.";
+            }
+        }
+        return "OK";
     }
 
     public String replaceComponent(DeviceState dev, String slot, String newSerial, String modelName, int capacityValue) {

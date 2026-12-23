@@ -36,6 +36,9 @@ export interface HardwareComponent {
   modelName: string;
   health: number;
   capacityValue: number;
+  level?: number;
+  parentSlot?: string | null;
+  watts?: number;
 }
 
 export interface UsbMount {

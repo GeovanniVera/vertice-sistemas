@@ -345,11 +345,14 @@ public class DeviceModel {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class HardwareComponent {
-        public String slot; // cpu, ram, disk, psu, coolingFan, cmosBattery
+        public String slot; // motherboard, psu, psuA, psuB, disk, cpu, ram1..ram4, ssd_nvme, cmosBattery, nic, wifi, gpu, coolingFan
         public String serial;
         public String modelName;
         public int health = 100; // 100-31 normal, 30-1 degraded, 0 failed
-        public int capacityValue; // e.g. MB for RAM, GB for Disk
+        public int capacityValue; // e.g. MB for RAM, GB for Disk, W for PSU
+        public int level = 1; // 1=chassis-mount, 2/3=motherboard-socket, 4=on-cpu
+        public String parentSlot; // null (chassis), "motherboard", or "cpu"
+        public int watts = 0; // active power draw in Watts
 
         public HardwareComponent() {}
 
@@ -359,6 +362,44 @@ public class DeviceModel {
             this.modelName = modelName;
             this.health = health;
             this.capacityValue = capacityValue;
+            this.level = defaultLevelForSlot(slot);
+            this.parentSlot = defaultParentForSlot(slot);
+            this.watts = defaultWattsForSlot(slot);
+        }
+
+        public static int defaultLevelForSlot(String slot) {
+            if (slot == null) return 1;
+            return switch (slot) {
+                case "motherboard", "psu", "psuA", "psuB", "disk" -> 1;
+                case "coolingFan" -> 4;
+                default -> 3;
+            };
+        }
+
+        public static String defaultParentForSlot(String slot) {
+            if (slot == null) return null;
+            return switch (slot) {
+                case "motherboard", "psu", "psuA", "psuB", "disk" -> null;
+                case "coolingFan" -> "cpu";
+                default -> "motherboard";
+            };
+        }
+
+        public static int defaultWattsForSlot(String slot) {
+            if (slot == null) return 0;
+            return switch (slot) {
+                case "motherboard" -> 35;
+                case "cpu" -> 65;
+                case "ram", "ram1", "ram2", "ram3", "ram4" -> 5;
+                case "disk" -> 10;
+                case "ssd_nvme" -> 8;
+                case "nic" -> 8;
+                case "wifi" -> 10;
+                case "gpu" -> 75;
+                case "coolingFan" -> 5;
+                case "psu", "psuA", "psuB", "cmosBattery" -> 0;
+                default -> 5;
+            };
         }
     }
 

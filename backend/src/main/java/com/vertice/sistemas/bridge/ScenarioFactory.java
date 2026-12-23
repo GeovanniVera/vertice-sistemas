@@ -556,7 +556,11 @@ public class ScenarioFactory {
             dev.components.put("cpu", new HardwareComponent("cpu", "SN-CPU-" + tag, "Xeon/Core vPro", 100, 1));
             dev.components.put("ram", new HardwareComponent("ram", "SN-RAM-" + tag, ramTotalMb + "MB DDR4", 100, ramTotalMb));
             dev.components.put("disk", new HardwareComponent("disk", "SN-DSK-" + tag, dev.diskTotalGb + "GB NVMe", 100, dev.diskTotalGb));
-            dev.components.put("psu", new HardwareComponent("psu", "SN-PSU-" + tag, "PSU 500W Redundant", 100, 500));
+            dev.components.put("psu", new HardwareComponent("psu", "SN-PSU-" + tag, "PSU 500W", 100, 500));
+            if ("server".equals(type) || "nas".equals(type)) {
+                dev.components.put("psuA", new HardwareComponent("psuA", "SN-PSUA-" + tag, "PSU-A Hot-Swap 500W", 100, 500));
+                dev.components.put("psuB", new HardwareComponent("psuB", "SN-PSUB-" + tag, "PSU-B Hot-Swap 500W", 100, 500));
+            }
             dev.components.put("coolingFan", new HardwareComponent("coolingFan", "SN-FAN-" + tag, "PWM Fan 120mm", 100, 1));
             dev.components.put("nic", new HardwareComponent("nic", "SN-NIC-" + tag, "NIC 1GbE PCIe", 100, 1));
             if ("pc".equals(type)) {

@@ -121,6 +121,7 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
           { title: 'Monitoreo', url: 'monitoring.vertice.local' },
           { title: 'Topología', url: 'topologia.vertice.local' },
           { title: 'Tienda TI', url: 'compras.vertice.com' },
+          { title: 'Almacén', url: 'vertice.almacen.local' },
           { title: 'Ventas', url: 'ventas.vertice.local' },
         ]
       : [{ title: 'Portal Ventas', url: 'ventas.vertice.local' }];
@@ -182,7 +183,7 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
     }
   };
 
-  const [towerTab, setTowerTab] = useState<'front' | 'rear' | 'interior'>(() => {
+  const [towerTab, setTowerTab] = useState<'front' | 'rear'>(() => {
     const hasDanglingEth0 =
       device.type === 'pc' &&
       Boolean(device.interfaces?.eth0?.cableAttached) &&
@@ -372,10 +373,6 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
         e.preventDefault();
         setMonitorFullscreen(false);
         setTowerTab('rear');
-      } else if (k === '3') {
-        e.preventDefault();
-        setMonitorFullscreen(false);
-        setTowerTab('interior');
       } else if (k === 'g') {
         e.preventDefault();
         setMonitorFullscreen((v) => !v);
@@ -766,23 +763,29 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
           </div>
         </div>
 
-        {showRightTower && (
-          <PcTowerPane
-            device={device}
-            towerTab={towerTab}
-            setTowerTab={setTowerTab}
-            hasPower={hasPower}
-            isPoweredOn={isPoweredOn}
-            pendingCable={pendingCable}
-            pendingUsb={pendingUsb}
-            connectedFp={findConnectedFp()}
-            getUsbMount={getPortMount}
-            onUsbSlotClick={handleUsbSlotClick}
-            onPowerButton={() => onAction('TOGGLE_POWER', { deviceId: device.deviceId })}
-            onEth0Action={triggerEth0PrimaryAction}
-            onAction={onAction}
-          />
-        )}
+        {showRightTower && (() => {
+          const desk = Object.values(worldState.desks || {}).find((d) => d.deviceId === device.deviceId);
+          return (
+            <PcTowerPane
+              device={device}
+              towerTab={towerTab}
+              setTowerTab={setTowerTab}
+              hasPower={hasPower}
+              isPoweredOn={isPoweredOn}
+              pendingCable={pendingCable}
+              pendingUsb={pendingUsb}
+              connectedFp={findConnectedFp()}
+              getUsbMount={getPortMount}
+              onUsbSlotClick={handleUsbSlotClick}
+              onPowerButton={() => onAction('TOGGLE_POWER', { deviceId: device.deviceId })}
+              onEth0Action={triggerEth0PrimaryAction}
+              deskId={desk?.deskId}
+              hasDeskMonitor={Boolean(desk?.hasMonitor)}
+              onClose={onClose}
+              onAction={onAction}
+            />
+          );
+        })()}
       </div>
     </div>
   );

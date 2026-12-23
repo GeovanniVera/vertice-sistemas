@@ -1,7 +1,9 @@
 import React from 'react';
-import { Play, RotateCcw, ShoppingCart, Trash2 } from 'lucide-react';
+import { Play, RotateCcw } from 'lucide-react';
 import { CatalogItem, WorldState } from '../../../types/simulation';
 import { TopologyPanel } from '../../network/TopologyPanel';
+import { VerticeStorePage } from './VerticeStorePage';
+import { AlmacenTracePage } from './AlmacenTracePage';
 
 interface BrowserWebPagesProps {
   url: string;
@@ -144,65 +146,12 @@ export const BrowserWebPages: React.FC<BrowserWebPagesProps> = ({
     );
   }
 
-  if (host === 'compras.vertice.com') {
-    return (
-      <div className="webapp-page">
-        <h3>
-          <ShoppingCart size={15} /> Tienda Externa de Hardware — Saldo: ${worldState.balanceMxn.toLocaleString()} MXN
-        </h3>
-        {catalog.map((item) => (
-          <div key={item.sku} className="job-card">
-            <span>
-              <strong>{item.name}</strong> — ${item.unitPrice.toLocaleString()} MXN
-            </span>
-            <button
-              className="btn-small"
-              onClick={() => onAction('PURCHASE_ORDER', { items: [{ sku: item.sku, qty: 1 }] })}
-            >
-              Comprar
-            </button>
-          </div>
-        ))}
-        <h4>Libro Contable (Ledger)</h4>
-        <div className="event-log">
-          {worldState.ledger
-            .slice(-8)
-            .reverse()
-            .map((e) => (
-              <div key={e.entryId} className="event-line">
-                {e.amount} MXN [{e.category}] {e.referenceId}
-              </div>
-            ))}
-        </div>
-      </div>
-    );
+  if (host === 'compras.vertice.com' || host === 'verticestore.mx') {
+    return <VerticeStorePage worldState={worldState} catalog={catalog} onAction={onAction} />;
   }
 
-  if (host === 'almacen.vertice.local') {
-    return (
-      <div className="webapp-page">
-        <h3>Intranet Almacén B1 — Trazabilidad AssetTrace</h3>
-        {Object.values(worldState.assetTraces).map((a) => (
-          <div key={a.serial} className="job-card">
-            <span>
-              <strong>{a.serial}</strong> ({a.name}) · {a.status} · {a.currentLocation}
-            </span>
-            <div className="device-actions">
-              {a.status === 'EN_ALMACEN' && (
-                <button className="btn-small" onClick={() => onAction('PICKUP_ASSET', { serial: a.serial })}>
-                  Recoger
-                </button>
-              )}
-              {a.status !== 'DESECHADO' && a.status !== 'INSTALADO' && (
-                <button className="btn-small" onClick={() => onAction('DISPOSE_ASSET', { serial: a.serial })}>
-                  <Trash2 size={12} /> Baja
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
+  if (host === 'vertice.almacen.local' || host === 'almacen.vertice.local') {
+    return <AlmacenTracePage worldState={worldState} onAction={onAction} />;
   }
 
   return (

@@ -133,6 +133,7 @@ export interface WorldInteractionState {
   placementMode: boolean;
   showConduitLayer: boolean;
   electricianMode: boolean;
+  workshopMode?: boolean;
   pendingCable?: PendingCable | null;
 }
 
@@ -399,7 +400,15 @@ export function findBestInteractable(
     if (!dk.hasMonitor) missing.push('Monitor');
     if (!dk.hasPeripherals) missing.push('Periféricos');
 
-    let label = `[E] Estación (Falta: ${missing.join(', ')})`;
+    let label = dk.deviceId
+      ? `[E] Entrar en ${dk.deviceId} (Falta: ${missing.join(', ')})`
+      : dk.hasMonitor
+        ? '[E] Desmontar Monitor'
+        : dk.hasPeripherals
+          ? '[E] Desmontar Periféricos'
+          : state.placementMode
+            ? '[E] Desmontar Mesa vacía'
+            : `[E] Estación (Falta: ${missing.join(', ')})`;
     if (carryId && carryTrace?.slot === 'monitor' && !dk.hasMonitor) {
       label = '[E] Colocar Monitor en mesa';
     } else if (carryId && carryTrace?.slot !== 'monitor' && !dk.deviceId && state.devices[carryId]?.type === 'pc') {
@@ -540,6 +549,14 @@ export function executeInteraction(
       handlers.onAction('PLACE_PC_ON_DESK', { deskId: hit.deskId });
     } else if (dk && hasPeriphs && !dk.hasPeripherals) {
       handlers.onAction('PLACE_PERIPHERALS_ON_DESK', { deskId: hit.deskId });
+    } else if (dk && dk.deviceId) {
+      handlers.onOpenTerminal(dk.deviceId);
+    } else if (dk && dk.hasMonitor && !carryId) {
+      handlers.onAction('UNMOUNT_DESK_EXTRAS', { deskId: dk.deskId, part: 'monitor' });
+    } else if (dk && dk.hasPeripherals) {
+      handlers.onAction('UNMOUNT_DESK_EXTRAS', { deskId: dk.deskId, part: 'peripherals' });
+    } else if (state.placementMode && dk && !dk.deviceId && !dk.hasMonitor && !dk.hasPeripherals) {
+      handlers.onAction('REMOVE_DESK', { deskId: dk.deskId });
     } else {
       const missing: string[] = [];
       if (!dk?.deviceId) missing.push('PC armada (Manos)');

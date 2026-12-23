@@ -112,14 +112,24 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
             )}
 
             {mountedDev && (
-              <button
-                className="btn-secondary mm-mono"
-                style={{ fontSize: '0.72rem', padding: '6px 10px' }}
-                disabled={Boolean(carryId) || mountedDev.powered}
-                onClick={() => onAction('PICKUP_FROM_WORKBENCH', { deviceId: mountedDev.deviceId })}
-              >
-                Levantar a Manos
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className="btn-secondary mm-mono"
+                  style={{ fontSize: '0.72rem', padding: '6px 10px' }}
+                  disabled={Boolean(carryId) || mountedDev.powered}
+                  onClick={() => onAction('PICKUP_FROM_WORKBENCH', { deviceId: mountedDev.deviceId })}
+                >
+                  A Manos
+                </button>
+                <button
+                  className="btn-secondary mm-mono"
+                  style={{ fontSize: '0.72rem', padding: '6px 10px', borderColor: '#facc1566', color: '#fde047' }}
+                  disabled={mountedDev.powered}
+                  onClick={() => onAction('TRANSFER_ASSET', { from: 'WORKBENCH', to: 'CART', deviceId: mountedDev.deviceId })}
+                >
+                  Al Carrito
+                </button>
+              </div>
             )}
 
             <button className="btn-secondary" onClick={onClose}>
@@ -201,14 +211,24 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
                             {serial} · {slot || '?'}
                           </div>
                         </div>
-                        <button
-                          className="btn-primary mm-mono"
-                          style={{ fontSize: '0.68rem', padding: '4px 8px', flexShrink: 0 }}
-                          disabled={Boolean(blockedReason)}
-                          onClick={() => onAction('INSTALL_WORKBENCH_PART', { serial })}
-                        >
-                          {blockedReason || 'Instalar'}
-                        </button>
+                        <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                          <button
+                            className="btn-primary mm-mono"
+                            style={{ fontSize: '0.66rem', padding: '4px 7px' }}
+                            disabled={Boolean(blockedReason)}
+                            onClick={() => onAction('INSTALL_WORKBENCH_PART', { serial })}
+                          >
+                            {blockedReason || 'Instalar'}
+                          </button>
+                          <button
+                            className="btn-secondary mm-mono"
+                            style={{ fontSize: '0.64rem', padding: '4px 6px' }}
+                            title="Devolver a Mochila"
+                            onClick={() => onAction('UNSTAGE_PART_BENCH', { serial, to: 'BAG' })}
+                          >
+                            Mochila
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -251,13 +271,114 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
                             {serial} · {trace?.slot || '?'}
                           </div>
                         </div>
+                        <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                          <button
+                            className="btn-secondary mm-mono"
+                            style={{ fontSize: '0.66rem', padding: '4px 7px' }}
+                            onClick={() => onAction('STAGE_PART_BENCH', { serial })}
+                          >
+                            Bandeja
+                          </button>
+                          <button
+                            className="btn-secondary mm-mono"
+                            style={{ fontSize: '0.64rem', padding: '4px 6px' }}
+                            onClick={() => onAction('TRANSFER_ASSET', { from: 'BAG', to: 'CART', serial })}
+                          >
+                            Carrito
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Section 3: Secondary Cart (Carrito) */}
+            <div style={{ borderTop: '1px solid #1e262e', paddingTop: 10 }}>
+              <div className="mm-mono" style={{ fontSize: '0.72rem', color: '#4ade80', fontWeight: 700, marginBottom: 6 }}>
+                CARRITO ({(inventory?.cartSerials?.length ?? 0) + (inventory?.cartDeviceIds?.length ?? 0)})
+              </div>
+              {(inventory?.cartSerials?.length ?? 0) === 0 && (inventory?.cartDeviceIds?.length ?? 0) === 0 ? (
+                <div className="mm-mono" style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                  Carrito vacío. Úsalo para mover varios equipos armados o piezas.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {(inventory?.cartDeviceIds || []).map((devId) => (
+                    <div
+                      key={devId}
+                      style={{
+                        padding: '7px 9px',
+                        background: '#13181f',
+                        border: '1px solid #22c55e55',
+                        borderRadius: 6,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <div className="mm-mono" style={{ fontSize: '0.73rem', color: '#86efac', fontWeight: 700 }}>
+                        {devId} (Equipo)
+                      </div>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          className="btn-primary mm-mono"
+                          disabled={Boolean(mountedDev)}
+                          style={{ fontSize: '0.64rem', padding: '3px 6px' }}
+                          onClick={() => onAction('TRANSFER_ASSET', { from: 'CART', to: 'WORKBENCH', deviceId: devId })}
+                        >
+                          A Mesa
+                        </button>
                         <button
                           className="btn-secondary mm-mono"
-                          style={{ fontSize: '0.68rem', padding: '4px 8px', flexShrink: 0 }}
-                          onClick={() => onAction('STAGE_PART_BENCH', { serial })}
+                          disabled={Boolean(carryId)}
+                          style={{ fontSize: '0.64rem', padding: '3px 6px' }}
+                          onClick={() => onAction('TRANSFER_ASSET', { from: 'CART', to: 'HANDS', deviceId: devId })}
                         >
-                          A Bandeja
+                          Manos
                         </button>
+                      </div>
+                    </div>
+                  ))}
+                  {(inventory?.cartSerials || []).map((serial) => {
+                    const trace = assetTraces[serial];
+                    return (
+                      <div
+                        key={serial}
+                        style={{
+                          padding: '7px 9px',
+                          background: '#13181f',
+                          border: '1px solid #222b35',
+                          borderRadius: 6,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <div className="mm-mono" style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.72rem', color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {trace?.name || serial}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                          <button
+                            className="btn-secondary mm-mono"
+                            style={{ fontSize: '0.64rem', padding: '3px 6px' }}
+                            onClick={() => onAction('TRANSFER_ASSET', { from: 'CART', to: 'WORKBENCH', serial })}
+                          >
+                            Bandeja
+                          </button>
+                          <button
+                            className="btn-secondary mm-mono"
+                            style={{ fontSize: '0.64rem', padding: '3px 6px' }}
+                            onClick={() => onAction('TRANSFER_ASSET', { from: 'CART', to: 'BAG', serial })}
+                          >
+                            Mochila
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

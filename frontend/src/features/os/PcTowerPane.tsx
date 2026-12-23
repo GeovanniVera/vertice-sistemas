@@ -7,8 +7,11 @@ export type UsbPortKey = 'front1' | 'front2' | 'rear1' | 'rear2' | 'rear3' | 're
 
 interface PcTowerPaneProps {
   device: DeviceState;
-  towerTab: 'front' | 'rear' | 'interior';
-  setTowerTab: (tab: 'front' | 'rear' | 'interior') => void;
+  towerTab: 'front' | 'rear';
+  setTowerTab: (tab: 'front' | 'rear') => void;
+  deskId?: string;
+  hasDeskMonitor?: boolean;
+  onClose?: () => void;
   hasPower: boolean;
   isPoweredOn: boolean;
   pendingCable?: PendingCable | null;
@@ -56,8 +59,10 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
   onPowerButton,
   onEth0Action,
   onAction,
+  deskId,
+  hasDeskMonitor,
 }) => {
-  const [selectedSlot, setSelectedSlot] = useState<string>('cpu');
+  const [unmountMenuOpen, setUnmountMenuOpen] = useState(false);
 
   const psuSwitch = device.psuSwitch ?? true;
   const fanHealth = device.components?.coolingFan?.health ?? 100;
@@ -85,6 +90,7 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
 
   const gpuComp = device.components?.gpu;
   const gpuDead = Boolean(gpuComp && gpuComp.health <= 0);
+  const canUnmountPc = !device.powered && !device.pduConnected && !device.vgaConnected && !isEthConn;
 
   const renderUsbSvg = (x: number, y: number, portKey: UsbPortKey, label: string) => {
     const mount = getUsbMount(portKey);
@@ -122,15 +128,6 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
     );
   };
 
-  // Resolve component key (supports both ram and ram1..ram4)
-  const resolveCompKey = (slotKey: string) => {
-    if (device.components?.[slotKey]) return slotKey;
-    if (slotKey.startsWith('ram') && device.components?.ram) return 'ram';
-    return slotKey;
-  };
-  const resolvedSelectedKey = resolveCompKey(selectedSlot);
-  const selectedComp = device.components?.[resolvedSelectedKey];
-
   return (
     <aside className="station-tower-pane">
       <div className="tower-header mm-mono">
@@ -151,9 +148,6 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
             onClick={() => setTowerTab('rear')}
           >
             [2] Trasera
-          </button>
-          <button className={`tab-btn ${towerTab === 'interior' ? 'active' : ''}`} onClick={() => setTowerTab('interior')}>
-            [3] Interior
           </button>
         </div>
       </div>
@@ -492,262 +486,80 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
             </g>
           </svg>
         </div>
+      </div>
 
-        {/* [3] INTERIOR */}
-        <div className={`opti-slot${towerTab === 'interior' ? ' active' : ''}`}>
-          {device.powered && (
-            <div className="wipe-warning mm-mono" style={{ marginBottom: 8, fontSize: '0.7rem' }}>
-              Apaga el gabinete desde [1] Frontal para reemplazar piezas.
-            </div>
-          )}
-
-          {(() => {
-            const comps = device.components || {};
-            const hasMobo = Boolean(comps.motherboard && comps.motherboard.health > 0);
-            const hasCpu = hasMobo && Boolean(comps.cpu && comps.cpu.health > 0);
-            const hasFan = hasCpu && Boolean(comps.coolingFan && comps.coolingFan.health > 0);
-            const totalWatts =
-              15 +
-              Object.values(comps).reduce((acc, c) => acc + (c && c.health > 0 ? c.watts || 0 : 0), 0);
-            const psuCap = comps.psu?.capacityValue || 0;
-            return (
-              <div className="mm-mono" style={{ fontSize: '0.68rem', color: '#94a3b8', marginBottom: 6, display: 'flex', justifyContent: 'space-between' }}>
-                <span>Árbol: Chasis → {hasMobo ? 'Mobo' : 'Sin Mobo'} → {hasCpu ? 'CPU' : 'Sin CPU'} → {hasFan ? 'Fan' : 'Sin Fan'}</span>
-                <span style={{ color: psuCap > 0 && totalWatts > psuCap ? '#f87171' : '#38bdf8' }}>
-                  {totalWatts}W / {psuCap > 0 ? `${psuCap}W` : 'Sin PSU'}
-                </span>
-              </div>
-            );
-          })()}
-
-          <svg className="opti-chassis" viewBox="18 4 284 372" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
-            <rect x="20" y="6" width="280" height="368" rx="12" fill="#0b0f16" stroke="#334155" strokeWidth="2" />
-            <rect
-              x="34"
-              y="18"
-              width="252"
-              height="262"
-              rx="6"
-              fill={device.components?.motherboard ? '#10211d' : '#090d13'}
-              stroke={device.components?.motherboard ? '#1e3f35' : '#1e293b'}
-              strokeDasharray={device.components?.motherboard ? undefined : '5 4'}
-            />
-
-            {/* Motherboard */}
-            <g
-              className={`opti-comp${resolvedSelectedKey === 'motherboard' ? ' selected' : ''}${
-                (device.components?.motherboard?.health ?? 100) <= 0 ? ' dead' : ''
-              }`}
-              onClick={() => setSelectedSlot('motherboard')}
-            >
-              <rect className="opti-ring" x="38" y="22" width="244" height="254" rx="5" fill="transparent" stroke="transparent" />
-            </g>
-
-            {device.components?.motherboard && (
-              <>
-                {/* CPU + Cooler (Level 3 + Level 4) */}
-                <g
-                  className={`opti-comp${resolvedSelectedKey === 'cpu' ? ' selected' : ''}${
-                    (device.components?.cpu?.health ?? 100) <= 0 ? ' dead' : ''
-                  }`}
-                  onClick={() => setSelectedSlot('cpu')}
-                >
-                  <rect
-                    className="opti-ring"
-                    x="50"
-                    y="36"
-                    width="84"
-                    height="84"
-                    rx="6"
-                    fill={device.components?.cpu ? '#1f2937' : '#0b1018'}
-                    stroke="#374151"
-                    strokeDasharray={device.components?.cpu ? undefined : '4 3'}
-                  />
-                  {device.components?.cpu && (
-                    <>
-                      <circle cx="92" cy="78" r="30" fill="#0a0e14" />
-                      {device.components?.coolingFan && <FanBlades cx={92} cy={78} r={26} spinning={fanOn} />}
-                    </>
-                  )}
-                  <text x="92" y="114" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#cbd5e1">
-                    {device.components?.cpu ? (device.components?.coolingFan ? 'CPU+FAN' : 'CPU') : 'SOCKET CPU'}
-                  </text>
-                </g>
-
-                {/* 4 DDR4 RAM Slots */}
-                {[1, 2, 3, 4].map((n, i) => {
-                  const slotKey = device.components?.[`ram${n}`] ? `ram${n}` : n === 1 && device.components?.ram ? 'ram' : `ram${n}`;
-                  const comp = device.components?.[slotKey];
-                  const isSel = selectedSlot === `ram${n}` || (resolvedSelectedKey === 'ram' && selectedSlot === 'ram');
-                  return (
-                    <g
-                      key={n}
-                      className={`opti-comp${isSel ? ' selected' : ''}${comp && comp.health <= 0 ? ' dead' : ''}`}
-                      onClick={() => setSelectedSlot(slotKey)}
-                    >
-                      <rect
-                        className="opti-ring"
-                        x={156 + i * 24}
-                        y="36"
-                        width="18"
-                        height="84"
-                        rx="3"
-                        fill={comp ? '#17202e' : '#0b1018'}
-                        stroke="#3b4b63"
-                        strokeDasharray={comp ? undefined : '3 3'}
-                      />
-                      {comp && <rect x={159 + i * 24} y="42" width="12" height="10" rx="1" fill="#eab308" />}
-                      <text x={165 + i * 24} y="114" textAnchor="middle" fontFamily="monospace" fontSize="6.5" fill="#cbd5e1">
-                        R{n}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {/* SSD NVMe M.2 */}
-                <g
-                  className={`opti-comp${resolvedSelectedKey === 'disk' || resolvedSelectedKey === 'ssd_nvme' ? ' selected' : ''}${
-                    ((device.components?.ssd_nvme ?? device.components?.disk)?.health ?? 100) <= 0 ? ' dead' : ''
-                  }`}
-                  onClick={() => setSelectedSlot(device.components?.ssd_nvme ? 'ssd_nvme' : 'disk')}
-                >
-                  <rect
-                    className="opti-ring"
-                    x="50"
-                    y="138"
-                    width="90"
-                    height="24"
-                    rx="3"
-                    fill={device.components?.ssd_nvme || device.components?.disk ? '#1e293b' : '#0b1018'}
-                    stroke="#475569"
-                    strokeDasharray={device.components?.ssd_nvme || device.components?.disk ? undefined : '3 3'}
-                  />
-                  <text x="95" y="153" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#93c5fd">
-                    {device.components?.ssd_nvme || device.components?.disk ? 'NVMe M.2' : 'M.2 VACÍO'}
-                  </text>
-                </g>
-
-                {/* CMOS Battery */}
-                <g
-                  className={`opti-comp${resolvedSelectedKey === 'cmosBattery' ? ' selected' : ''}${
-                    (device.components?.cmosBattery?.health ?? 100) <= 0 ? ' dead' : ''
-                  }`}
-                  onClick={() => setSelectedSlot('cmosBattery')}
-                >
-                  <circle
-                    className="opti-ring"
-                    cx="176"
-                    cy="150"
-                    r="14"
-                    fill={device.components?.cmosBattery ? '#cbd5e1' : '#0b1018'}
-                    stroke="#475569"
-                    strokeWidth="1.5"
-                    strokeDasharray={device.components?.cmosBattery ? undefined : '3 2'}
-                  />
-                  <text x="176" y="152.5" textAnchor="middle" fontFamily="monospace" fontSize="6" fill={device.components?.cmosBattery ? '#0f172a' : '#64748b'} fontWeight="700">
-                    CR2032
-                  </text>
-                </g>
-
-                {/* GPU PCIe x16 */}
-                <g
-                  className={`opti-comp${resolvedSelectedKey === 'gpu' ? ' selected' : ''}${gpuDead ? ' dead' : ''}`}
-                  onClick={() => setSelectedSlot('gpu')}
-                >
-                  <rect
-                    className="opti-ring"
-                    x="50"
-                    y="180"
-                    width="218"
-                    height="44"
-                    rx="4"
-                    fill={gpuComp ? '#1b222f' : '#0b1018'}
-                    stroke="#475569"
-                    strokeDasharray={gpuComp ? undefined : '4 3'}
-                  />
-                  {gpuComp && (
-                    <>
-                      <FanBlades cx={110} cy={202} r={14} spinning={fanOn && !gpuDead} />
-                      <FanBlades cx={208} cy={202} r={14} spinning={fanOn && !gpuDead} />
-                    </>
-                  )}
-                  <text x="159" y="205" textAnchor="middle" fontFamily="monospace" fontSize="8" fill="#cbd5e1">
-                    {gpuComp ? 'GPU PCIe' : 'SLOT PCIe x16'}
-                  </text>
-                </g>
-
-                {/* NIC 1GbE */}
-                <g
-                  className={`opti-comp${resolvedSelectedKey === 'nic' ? ' selected' : ''}${
-                    (device.components?.nic?.health ?? 100) <= 0 ? ' dead' : ''
-                  }`}
-                  onClick={() => setSelectedSlot('nic')}
-                >
-                  <rect
-                    className="opti-ring"
-                    x="50"
-                    y="234"
-                    width="110"
-                    height="28"
-                    rx="4"
-                    fill={device.components?.nic ? '#172554' : '#0b1018'}
-                    stroke="#3b82f6"
-                    strokeDasharray={device.components?.nic ? undefined : '3 3'}
-                  />
-                  <text x="105" y="251" textAnchor="middle" fontFamily="monospace" fontSize="7.5" fill="#bfdbfe">
-                    {device.components?.nic ? 'NIC 1GbE' : 'SLOT NIC'}
-                  </text>
-                </g>
-              </>
-            )}
-
-            {/* PSU Bay */}
-            <g
-              className={`opti-comp${resolvedSelectedKey === 'psu' ? ' selected' : ''}${
-                (device.components?.psu?.health ?? 100) <= 0 ? ' dead' : ''
-              }`}
-              onClick={() => setSelectedSlot('psu')}
-            >
-              <rect
-                className="opti-ring"
-                x="34"
-                y="294"
-                width="252"
-                height="68"
-                rx="6"
-                fill={device.components?.psu ? '#141a24' : '#090d13'}
-                stroke="#334155"
-                strokeDasharray={device.components?.psu ? undefined : '4 3'}
-              />
-              <text x="160" y="331" textAnchor="middle" fontFamily="monospace" fontSize="9" fill="#94a3b8">
-                {device.components?.psu ? `${device.components.psu.modelName} (${device.components.psu.capacityValue || 500}W)` : 'BAHÍA PSU VACÍA'}
-              </text>
-            </g>
-          </svg>
-
-          {selectedComp && (
-            <div className="opti-inspector mm-mono">
-              <div>
-                <div className="opti-insp-title">
-                  {selectedComp.slot.toUpperCase()} ·{' '}
-                  <span style={{ color: selectedComp.health <= 0 ? '#f85149' : '#22d37f' }}>
-                    {selectedComp.health}%
-                  </span>
-                </div>
-                <div className="opti-insp-sub">
-                  {selectedComp.modelName} · {selectedComp.serial}
-                </div>
-              </div>
-              <span
-                className="mm-mono"
-                style={{ fontSize: '0.68rem', color: '#94a3b8', textAlign: 'right' }}
-                title="Desmonta el equipo y llévalo a la Mesa de Ensamblaje (P2) con un repuesto del almacén."
-              >
-                {selectedComp.health < 100 ? 'Llevar a Mesa (P2)' : 'OK'}
+      {/* CTA Desmontar Estación (Gabinete / Monitor) */}
+      <div style={{ padding: '8px 10px', borderTop: '1px solid #1e2429', background: '#0b1016' }}>
+        {!unmountMenuOpen ? (
+          <button
+            className="btn-secondary mm-mono"
+            style={{ width: '100%', fontSize: '0.72rem', padding: '6px 10px', borderColor: '#f59e0b66', color: '#fbbf24' }}
+            onClick={() => setUnmountMenuOpen(true)}
+          >
+            Desmontar Estación
+          </button>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="mm-mono" style={{ fontSize: '0.68rem', color: '#fbbf24' }}>
+                ¿Qué deseas desmontar?
               </span>
+              <button
+                className="mm-mono"
+                style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '0.68rem' }}
+                onClick={() => setUnmountMenuOpen(false)}
+              >
+                Cancelar
+              </button>
             </div>
-          )}
-        </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className="btn-secondary mm-mono"
+                style={{ flex: 1, fontSize: '0.68rem', padding: '5px 8px' }}
+                disabled={!canUnmountPc}
+                title={canUnmountPc ? 'Desmontar gabinete a Manos' : 'Apaga el PC y desconecta IEC, VGA y RJ45 para desmontar'}
+                onClick={() => {
+                  onAction('UNMOUNT_DEVICE', { deviceId: device.deviceId, to: 'HANDS' });
+                  setUnmountMenuOpen(false);
+                }}
+              >
+                Gabinete (Manos)
+              </button>
+              <button
+                className="btn-secondary mm-mono"
+                style={{ flex: 1, fontSize: '0.68rem', padding: '5px 8px', borderColor: '#facc1566', color: '#fde047' }}
+                disabled={!canUnmountPc}
+                title={canUnmountPc ? 'Desmontar gabinete al Carrito' : 'Apaga el PC y desconecta IEC, VGA y RJ45 para desmontar'}
+                onClick={() => {
+                  onAction('UNMOUNT_DEVICE', { deviceId: device.deviceId, to: 'CART' });
+                  setUnmountMenuOpen(false);
+                }}
+              >
+                Gabinete (Carrito)
+              </button>
+            </div>
+            {deskId && (
+              <button
+                className="btn-secondary mm-mono"
+                style={{ width: '100%', fontSize: '0.68rem', padding: '5px 8px', borderColor: '#38bdf866', color: '#7dd3fc' }}
+                disabled={!hasDeskMonitor || device.vgaConnected}
+                title={
+                  !hasDeskMonitor
+                    ? 'No hay monitor montado en esta estación'
+                    : device.vgaConnected
+                      ? 'Desconecta el cable VGA antes de desmontar el monitor'
+                      : 'Desmontar monitor de la estación'
+                }
+                onClick={() => {
+                  onAction('UNMOUNT_DESK_EXTRAS', { deskId, part: 'monitor' });
+                  setUnmountMenuOpen(false);
+                }}
+              >
+                Monitor {!hasDeskMonitor ? '(No instalado)' : ''}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div
@@ -760,7 +572,7 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
           textAlign: 'center',
         }}
       >
-        [1-3] Vista · [G] Monitor{towerTab === 'rear' && device.type === 'pc' ? ' · [Enter] Cable' : ''} · [Esc] Volver
+        [1-2] Vista · [G] Monitor{towerTab === 'rear' && device.type === 'pc' ? ' · [Enter] Cable' : ''} · [Esc] Volver
       </div>
     </aside>
   );

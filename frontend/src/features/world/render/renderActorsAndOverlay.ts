@@ -24,7 +24,7 @@ function drawPlayer(
   label: string,
   color: string,
   carrying: string | null,
-  gearMode: 'none' | 'xray' | 'builder' | 'electrician',
+  gearMode: 'none' | 'xray' | 'builder' | 'electrician' | 'workshop',
   activeAnim: ActiveOutletAnim | null,
   assets: WorldAssets,
   idleMs = 0
@@ -47,6 +47,7 @@ function drawPlayer(
   const cascoImg = assets.wallImgs.INGE_CASCO;
   const buildImg = assets.wallImgs.INGE_CONSTRUCCION;
   const kitCascoImg = assets.wallImgs.INGE_KIT_CASCO;
+  const talleristaImg = assets.wallImgs.INGE_TALLERISTA;
   const dormirImg = assets.wallImgs.INGE_DORMIR;
 
   if (!carrying && activeAnim && animImg && animImg.complete && animImg.naturalWidth > 0) {
@@ -61,6 +62,8 @@ function drawPlayer(
     const zzzLoop = [6, 7, 8, 7];
     const sleepFrame = step < 6 ? step : zzzLoop[(step - 6) % zzzLoop.length];
     ctx.drawImage(dormirImg, sleepFrame * SPRITE_W, 0, SPRITE_W, SPRITE_H, dx, dy, drawW, drawH);
+  } else if (gearMode === 'workshop' && talleristaImg && talleristaImg.complete && talleristaImg.naturalWidth > 0) {
+    ctx.drawImage(talleristaImg, col * SPRITE_W, row * SPRITE_H, SPRITE_W, SPRITE_H, dx, dy, drawW, drawH);
   } else if (gearMode === 'electrician' && kitCascoImg && kitCascoImg.complete && kitCascoImg.naturalWidth > 0) {
     ctx.drawImage(kitCascoImg, col * SPRITE_W, row * SPRITE_H, SPRITE_W, SPRITE_H, dx, dy, drawW, drawH);
   } else if (gearMode === 'builder' && buildImg && buildImg.complete && buildImg.naturalWidth > 0) {
@@ -115,24 +118,28 @@ export function renderActorsAndOverlay(
     const ry = (inv.y / 100) * ROWS * TILE_SIZE;
     const acc = inv.equippedAccessory;
     const spriteMode =
-      acc === 'electrician-kit'
-        ? 'electrician'
-        : acc === 'builder-kit'
-          ? 'builder'
-          : acc === 'casco-rayos-x' || acc === 'xray-glasses'
-            ? 'xray'
-            : 'none';
+      acc === 'workshop-kit'
+        ? 'workshop'
+        : acc === 'electrician-kit'
+          ? 'electrician'
+          : acc === 'builder-kit'
+            ? 'builder'
+            : acc === 'casco-rayos-x' || acc === 'xray-glasses'
+              ? 'xray'
+              : 'none';
     drawPlayer(ctx, rx, ry, 'down', 0, inv.playerName, '#34d399', inv.handsDeviceId, spriteMode, activeAnim, assets);
   }
 
   const myCarry = state.playerInventories[state.currentPlayerId]?.handsDeviceId || null;
-  const mySpriteMode = state.electricianMode
-    ? 'electrician'
-    : state.placementMode
-      ? 'builder'
-      : state.showConduitLayer
-        ? 'xray'
-        : 'none';
+  const mySpriteMode = state.workshopMode
+    ? 'workshop'
+    : state.electricianMode
+      ? 'electrician'
+      : state.placementMode
+        ? 'builder'
+        : state.showConduitLayer
+          ? 'xray'
+          : 'none';
   drawPlayer(
     ctx,
     player.x * TILE_SIZE,

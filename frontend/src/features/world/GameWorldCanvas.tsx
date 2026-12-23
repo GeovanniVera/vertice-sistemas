@@ -211,6 +211,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     equippedAccessory === 'casco-rayos-x';
   const builderMode = quickSlotItemId === 'builder-kit' && quickEquipActive;
   const electricianMode = quickSlotItemId === 'electrician-kit' && quickEquipActive;
+  const workshopMode = quickSlotItemId === 'workshop-kit' && quickEquipActive;
   const placementMode = builderMode;
   const showConduitLayer = xrayMode;
 
@@ -328,6 +329,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     placementMode,
     showConduitLayer,
     electricianMode,
+    workshopMode,
     pendingCable,
   };
 
@@ -423,6 +425,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         ELEV_OPEN: loadImg('/sprites/elevator/elevador_abierto.png'),
         INGE_CASCO: loadImg('/sprites/player/inge_casco_walk_sheet.png'),
         INGE_DORMIR: loadImg('/sprites/player/inge_dormir_sheet.png'),
+        INGE_TALLERISTA: loadImg('/sprites/player/inge_tallerista_sheet.png'),
         INGE_CONSTRUCCION: loadImg('/sprites/player/inge_construccion_hoja_320x480.png'),
         INGE_KIT_CASCO: loadImg('/sprites/player/inge_kit_casco_hoja_320x480.png'),
         UPS_SHEET: loadImg('/sprites/infrastructure/ups_hoja_896x128.png'),

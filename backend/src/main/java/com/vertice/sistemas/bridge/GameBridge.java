@@ -522,6 +522,105 @@ public class GameBridge {
                         playerName, networkEngine, monitoringEngine);
                 yield new ActionResult(res.ok(), res.message(), action);
             }
+            case "REMOVE_WORKBENCH" -> {
+                String benchId = str(payload, "benchId");
+                WorkbenchSlot bench = state.workbenches.get(benchId);
+                if (bench == null) yield new ActionResult(false, "Mesa de ensamblaje no encontrada.", action);
+                if (state.workbench.assemblySlotDeviceId != null && state.workbenches.size() <= 1) {
+                    yield new ActionResult(false, "Retira primero el equipo de la mesa antes de desmontarla.", action);
+                }
+                state.workbenches.remove(benchId);
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                String serial = "SN-FURN-WB-" + (state.assetTraces.size() + 1);
+                AssetTrace t = new AssetTrace(serial, "workbench-table", "Mesa de Ensamblaje (Taller)", "furniture_workbench", 1, "UNMOUNT");
+                t.status = "EN_MANO";
+                t.currentLocation = "Carrito de " + playerName;
+                state.assetTraces.put(serial, t);
+                inv.cartSerials.add(serial);
+                yield new ActionResult(true, "Mesa de Ensamblaje " + benchId + " desmontada al Carrito.", action);
+            }
+            case "REMOVE_DESK" -> {
+                String deskId = str(payload, "deskId");
+                WorkstationDesk dk = state.desks.get(deskId);
+                if (dk == null) yield new ActionResult(false, "Mesa no encontrada: " + deskId, action);
+                if (dk.deviceId != null || dk.hasMonitor || dk.hasPeripherals) {
+                    yield new ActionResult(false, "La mesa " + deskId + " debe estar completamente vacía para desmontarla.", action);
+                }
+                state.desks.remove(deskId);
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                String serial = "SN-FURN-DESK-" + (state.assetTraces.size() + 1);
+                AssetTrace t = new AssetTrace(serial, "desk-workstation", "Mesa Estación de Trabajo", "furniture_desk", 1, "UNMOUNT");
+                t.status = "EN_MANO";
+                t.currentLocation = "Carrito de " + playerName;
+                state.assetTraces.put(serial, t);
+                inv.cartSerials.add(serial);
+                yield new ActionResult(true, "Mesa " + deskId + " desmontada al Carrito.", action);
+            }
+            case "CREATE_RACK" -> {
+                String floor = str(payload, "floor");
+                int units = payload.get("units") instanceof Number n ? n.intValue() : 12;
+                if (floor.isBlank()) floor = "P1";
+                String rackId = String.format("RACK-%s-%02d", floor, state.racks.size() + 1);
+                RackModel rack = new RackModel(rackId, "Rack " + units + "U (" + floor + ")", floor, units);
+                state.racks.put(rackId, rack);
+                yield new ActionResult(true, "Rack vacío " + rackId + " montado en " + floor + ".", action);
+            }
+            case "REMOVE_RACK" -> {
+                String rackId = str(payload, "rackId");
+                RackModel rack = state.racks.get(rackId);
+                if (rack == null) yield new ActionResult(false, "Rack no encontrado: " + rackId, action);
+                boolean hasDevices = rack.slots.stream().anyMatch(s -> s.deviceId != null && !s.deviceId.isBlank());
+                if (hasDevices) {
+                    yield new ActionResult(false, "El rack " + rackId + " debe estar completamente vacío para desmontarlo.", action);
+                }
+                state.racks.remove(rackId);
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                String serial = "SN-FURN-RACK-" + (state.assetTraces.size() + 1);
+                AssetTrace t = new AssetTrace(serial, "rack-12u", "Rack Metálico " + rack.totalUnits + "U", "furniture_rack", rack.totalUnits, "UNMOUNT");
+                t.status = "EN_MANO";
+                t.currentLocation = "Carrito de " + playerName;
+                state.assetTraces.put(serial, t);
+                inv.cartSerials.add(serial);
+                yield new ActionResult(true, "Rack " + rackId + " desmontado al Carrito.", action);
+            }
+            case "REMOVE_FACEPLATE" -> {
+                String fpId = str(payload, "faceplateId");
+                Faceplate fp = state.faceplates.get(fpId);
+                if (fp == null) yield new ActionResult(false, "Faceplate no encontrado: " + fpId, action);
+                boolean inUse = fp.ports.values().stream().anyMatch(p -> p.deviceId != null && !p.deviceId.isBlank());
+                if (inUse) {
+                    yield new ActionResult(false, "Desconecta todos los puertos de " + fp.label + " antes de desmontarlo.", action);
+                }
+                fp.status = "EMPTY_WALL";
+                fp.ports.values().forEach(p -> {
+                    p.trunkFaceplateId = null;
+                    p.trunkPortId = null;
+                });
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                String serial = "SN-FURN-FP-" + (state.assetTraces.size() + 1);
+                AssetTrace t = new AssetTrace(serial, "faceplate-6p", "Faceplate 6 Bocas RJ45", "furniture_faceplate", 6, "UNMOUNT");
+                t.status = "EN_MANO";
+                t.currentLocation = "Mochila de " + playerName;
+                state.assetTraces.put(serial, t);
+                inv.bagSerials.add(serial);
+                yield new ActionResult(true, "Faceplate " + fp.label + " desmontado a Mochila.", action);
+            }
+            case "REMOVE_SHELF" -> {
+                String shelfCode = str(payload, "shelfCode");
+                boolean hasBoxes = state.assetTraces.values().stream()
+                        .anyMatch(a -> "EN_ALMACEN".equals(a.status) && shelfCode.equals(a.shelfCode));
+                if (hasBoxes) {
+                    yield new ActionResult(false, "La gabeta " + shelfCode + " debe estar vacía para desmontarla.", action);
+                }
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                String serial = "SN-FURN-SHELF-" + (state.assetTraces.size() + 1);
+                AssetTrace t = new AssetTrace(serial, "shelf-gabeta", "Gabeta / Repisa Metálica", "furniture_shelf", 12, "UNMOUNT");
+                t.status = "EN_MANO";
+                t.currentLocation = "Carrito de " + playerName;
+                state.assetTraces.put(serial, t);
+                inv.cartSerials.add(serial);
+                yield new ActionResult(true, "Gabeta " + shelfCode + " desmontada al Carrito.", action);
+            }
             case "CREATE_WORKBENCH" -> {
                 int tx = payload.get("tx") instanceof Number n ? n.intValue() : -1;
                 int ty = payload.get("ty") instanceof Number n ? n.intValue() : -1;
@@ -1397,9 +1496,10 @@ public class GameBridge {
                     yield new ActionResult(true, prev != null ? "Accesorio guardado: " + prev : "Sin accesorio equipado.", action);
                 }
                 if (inv.accessories == null) {
-                    inv.accessories = new ArrayList<>(List.of("xray-glasses", "builder-kit", "electrician-kit", "cable-tester", "punch-tool"));
+                    inv.accessories = new ArrayList<>(List.of("xray-glasses", "builder-kit", "electrician-kit", "workshop-kit"));
                 }
-                if (!inv.accessories.contains(accId) && !"casco-rayos-x".equals(accId) && !"xray-glasses".equals(accId) && !"builder-kit".equals(accId) && !"electrician-kit".equals(accId)) {
+                if (!inv.accessories.contains(accId) && !"casco-rayos-x".equals(accId) && !"xray-glasses".equals(accId)
+                        && !"builder-kit".equals(accId) && !"electrician-kit".equals(accId) && !"workshop-kit".equals(accId)) {
                     yield new ActionResult(false, "No tienes el accesorio '" + accId + "' en tu inventario.", action);
                 }
                 inv.equippedAccessory = accId;
@@ -1407,22 +1507,24 @@ public class GameBridge {
             }
             case "UNMOUNT_DEVICE" -> {
                 String deviceId = str(payload, "deviceId");
+                String to = str(payload, "to").toUpperCase();
                 if (lockManager.isLockedByOther(deviceId, playerId)) {
                     yield new ActionResult(false, "Equipo bloqueado por otro jugador.", action);
                 }
                 PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
-                if (inv.handsDeviceId != null) {
+                boolean toCart = "CART".equals(to);
+                if (!toCart && inv.handsDeviceId != null) {
                     yield new ActionResult(false, "Tus manos ya están ocupadas cargando " + inv.handsDeviceId + ".", action);
                 }
                 DeviceState dev = state.devices.get(deviceId);
                 if (dev == null) yield new ActionResult(false, "Dispositivo no encontrado.", action);
                 if (!"INSTALLED".equals(dev.mountingState)) {
-                    yield new ActionResult(false, deviceId + " no está montado en el rack.", action);
+                    yield new ActionResult(false, deviceId + " no está montado en rack ni estación.", action);
                 }
                 if (!hardwareEngine.canUnmountFromRack(dev)) {
-                    yield new ActionResult(false, "No se puede desmontar " + deviceId + ": apágalo y desconecta PDU, VGA y todos los cables Ethernet.", action);
+                    yield new ActionResult(false, "No se puede desmontar " + deviceId + ": apágalo y desconecta PDU/IEC, VGA y cables Ethernet.", action);
                 }
-                dev.mountingState = "IN_HANDS";
+                dev.mountingState = toCart ? "IN_CART" : "IN_HANDS";
                 dev.rackId = null;
                 if (state.racks != null) {
                     for (RackModel r : state.racks.values()) {
@@ -1433,9 +1535,50 @@ public class GameBridge {
                         }
                     }
                 }
-                inv.handsDeviceId = deviceId;
-                MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s desmontado del Rack por %s.", state.tickCount, deviceId, playerName));
-                yield new ActionResult(true, deviceId + " desmontado y cargado en manos.", action);
+                if (state.desks != null) {
+                    for (WorkstationDesk dk : state.desks.values()) {
+                        if (deviceId.equals(dk.deviceId)) {
+                            dk.deviceId = null;
+                        }
+                    }
+                }
+                if (toCart) {
+                    if (!inv.cartDeviceIds.contains(deviceId)) inv.cartDeviceIds.add(deviceId);
+                } else {
+                    inv.handsDeviceId = deviceId;
+                }
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s desmontado por %s.", state.tickCount, deviceId, playerName));
+                yield new ActionResult(true, deviceId + " desmontado a " + (toCart ? "Carrito" : "Manos") + ".", action);
+            }
+            case "UNMOUNT_DESK_EXTRAS" -> {
+                String deskId = str(payload, "deskId");
+                String part = str(payload, "part");
+                WorkstationDesk dk = state.desks.get(deskId);
+                if (dk == null) yield new ActionResult(false, "Mesa no encontrada: " + deskId, action);
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                if ("monitor".equals(part)) {
+                    if (!dk.hasMonitor) yield new ActionResult(false, "La mesa no tiene monitor.", action);
+                    if (inv.handsDeviceId != null) yield new ActionResult(false, "Manos ocupadas con " + inv.handsDeviceId + ".", action);
+                    dk.hasMonitor = false;
+                    String serial = "SN-MON-" + (state.assetTraces.size() + 1);
+                    AssetTrace t = new AssetTrace(serial, "monitor-24", "Monitor LED 24\"", "monitor", 1, "UNMOUNT");
+                    t.status = "EN_MANO";
+                    t.currentLocation = "Manos de " + playerName;
+                    state.assetTraces.put(serial, t);
+                    inv.handsDeviceId = serial;
+                    yield new ActionResult(true, "Monitor desmontado de " + deskId + " a Manos.", action);
+                } else if ("peripherals".equals(part)) {
+                    if (!dk.hasPeripherals) yield new ActionResult(false, "La mesa no tiene periféricos.", action);
+                    dk.hasPeripherals = false;
+                    String serial = "SN-PER-" + (state.assetTraces.size() + 1);
+                    AssetTrace t = new AssetTrace(serial, "peripherals-kit", "Kit Teclado + Mouse", "peripherals", 1, "UNMOUNT");
+                    t.status = "EN_MANO";
+                    t.currentLocation = "Mochila de " + playerName;
+                    state.assetTraces.put(serial, t);
+                    inv.bagSerials.add(serial);
+                    yield new ActionResult(true, "Periféricos desmontados de " + deskId + " a Mochila.", action);
+                }
+                yield new ActionResult(false, "Parte desconocida: " + part, action);
             }
             case "MOUNT_DEVICE" -> {
                 String deviceId = str(payload, "deviceId");
@@ -1547,6 +1690,137 @@ public class GameBridge {
                 }
                 storeInventoryEngine.recordAssetEvent(state, serial, "STAGED_WORKBENCH", playerName, "Mesa de Mantenimiento (P2)", "Colocada en partsTray");
                 yield new ActionResult(true, "Pieza " + serial + " colocada en la bandeja de la mesa.", action);
+            }
+            case "UNSTAGE_PART_BENCH" -> {
+                String serial = str(payload, "serial");
+                String to = str(payload, "to");
+                if (to.isBlank()) to = "BAG";
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                if (!state.workbench.partsTraySerials.remove(serial)) {
+                    yield new ActionResult(false, "La pieza " + serial + " no está en la bandeja de la mesa.", action);
+                }
+                if ("CART".equals(to)) {
+                    if (!inv.cartSerials.contains(serial)) inv.cartSerials.add(serial);
+                    storeInventoryEngine.recordAssetEvent(state, serial, "PICKED_UP", playerName, "Carrito de " + playerName, "Pasada de mesa a carrito");
+                } else {
+                    if (!inv.bagSerials.contains(serial)) inv.bagSerials.add(serial);
+                    storeInventoryEngine.recordAssetEvent(state, serial, "PICKED_UP", playerName, "Mochila de " + playerName, "Pasada de mesa a mochila");
+                }
+                yield new ActionResult(true, "Pieza " + serial + " movida a " + ("CART".equals(to) ? "Carrito" : "Mochila") + ".", action);
+            }
+            case "TRANSFER_ASSET" -> {
+                String from = str(payload, "from").toUpperCase();
+                String to = str(payload, "to").toUpperCase();
+                String serial = str(payload, "serial");
+                String deviceId = str(payload, "deviceId");
+                String shelfCode = str(payload, "shelfCode");
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+
+                // Heavy / assembled device transfers (WORKBENCH <-> CART <-> HANDS)
+                if (!deviceId.isBlank()) {
+                    DeviceState dev = state.devices.get(deviceId);
+                    if (dev == null) yield new ActionResult(false, "Dispositivo no encontrado: " + deviceId, action);
+                    if (dev.powered) yield new ActionResult(false, "Apaga " + deviceId + " antes de moverlo.", action);
+
+                    if ("WORKBENCH".equals(from)) {
+                        if (!deviceId.equals(state.workbench.assemblySlotDeviceId)) {
+                            yield new ActionResult(false, deviceId + " no está en la mesa.", action);
+                        }
+                        if ("CART".equals(to)) {
+                            state.workbench.assemblySlotDeviceId = null;
+                            dev.mountingState = "IN_CART";
+                            dev.vgaConnected = false;
+                            if (!inv.cartDeviceIds.contains(deviceId)) inv.cartDeviceIds.add(deviceId);
+                            yield new ActionResult(true, deviceId + " pasado de la mesa al Carrito.", action);
+                        } else if ("HANDS".equals(to)) {
+                            if (inv.handsDeviceId != null) yield new ActionResult(false, "Manos ocupadas con " + inv.handsDeviceId + ".", action);
+                            state.workbench.assemblySlotDeviceId = null;
+                            dev.mountingState = "IN_HANDS";
+                            dev.vgaConnected = false;
+                            inv.handsDeviceId = deviceId;
+                            yield new ActionResult(true, deviceId + " levantado a Manos.", action);
+                        }
+                    } else if ("CART".equals(from)) {
+                        if (!inv.cartDeviceIds.contains(deviceId)) {
+                            yield new ActionResult(false, deviceId + " no está en el Carrito.", action);
+                        }
+                        if ("WORKBENCH".equals(to)) {
+                            if (state.workbench.assemblySlotDeviceId != null) {
+                                yield new ActionResult(false, "La mesa ya está ocupada con " + state.workbench.assemblySlotDeviceId + ".", action);
+                            }
+                            inv.cartDeviceIds.remove(deviceId);
+                            state.workbench.assemblySlotDeviceId = deviceId;
+                            dev.mountingState = "ON_WORKBENCH";
+                            dev.vgaConnected = true;
+                            yield new ActionResult(true, deviceId + " colocado del Carrito a la Mesa.", action);
+                        } else if ("HANDS".equals(to)) {
+                            if (inv.handsDeviceId != null) yield new ActionResult(false, "Manos ocupadas con " + inv.handsDeviceId + ".", action);
+                            inv.cartDeviceIds.remove(deviceId);
+                            inv.handsDeviceId = deviceId;
+                            dev.mountingState = "IN_HANDS";
+                            yield new ActionResult(true, deviceId + " tomado del Carrito a Manos.", action);
+                        }
+                    } else if ("HANDS".equals(from) && "CART".equals(to)) {
+                        if (!deviceId.equals(inv.handsDeviceId)) yield new ActionResult(false, "No llevas " + deviceId + " en manos.", action);
+                        inv.handsDeviceId = null;
+                        if (!inv.cartDeviceIds.contains(deviceId)) inv.cartDeviceIds.add(deviceId);
+                        dev.mountingState = "IN_CART";
+                        yield new ActionResult(true, deviceId + " guardado de Manos al Carrito.", action);
+                    }
+                    yield new ActionResult(false, "Transferencia de equipo no soportada: " + from + " -> " + to, action);
+                }
+
+                // Small parts / furniture serial transfers (WAREHOUSE <-> BAG <-> CART <-> WORKBENCH)
+                if (serial.isBlank()) {
+                    yield new ActionResult(false, "Falta serial o deviceId para transferir.", action);
+                }
+                if ("WAREHOUSE".equals(from)) {
+                    String res = storeInventoryEngine.pickupAsset(state, serial, playerName);
+                    if (!"OK".equals(res)) yield new ActionResult(false, res, action);
+                    if ("CART".equals(to)) {
+                        if (!inv.cartSerials.contains(serial)) inv.cartSerials.add(serial);
+                    } else if ("WORKBENCH".equals(to)) {
+                        if (!state.workbench.partsTraySerials.contains(serial)) state.workbench.partsTraySerials.add(serial);
+                    } else {
+                        if (!inv.bagSerials.contains(serial)) inv.bagSerials.add(serial);
+                    }
+                    yield new ActionResult(true, serial + " transferido de Almacén a " + to + ".", action);
+                }
+
+                boolean removedFromSource = switch (from) {
+                    case "BAG" -> inv.bagSerials.remove(serial);
+                    case "CART" -> inv.cartSerials.remove(serial);
+                    case "WORKBENCH" -> state.workbench.partsTraySerials.remove(serial);
+                    default -> false;
+                };
+                if (!removedFromSource) {
+                    yield new ActionResult(false, "El ítem " + serial + " no está en " + from + ".", action);
+                }
+
+                switch (to) {
+                    case "BAG" -> {
+                        if (!inv.bagSerials.contains(serial)) inv.bagSerials.add(serial);
+                        storeInventoryEngine.recordAssetEvent(state, serial, "PICKED_UP", playerName, "Mochila de " + playerName, "Transferido desde " + from);
+                    }
+                    case "CART" -> {
+                        if (!inv.cartSerials.contains(serial)) inv.cartSerials.add(serial);
+                        storeInventoryEngine.recordAssetEvent(state, serial, "PICKED_UP", playerName, "Carrito de " + playerName, "Transferido desde " + from);
+                    }
+                    case "WORKBENCH" -> {
+                        if (!state.workbench.partsTraySerials.contains(serial)) state.workbench.partsTraySerials.add(serial);
+                        storeInventoryEngine.recordAssetEvent(state, serial, "STAGED_WORKBENCH", playerName, "Mesa de Ensamblaje (B1)", "Transferido desde " + from);
+                    }
+                    case "WAREHOUSE" -> {
+                        String preferred = shelfCode.isBlank() ? null : shelfCode;
+                        String res = storeInventoryEngine.storeToWarehouse(state, serial, playerName, preferred);
+                        if (!"OK".equals(res)) yield new ActionResult(false, res, action);
+                    }
+                    default -> {
+                        inv.bagSerials.add(serial);
+                        yield new ActionResult(false, "Destino inválido: " + to, action);
+                    }
+                }
+                yield new ActionResult(true, serial + " movido de " + from + " a " + to + ".", action);
             }
             case "INSTALL_WORKBENCH_PART" -> {
                 String serial = str(payload, "serial");

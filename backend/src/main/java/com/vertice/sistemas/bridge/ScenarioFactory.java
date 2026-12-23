@@ -40,6 +40,7 @@ public class ScenarioFactory {
         state.dnsRecords.add(new DnsRecord("monitoring.vertice.local", "10.0.100.10"));
         state.dnsRecords.add(new DnsRecord("topologia.vertice.local", "10.0.100.10"));
         state.dnsRecords.add(new DnsRecord("almacen.vertice.local", "10.0.100.10"));
+        state.dnsRecords.add(new DnsRecord("vertice.almacen.local", "10.0.100.10"));
         state.dnsRecords.add(new DnsRecord("siem.vertice.local", "10.0.100.10"));
         state.dnsRecords.add(new DnsRecord("srv-backup.vertice.local", "10.0.100.20"));
         state.dnsRecords.add(new DnsRecord("nas.vertice.local", "10.0.100.20"));

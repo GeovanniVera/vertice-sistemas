@@ -201,6 +201,7 @@ export interface LedgerEntry {
 
 export interface StoreOrder {
   orderId: string;
+  items?: Array<{ sku: string; name: string; qty: number; unitPrice: number }>;
   totalMxn: number;
   status: 'PAGADO' | 'EN_TRANSITO' | 'ENTREGADO_ANDEN' | 'RECOGIDO_ANDEN' | 'ENTREGADO_ALMACEN';
   dockSlot?: number;
@@ -241,6 +242,8 @@ export interface PlayerInventory {
   y: number;
   handsDeviceId: string | null;
   bagSerials: string[];
+  cartSerials?: string[];
+  cartDeviceIds?: string[];
   equippedAccessory?: string | null;
   accessories?: string[];
   spareBreakers?: number;

@@ -84,8 +84,9 @@ export const WarehouseModal: React.FC<WarehouseModalProps> = ({
                 ALMACÉN B1 · GABETA {selectedShelf} (4 REPISAS × 3 CAJAS)
               </h3>
               <p className="mm-mono" style={{ margin: '2px 0 0', fontSize: '0.72rem', color: '#94a3b8' }}>
-                Total en almacén: <strong style={{ color: '#4ade80' }}>{inWarehouse.length}</strong> · En mano/mochila:{' '}
-                <strong style={{ color: '#e2e8f0' }}>{carriedSerials.length}</strong>
+                Total en almacén: <strong style={{ color: '#4ade80' }}>{inWarehouse.length}</strong> · Mochila:{' '}
+                <strong style={{ color: '#e2e8f0' }}>{inventory?.bagSerials?.length ?? 0}</strong> · Carrito:{' '}
+                <strong style={{ color: '#facc15' }}>{(inventory?.cartSerials?.length ?? 0) + (inventory?.cartDeviceIds?.length ?? 0)}</strong>
               </p>
             </div>
           </div>
@@ -211,14 +212,25 @@ export const WarehouseModal: React.FC<WarehouseModalProps> = ({
                                 {asset.name}
                               </span>
                             </div>
-                            <button
-                              className="btn-primary mm-mono"
-                              disabled={handsBusy}
-                              style={{ fontSize: '0.66rem', padding: '3px 6px', flexShrink: 0 }}
-                              onClick={() => onAction('PICKUP_ASSET', { serial: asset.serial })}
-                            >
-                              {handsBusy ? 'Manos' : 'Retirar'}
-                            </button>
+                            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                              <button
+                                className="btn-primary mm-mono"
+                                disabled={handsBusy}
+                                style={{ fontSize: '0.64rem', padding: '3px 5px' }}
+                                onClick={() => onAction('PICKUP_ASSET', { serial: asset.serial })}
+                              >
+                                {handsBusy ? 'Manos' : 'Mochila'}
+                              </button>
+                              {!isHeavy && (
+                                <button
+                                  className="btn-secondary mm-mono"
+                                  style={{ fontSize: '0.64rem', padding: '3px 5px' }}
+                                  onClick={() => onAction('TRANSFER_ASSET', { from: 'WAREHOUSE', to: 'CART', serial: asset.serial })}
+                                >
+                                  Carrito
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ) : (
                           <div className="mm-mono" style={{ fontSize: '0.68rem', color: '#475569', textAlign: 'center', padding: '6px 0' }}>
@@ -232,6 +244,52 @@ export const WarehouseModal: React.FC<WarehouseModalProps> = ({
               </div>
             ))}
           </div>
+
+          {/* Quick Transfer: Mochila <-> Carrito <-> Gabeta */}
+          {((inventory?.bagSerials?.length ?? 0) > 0 || (inventory?.cartSerials?.length ?? 0) > 0) && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div style={{ background: '#11161b', border: '1px solid #222a33', borderRadius: 6, padding: 8 }}>
+                <div className="mm-mono" style={{ fontSize: '0.68rem', color: '#38bdf8', fontWeight: 700, marginBottom: 4 }}>
+                  MOCHILA ({inventory?.bagSerials?.length ?? 0})
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 110, overflowY: 'auto' }}>
+                  {(inventory?.bagSerials || []).map((ser) => (
+                    <div key={ser} className="mm-mono" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.66rem', color: '#cbd5e1', gap: 4 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{assetTraces[ser]?.name || ser}</span>
+                      <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
+                        <button className="btn-secondary mm-mono" style={{ fontSize: '0.6rem', padding: '2px 5px' }} onClick={() => onAction('TRANSFER_ASSET', { from: 'BAG', to: 'WAREHOUSE', serial: ser, shelfCode: selectedShelf })}>
+                          → {selectedShelf}
+                        </button>
+                        <button className="btn-secondary mm-mono" style={{ fontSize: '0.6rem', padding: '2px 5px' }} onClick={() => onAction('TRANSFER_ASSET', { from: 'BAG', to: 'CART', serial: ser })}>
+                          → Carrito
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div style={{ background: '#11161b', border: '1px solid #222a33', borderRadius: 6, padding: 8 }}>
+                <div className="mm-mono" style={{ fontSize: '0.68rem', color: '#facc15', fontWeight: 700, marginBottom: 4 }}>
+                  CARRITO ({inventory?.cartSerials?.length ?? 0})
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 110, overflowY: 'auto' }}>
+                  {(inventory?.cartSerials || []).map((ser) => (
+                    <div key={ser} className="mm-mono" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.66rem', color: '#cbd5e1', gap: 4 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{assetTraces[ser]?.name || ser}</span>
+                      <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
+                        <button className="btn-secondary mm-mono" style={{ fontSize: '0.6rem', padding: '2px 5px' }} onClick={() => onAction('TRANSFER_ASSET', { from: 'CART', to: 'WAREHOUSE', serial: ser, shelfCode: selectedShelf })}>
+                          → {selectedShelf}
+                        </button>
+                        <button className="btn-secondary mm-mono" style={{ fontSize: '0.6rem', padding: '2px 5px' }} onClick={() => onAction('TRANSFER_ASSET', { from: 'CART', to: 'BAG', serial: ser })}>
+                          → Mochila
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           {orders.length > 0 && (
             <div>

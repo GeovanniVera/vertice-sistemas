@@ -1,7 +1,7 @@
 import React from 'react';
-import { Activity, HardHat, ScanEye, Wrench, Zap } from 'lucide-react';
+import { HardHat, ScanEye, Wrench, Zap } from 'lucide-react';
 
-export type GearId = 'xray-glasses' | 'builder-kit' | 'electrician-kit' | 'cable-tester' | 'punch-tool';
+export type GearId = 'xray-glasses' | 'builder-kit' | 'electrician-kit' | 'workshop-kit';
 
 export interface GearDefinition {
   id: GearId;
@@ -34,17 +34,10 @@ export const GEAR_CATALOG: GearDefinition[] = [
     renderIcon: (size = 15) => <Zap size={size} />,
   },
   {
-    id: 'cable-tester',
-    name: 'Tester de Red',
-    description: 'Comprobador portátil de continuidad y enlace RJ45 (placeholder extensible).',
-    implemented: false,
-    renderIcon: (size = 15) => <Activity size={size} />,
-  },
-  {
-    id: 'punch-tool',
-    name: 'Ponchadora de Impacto',
-    description: 'Herramienta de impacto 110/T568B para Faceplates (placeholder extensible).',
-    implemented: false,
+    id: 'workshop-kit',
+    name: 'Kit de Tallerista',
+    description: 'Habilita traspasos entre Almacén, Carrito, Mochila y Mesa de Ensamblaje.',
+    implemented: true,
     renderIcon: (size = 15) => <Wrench size={size} />,
   },
 ];

@@ -359,6 +359,18 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
               Cable ponchado en mano ({pendingCable.label}): haz clic en un puerto libre para conectarlo.
             </div>
           )}
+          {occupiedCount === 0 && (
+            <button
+              className="btn-secondary mm-mono"
+              style={{ marginTop: 10, width: '100%', fontSize: '0.7rem', padding: '6px 10px', borderColor: '#ef444466', color: '#fca5a5' }}
+              onClick={() => {
+                onAction('REMOVE_FACEPLATE', { faceplateId: faceplate.faceplateId });
+                onClose();
+              }}
+            >
+              Desmontar Faceplate (Vacío)
+            </button>
+          )}
         </div>
       </div>
     );
@@ -588,6 +600,18 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
             >
               Cable ponchado en mano ({pendingCable.label}): haz clic en un puerto libre para conectarlo.
             </div>
+          )}
+          {occupiedCount === 0 && (
+            <button
+              className="btn-secondary mm-mono"
+              style={{ marginTop: 10, width: '100%', fontSize: '0.7rem', padding: '6px 10px', borderColor: '#ef444466', color: '#fca5a5' }}
+              onClick={() => {
+                onAction('REMOVE_FACEPLATE', { faceplateId: faceplate.faceplateId });
+                onClose();
+              }}
+            >
+              Desmontar Faceplate (Vacío)
+            </button>
           )}
         </div>
       </div>

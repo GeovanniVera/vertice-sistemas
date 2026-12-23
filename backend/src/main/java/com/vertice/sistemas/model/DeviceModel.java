@@ -145,8 +145,10 @@ public class DeviceModel {
         public double y = 54.0;
         public String handsDeviceId; // max 1 heavy device
         public List<String> bagSerials = new ArrayList<>(); // multiple small parts
+        public List<String> cartSerials = new ArrayList<>(); // secondary Cart inventory: small parts & furniture
+        public List<String> cartDeviceIds = new ArrayList<>(); // secondary Cart inventory: assembled heavy devices
         public String equippedAccessory; // max 1 equipped accessory at a time (e.g. xray-glasses)
-        public List<String> accessories = new ArrayList<>(List.of("xray-glasses", "builder-kit", "electrician-kit", "cable-tester", "punch-tool"));
+        public List<String> accessories = new ArrayList<>(List.of("xray-glasses", "builder-kit", "electrician-kit", "workshop-kit"));
         public int spareBreakers = 3; // replacement 20A breakers in backpack
         public int sparePatchCables = 6; // UTP patch cables in backpack
         public int spareFiberJumpers = 6; // LC fiber jumpers in backpack

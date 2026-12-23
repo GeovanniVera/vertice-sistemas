@@ -42,7 +42,12 @@ public class StoreInventoryEngine {
             new CatalogItem("peripherals-kit", "Kit Teclado + Mouse", "peripherals", 450, "small", 1),
             new CatalogItem("usb-iso", "USB Vértice OS ISO", "usb", 250, "small", 1),
             new CatalogItem("breaker-20a", "Pastilla Termomagnética 20A", "breaker", 180, "small", 20),
-            new CatalogItem("ups-battery", "Módulo Batería UPS Hot-Swap", "upsBattery", 1600, "small", 100)
+            new CatalogItem("ups-battery", "Módulo Batería UPS Hot-Swap", "upsBattery", 1600, "small", 100),
+            new CatalogItem("desk-workstation", "Mesa Estación de Trabajo", "furniture_desk", 1200, "small", 1),
+            new CatalogItem("workbench-table", "Mesa de Ensamblaje (Taller)", "furniture_workbench", 2200, "small", 1),
+            new CatalogItem("rack-12u", "Rack Metálico 12U Vacío", "furniture_rack", 3800, "small", 12),
+            new CatalogItem("shelf-gabeta", "Gabeta / Repisa Metálica", "furniture_shelf", 1400, "small", 12),
+            new CatalogItem("faceplate-6p", "Faceplate 6 Bocas RJ45", "furniture_faceplate", 280, "small", 6)
     );
 
     public StoreInventoryEngine(EconomyEngine economyEngine, NetworkEngine networkEngine) {

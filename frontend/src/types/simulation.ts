@@ -198,7 +198,8 @@ export interface LedgerEntry {
 export interface StoreOrder {
   orderId: string;
   totalMxn: number;
-  status: 'PAGADO' | 'EN_TRANSITO' | 'ENTREGADO_ALMACEN';
+  status: 'PAGADO' | 'EN_TRANSITO' | 'ENTREGADO_ANDEN' | 'RECOGIDO_ANDEN' | 'ENTREGADO_ALMACEN';
+  dockSlot?: number;
   createdAtTick: number;
   deliverAtTick: number;
   deliveryLocation: string;
@@ -221,6 +222,9 @@ export interface AssetTrace {
   orderId: string;
   status: string;
   currentLocation: string;
+  shelfCode?: string;
+  shelfLevel?: number;
+  shelfSlot?: number;
   health?: number;
   history: AssetEvent[];
 }
@@ -327,6 +331,14 @@ export interface PowerLinkEdge {
   note?: string | null;
 }
 
+export interface WorkbenchSlot {
+  benchId: string;
+  floor: string;
+  warehouse: string;
+  tx: number;
+  ty: number;
+}
+
 export interface WorldState {
   roomCode: string;
   scenarioId: string;
@@ -346,6 +358,17 @@ export interface WorldState {
   siemIncidents: SiemIncident[];
   ledger: LedgerEntry[];
   storeOrders: StoreOrder[];
+  warehouseWorker?: {
+    status: 'IDLE' | 'GOING_TO_DOCK' | 'RETURNING_TO_SHELF' | 'WALKING_HOME';
+    homeX: number;
+    homeY: number;
+    tx: number;
+    ty: number;
+    carryingOrderId?: string;
+    targetDockSlot: number;
+    targetShelfCode?: string;
+    phaseProgress: number;
+  };
   assetTraces: Record<string, AssetTrace>;
   playerInventories: Record<string, PlayerInventory>;
   workbench: WorkbenchState;
@@ -354,6 +377,7 @@ export interface WorldState {
   upsUnits?: Record<string, UpsUnit>;
   pduUnits?: Record<string, PduUnit>;
   desks?: Record<string, WorkstationDesk>;
+  workbenches?: Record<string, WorkbenchSlot>;
   racks?: Record<string, RackModel>;
   l1Links?: L1LinkPath[];
   powerLinks?: PowerLinkEdge[];

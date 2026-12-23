@@ -11,6 +11,7 @@ import {
   StoreOrder,
   TicketState,
   UpsUnit,
+  WorkbenchSlot,
   WorkbenchState,
   WorkstationDesk,
 } from '../../types/simulation';
@@ -64,6 +65,7 @@ interface GameWorldCanvasProps {
   breakerBoxes?: Record<string, BreakerBox>;
   upsUnits?: Record<string, UpsUnit>;
   desks?: Record<string, WorkstationDesk>;
+  workbenches?: Record<string, WorkbenchSlot>;
   storeOrders?: StoreOrder[];
   assetTraces: Record<string, AssetTrace>;
   playerInventories: Record<string, PlayerInventory>;
@@ -101,6 +103,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   breakerBoxes = {},
   upsUnits = {},
   desks = {},
+  workbenches = {},
   storeOrders = [],
   assetTraces = {},
   playerInventories,
@@ -139,7 +142,38 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     wallImgs: {},
     animImgs: null,
   });
+  const lastMoveTsRef = useRef<number>(performance.now());
   const activeAnimRef = useRef<ActiveOutletAnim | null>(null);
+  const truckAnimRef = useRef<{ orderId: string; dockSlot: number; startTime: number; durationMs: number } | null>(null);
+  const truckQueueRef = useRef<{ orderId: string; dockSlot: number; durationMs: number }[]>([]);
+  const seenDockOrdersRef = useRef<Set<string>>(new Set());
+  const demoDockOrdersRef = useRef<import('../../types/simulation').StoreOrder[]>([]);
+  const demoShelfTracesRef = useRef<Record<string, import('../../types/simulation').AssetTrace>>({});
+  const demoWorkerRef = useRef<{
+    status: 'IDLE' | 'GOING_TO_DOCK' | 'RETURNING_TO_SHELF' | 'WALKING_HOME';
+    orderId?: string;
+    dockSlot: number;
+    targetShelfCode: string;
+    startedAt: number;
+  }>({ status: 'IDLE', dockSlot: -1, targetShelfCode: 'A2_G1', startedAt: 0 });
+
+  useEffect(() => {
+    for (const order of storeOrders || []) {
+      if (order.status === 'ENTREGADO_ANDEN' && !seenDockOrdersRef.current.has(order.orderId)) {
+        seenDockOrdersRef.current.add(order.orderId);
+        const item = {
+          orderId: order.orderId,
+          dockSlot: order.dockSlot ?? 13,
+          durationMs: 14500,
+        };
+        if (!truckAnimRef.current) {
+          truckAnimRef.current = { ...item, startTime: performance.now() };
+        } else {
+          truckQueueRef.current.push(item);
+        }
+      }
+    }
+  }, [storeOrders]);
 
   const myInv = playerInventories[currentPlayerId];
   const initialSpawn = resolveSpawnPos(myInv);
@@ -182,6 +216,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
 
   const [activeBreakerBoxId, setActiveBreakerBoxId] = useState<string | null>(null);
   const [warehouseModalOpen, setWarehouseModalOpen] = useState(false);
+  const [selectedShelfCode, setSelectedShelfCode] = useState<string | undefined>(undefined);
   const [workbenchModalOpen, setWorkbenchModalOpen] = useState(false);
   const [electricianHint, setElectricianHint] = useState<string | null>(null);
   const [elevatorModalOpen, setElevatorModalOpen] = useState(false);
@@ -285,6 +320,8 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     breakerBoxes,
     upsUnits,
     desks,
+    workbenches,
+    storeOrders,
     assetTraces,
     playerInventories,
     currentPlayerId,
@@ -339,7 +376,10 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       onStartCable: current.onStartCable,
       onClearCable: current.onCancelCable,
       onOpenBreakerBox: (boxId) => setActiveBreakerBoxId(boxId),
-      onOpenWarehouse: () => setWarehouseModalOpen(true),
+      onOpenWarehouse: (shelfCode?: string) => {
+        setSelectedShelfCode(shelfCode);
+        setWarehouseModalOpen(true);
+      },
       onOpenWorkbench: () => setWorkbenchModalOpen(true),
       onOpenElevator: () => {
         setElevatorDoorState('opening');
@@ -382,11 +422,25 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         ELEV_OPENING: loadImg('/sprites/elevator/elevador_abriendo_f2.png'),
         ELEV_OPEN: loadImg('/sprites/elevator/elevador_abierto.png'),
         INGE_CASCO: loadImg('/sprites/player/inge_casco_walk_sheet.png'),
+        INGE_DORMIR: loadImg('/sprites/player/inge_dormir_sheet.png'),
         INGE_CONSTRUCCION: loadImg('/sprites/player/inge_construccion_hoja_320x480.png'),
         INGE_KIT_CASCO: loadImg('/sprites/player/inge_kit_casco_hoja_320x480.png'),
         UPS_SHEET: loadImg('/sprites/infrastructure/ups_hoja_896x128.png'),
         WAREHOUSE_IMG: loadImg('/maps/objects/warehouse-shelf.png'),
         WORKBENCH_IMG: loadImg('/maps/objects/workbench.png'),
+        CAR_CORP: loadImg('/sprites/infrastructure/auto_empresa_2t.png'),
+        TRUCK_DELIVERY: loadImg('/sprites/infrastructure/camion_reparto_2t.png'),
+        GUARDIA_1: loadImg('/sprites/npcs/guardia_1.png'),
+        GUARDIA_1_ANIM: loadImg('/sprites/npcs/guardia_1_libreta_sheet.png'),
+        GUARDIA_2: loadImg('/sprites/npcs/guardia_2.png'),
+        GUARDIA_2_ANIM: loadImg('/sprites/npcs/guardia_2_reloj_sheet.png'),
+        GUARDIA_2_CAJA: loadImg('/sprites/npcs/guardia_2_caja_sheet.png'),
+        GUARDIA_2_SHEET: loadImg('/sprites/npcs/guardia_2_sheet.png'),
+        REPARTIDOR_SHEET: loadImg('/sprites/npcs/repartidor_sheet.png'),
+        REPARTIDOR_CAJA: loadImg('/sprites/npcs/repartidor_caja_sheet.png'),
+        ALMACENISTA_SHEET: loadImg('/sprites/npcs/almacenista_sheet.png'),
+        ALMACENISTA_CAJA: loadImg('/sprites/npcs/almacenista_caja_sheet.png'),
+        CAJA_ARRIBA: loadImg('/sprites/npcs/caja_arriba.png'),
         DESK_BASE: loadImg('/sprites/infrastructure/desk_base_192x192.png'),
         DESK_TOWER: loadImg('/sprites/infrastructure/desk_tower_192x192.png'),
         DESK_MONITOR: loadImg('/sprites/infrastructure/desk_monitor_192x192.png'),
@@ -462,6 +516,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       }
 
       if (dx !== 0 || dy !== 0) {
+        lastMoveTsRef.current = now;
         const len = Math.hypot(dx, dy);
         const isRunning = keys.has('shift');
         const speed = isRunning ? 8.2 : 4.8;
@@ -508,6 +563,124 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
           smoothCam: smoothCamRef.current,
         });
 
+        let activeTruck =
+          truckAnimRef.current &&
+          performance.now() - truckAnimRef.current.startTime < truckAnimRef.current.durationMs
+            ? truckAnimRef.current
+            : null;
+        if (!activeTruck) {
+          truckAnimRef.current = null;
+          const nextInQueue = truckQueueRef.current.shift();
+          if (nextInQueue) {
+            activeTruck = { ...nextInQueue, startTime: performance.now() };
+            truckAnimRef.current = activeTruck;
+          }
+        }
+
+        // Client-side demo Almacenista auto-pickup when >= 3 simulated dock orders accumulate and truck queue is clear
+        const dw = demoWorkerRef.current;
+        const now = performance.now();
+        const queueBusy = Boolean(activeTruck) || truckQueueRef.current.length > 0;
+        if (dw.status === 'IDLE' && !queueBusy && demoDockOrdersRef.current.length >= 3) {
+          const next = demoDockOrdersRef.current[0];
+          const allTraces = { ...worldState.assetTraces, ...demoShelfTracesRef.current };
+          let freeCode = 'A2_G1';
+          for (let g = 1; g <= 15; g++) {
+            const code = `A2_G${g}`;
+            const count = Object.values(allTraces).filter((a) => a.status === 'EN_ALMACEN' && a.shelfCode === code).length;
+            if (count < 12) { freeCode = code; break; }
+          }
+          dw.status = 'GOING_TO_DOCK';
+          dw.orderId = next.orderId;
+          dw.dockSlot = next.dockSlot ?? 13;
+          dw.targetShelfCode = freeCode;
+          dw.startedAt = now;
+        } else if (dw.status === 'GOING_TO_DOCK' && now - dw.startedAt >= 4800) {
+          demoDockOrdersRef.current = demoDockOrdersRef.current.filter((o) => o.orderId !== dw.orderId);
+          dw.status = 'RETURNING_TO_SHELF';
+          dw.startedAt = now;
+        } else if (dw.status === 'RETURNING_TO_SHELF' && now - dw.startedAt >= 4800) {
+          const code = dw.targetShelfCode;
+          const allTraces = { ...worldState.assetTraces, ...demoShelfTracesRef.current };
+          const existingCount = Object.values(allTraces).filter((a) => a.status === 'EN_ALMACEN' && a.shelfCode === code).length;
+          const level = Math.min(4, Math.floor(existingCount / 3) + 1);
+          const slot = (existingCount % 3) + 1;
+          const serial = `DEMO-${dw.orderId || Date.now()}`;
+          demoShelfTracesRef.current[serial] = {
+            serial,
+            sku: 'demo-hw',
+            name: `Pedido ${dw.orderId} (Demo)`,
+            slot: 'part',
+            capacityValue: 1,
+            orderId: dw.orderId || 'DEMO',
+            status: 'EN_ALMACEN',
+            currentLocation: `Almacén B1 · ${code} (R${level}·C${slot})`,
+            shelfCode: code,
+            shelfLevel: level,
+            shelfSlot: slot,
+            history: [],
+          };
+          dw.status = 'WALKING_HOME';
+          dw.orderId = undefined;
+          dw.dockSlot = -1;
+          dw.startedAt = now;
+        } else if (dw.status === 'WALKING_HOME' && now - dw.startedAt >= 2400) {
+          if (demoDockOrdersRef.current.length > 0) {
+            const next = demoDockOrdersRef.current[0];
+            const allTraces = { ...worldState.assetTraces, ...demoShelfTracesRef.current };
+            let freeCode = 'A2_G1';
+            for (let g = 1; g <= 15; g++) {
+              const code = `A2_G${g}`;
+              const count = Object.values(allTraces).filter((a) => a.status === 'EN_ALMACEN' && a.shelfCode === code).length;
+              if (count < 12) { freeCode = code; break; }
+            }
+            dw.status = 'GOING_TO_DOCK';
+            dw.orderId = next.orderId;
+            dw.dockSlot = next.dockSlot ?? 13;
+            dw.targetShelfCode = freeCode;
+            dw.startedAt = now;
+          } else {
+            dw.status = 'IDLE';
+            dw.orderId = undefined;
+            dw.dockSlot = -1;
+          }
+        }
+
+        const phaseMs = dw.status === 'WALKING_HOME' ? 2400 : 4800;
+        const effectiveWorker =
+          worldState.warehouseWorker && worldState.warehouseWorker.status !== 'IDLE'
+            ? worldState.warehouseWorker
+            : dw.status !== 'IDLE'
+              ? {
+                  status: dw.status,
+                  homeX: 20,
+                  homeY: 18,
+                  tx: 20,
+                  ty: 18,
+                  carryingOrderId: dw.orderId,
+                  targetDockSlot: dw.dockSlot,
+                  targetShelfCode: dw.targetShelfCode,
+                  phaseProgress: Math.min(100, Math.round(((now - dw.startedAt) / phaseMs) * 100)),
+                }
+              : worldState.warehouseWorker;
+
+        const queuedOrderIds = new Set(truckQueueRef.current.map((q) => q.orderId));
+        const visibleStoreOrders = (
+          demoDockOrdersRef.current.length > 0
+            ? [...(worldState.storeOrders || []), ...demoDockOrdersRef.current]
+            : worldState.storeOrders || []
+        ).filter((o) => !queuedOrderIds.has(o.orderId));
+
+        const effectiveState: WorldInteractionState = {
+          ...worldState,
+          storeOrders: visibleStoreOrders,
+          assetTraces:
+            Object.keys(demoShelfTracesRef.current).length > 0
+              ? { ...worldState.assetTraces, ...demoShelfTracesRef.current }
+              : worldState.assetTraces,
+          warehouseWorker: effectiveWorker,
+        };
+
         renderWorldCanvas({
           ctx,
           canvasWidth: canvas.width,
@@ -517,7 +690,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
           currentTarget: target,
           elevatorDoorState,
           activeAnim: activeAnimRef.current,
-          state: worldState,
+          idleMs: anyModalOpen ? 0 : now - lastMoveTsRef.current,
+          truckAnim: activeTruck,
+          state: effectiveState,
           assets: assetsRef.current,
         });
       }
@@ -530,7 +705,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   }, [focusMode, elevatorDoorState]);
 
   const handleSelectFloor = (targetFloor: FloorId) => {
-    const elevSpawnY = targetFloor === 'B1' ? 8.5 : 16.5;
+    const elevSpawnY = 10.0;
     setActiveFloor(targetFloor);
     posRef.current.x = 1.5;
     posRef.current.y = elevSpawnY;
@@ -690,6 +865,64 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
           </div>
         )}
 
+        {activeFloor === 'B1' && (
+          <button
+            className="btn-small mm-mono"
+            onClick={() => {
+              const allOrders = [...(storeOrders || []), ...demoDockOrdersRef.current];
+              const occupied = new Set(
+                allOrders
+                  .filter((o) => o.status === 'ENTREGADO_ANDEN')
+                  .map((o) => o.dockSlot ?? 13)
+              );
+              let slot = -1;
+              for (let s = 13; s >= 0; s--) {
+                if (!occupied.has(s)) {
+                  slot = s;
+                  break;
+                }
+              }
+              if (slot === -1) {
+                demoDockOrdersRef.current = [];
+                slot = 13;
+              }
+              const demoId = `DEMO-${String(slot + 1).padStart(2, '0')}`;
+              demoDockOrdersRef.current.push({
+                orderId: demoId,
+                status: 'ENTREGADO_ANDEN',
+                createdAtTick: 0,
+                deliverAtTick: 0,
+                totalMxn: 0,
+                dockSlot: slot,
+                deliveryLocation: `Andén B1 · Slot ${slot + 1}`,
+              });
+              const nextAnim = {
+                orderId: demoId,
+                dockSlot: slot,
+                durationMs: 14500,
+              };
+              if (!truckAnimRef.current) {
+                truckAnimRef.current = { ...nextAnim, startTime: performance.now() };
+              } else {
+                truckQueueRef.current.push(nextAnim);
+              }
+            }}
+            style={{
+              position: 'absolute',
+              top: 48,
+              right: 16,
+              zIndex: 12,
+              background: 'rgba(15, 23, 42, 0.92)',
+              border: '1px solid #f59e0b',
+              color: '#fde68a',
+              padding: '5px 10px',
+              fontSize: '0.75rem',
+            }}
+          >
+            🚚 Simular Entrega (Andén B1)
+          </button>
+        )}
+
         </div>
       </GameHudOverlay>
 
@@ -729,6 +962,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
           orders={storeOrders}
           assetTraces={assetTraces}
           inventory={myInv}
+          initialShelfCode={selectedShelfCode}
           onAction={onAction}
           onClose={() => setWarehouseModalOpen(false)}
         />

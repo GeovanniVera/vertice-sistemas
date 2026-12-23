@@ -40,9 +40,11 @@ public class DeviceModel {
         public Map<String, UpsUnit> upsUnits = new LinkedHashMap<>();
         public Map<String, PduUnit> pduUnits = new LinkedHashMap<>();
         public Map<String, WorkstationDesk> desks = new LinkedHashMap<>();
+        public Map<String, WorkbenchSlot> workbenches = new LinkedHashMap<>();
         public Map<String, RackModel> racks = new LinkedHashMap<>();
         public List<L1LinkPath> l1Links = new ArrayList<>();
         public List<PowerLinkEdge> powerLinks = new ArrayList<>();
+        public WarehouseWorkerState warehouseWorker = new WarehouseWorkerState();
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -207,7 +209,8 @@ public class DeviceModel {
         public String orderId;
         public List<OrderItem> items = new ArrayList<>();
         public long totalMxn;
-        public String status; // PAGADO, EN_TRANSITO, ENTREGADO_ALMACEN
+        public String status; // PAGADO, EN_TRANSITO, ENTREGADO_ANDEN, RECOGIDO_ANDEN, ENTREGADO_ALMACEN
+        public int dockSlot = -1; // 0..6 slot in B1 Loading Dock
         public long createdAtTick;
         public long deliverAtTick;
         public String deliveryLocation = "Almacén B1 · Estante A2";
@@ -242,6 +245,9 @@ public class DeviceModel {
         public String orderId;
         public String status; // EN_ALMACEN, EN_MANO, EN_MANTENIMIENTO, INSTALADO, DANADO, DESECHADO
         public String currentLocation;
+        public String shelfCode; // e.g. A1_G1, A2_G1
+        public int shelfLevel;   // 1..4 repisas
+        public int shelfSlot;    // 1..3 cajas por repisa
         public int health = 100;
         public List<AssetEvent> history = new ArrayList<>();
 
@@ -884,6 +890,38 @@ public class DeviceModel {
             this.ty = ty;
             this.deviceId = deviceId;
         }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class WorkbenchSlot {
+        public String benchId;
+        public String floor;
+        public String warehouse;
+        public int tx;
+        public int ty;
+
+        public WorkbenchSlot() {}
+
+        public WorkbenchSlot(String benchId, String floor, String warehouse, int tx, int ty) {
+            this.benchId = benchId;
+            this.floor = floor;
+            this.warehouse = warehouse;
+            this.tx = tx;
+            this.ty = ty;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class WarehouseWorkerState {
+        public String status = "IDLE"; // IDLE, GOING_TO_DOCK, RETURNING_TO_SHELF, WALKING_HOME
+        public int homeX = 20;
+        public int homeY = 18;
+        public int tx = 20;
+        public int ty = 18;
+        public String carryingOrderId;
+        public int targetDockSlot = -1;
+        public String targetShelfCode;
+        public int phaseProgress = 0; // 0..100
     }
 
     public record TraceResult(

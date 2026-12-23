@@ -1,3 +1,4 @@
+import { StoreOrder } from '../../../types/simulation';
 import {
   COLS,
   FLOOR_CAD_LAYERS,
@@ -6,10 +7,11 @@ import {
   FloorId,
   getFloorRows,
   TILE_SIZE,
-  WAREHOUSE_NODE,
+  WAREHOUSE_SHELVES,
   WORKBENCH_NODE,
+  WorldInteractionState,
 } from '../interactions';
-import type { WorldAssets } from '../renderer';
+import type { DeliveryTruckAnim, WorldAssets } from '../renderer';
 
 function drawCleanTile(
   ctx: CanvasRenderingContext2D,
@@ -163,7 +165,10 @@ export function renderTilesAndRooms(
   ctx: CanvasRenderingContext2D,
   curFloor: FloorId,
   elevatorDoorState: 'closed' | 'opening' | 'open',
-  assets: WorldAssets
+  assets: WorldAssets,
+  storeOrders?: StoreOrder[],
+  truckAnim?: DeliveryTruckAnim | null,
+  state?: WorldInteractionState
 ): void {
   const curRows = getFloorRows(curFloor);
   const curGrid = FLOOR_GRIDS[curFloor];
@@ -180,6 +185,20 @@ export function renderTilesAndRooms(
       if (c0 === 'E') {
         ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
         ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      } else if (c0 === 'U') {
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.28)';
+        ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+        ctx.fillStyle = '#4ade80';
+        ctx.font = '700 14px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('→', x + TILE_SIZE / 2, y + TILE_SIZE / 2 + 5);
+      } else if (c0 === 'V') {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+        ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+        ctx.fillStyle = '#f87171';
+        ctx.font = '700 14px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('←', x + TILE_SIZE / 2, y + TILE_SIZE / 2 + 5);
       } else if (c0 === 'N') {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
         ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -195,16 +214,36 @@ export function renderTilesAndRooms(
         ctx.strokeStyle = '#ea580c';
         ctx.strokeRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
       } else if (c3 === 'I') {
-        ctx.fillStyle = 'rgba(3, 105, 161, 0.45)';
-        ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.strokeRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+        // Wall-mounted 1-tile ISP Demarcation / ONT Box (matching BreakerBox style)
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x + 7, y + 5, TILE_SIZE - 14, TILE_SIZE - 12);
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 7, y + 5, TILE_SIZE - 14, TILE_SIZE - 12);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x + 11, y + 10, TILE_SIZE - 22, TILE_SIZE - 24);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(x + TILE_SIZE - 14, y + 8, 4, 4);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = '700 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('🌐', x + TILE_SIZE / 2, y + 23);
+
+        ctx.font = '700 7px monospace';
+        ctx.fillStyle = 'rgba(9,13,22,0.9)';
+        ctx.fillRect(x + 2, y + TILE_SIZE - 11, TILE_SIZE - 4, 9);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('ISP WAN', x + TILE_SIZE / 2, y + TILE_SIZE - 4);
       } else if (c3 === 'S') {
-        ctx.fillStyle = 'rgba(20, 184, 166, 0.22)';
+        ctx.fillStyle = 'rgba(20, 184, 166, 0.16)';
         ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-      } else if (c3 === 'R') {
-        ctx.fillStyle = 'rgba(20, 184, 166, 0.42)';
-        ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+      } else if (c3 === 'T') {
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.22)';
+        ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
       }
     }
   }
@@ -219,17 +258,376 @@ export function renderTilesAndRooms(
     ctx.fillText(floorMeta.leftRoom, 11.5 * TILE_SIZE, 12.6 * TILE_SIZE);
     ctx.fillText(floorMeta.rightRoom, 28 * TILE_SIZE, 12.6 * TILE_SIZE);
 
-    ctx.fillStyle = '#0369a1';
-    ctx.font = '700 9px monospace';
-    ctx.fillText('ISP / ONT', 4.5 * TILE_SIZE, 24.5 * TILE_SIZE);
     ctx.fillStyle = '#0f766e';
-    ctx.fillText('ZONA DE DESCARGA', 29.5 * TILE_SIZE, 24.5 * TILE_SIZE);
-    ctx.fillText('VEHÍCULO ENTREGA', 28.5 * TILE_SIZE, 29.2 * TILE_SIZE);
+    ctx.font = '700 9px monospace';
+    ctx.fillText('ANDÉN DE DESCARGA (PEDIDOS)', 31 * TILE_SIZE, 22.8 * TILE_SIZE);
 
-    for (const bNode of [
-      { ...WAREHOUSE_NODE, img: assets.wallImgs.WAREHOUSE_IMG, color: '#38bdf8' },
-      { ...WORKBENCH_NODE, img: assets.wallImgs.WORKBENCH_IMG, color: '#facc15' },
-    ]) {
+    // Draw parked corporate cars vertically in T stalls (facing each other across the exit lane r=29..30)
+    const carImg = assets.wallImgs.CAR_CORP;
+    const drawParkedCar = (col: number, row: number, facingDown: boolean) => {
+      const cx = col * TILE_SIZE + TILE_SIZE / 2;
+      const cy = row * TILE_SIZE + TILE_SIZE;
+      const cw = TILE_SIZE * 1.75;
+      const ch = TILE_SIZE * 0.92;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(facingDown ? Math.PI / 2 : -Math.PI / 2);
+      if (carImg && carImg.complete && carImg.naturalWidth > 0) {
+        ctx.drawImage(carImg, -cw / 2, -ch / 2, cw, ch);
+      } else {
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(-cw / 2, -ch / 2, cw, ch);
+      }
+      ctx.restore();
+    };
+    for (const c of [4, 7, 10, 14, 24, 28]) {
+      drawParkedCar(c, 27, true);
+    }
+    for (const c of [5, 9, 13, 25, 29, 33]) {
+      drawParkedCar(c, 31, false);
+    }
+
+    // Draw Guards ('W'): (16, 23) animated clipboard guard, (22, 23) animated watch guard (512x96 = 8x 64x96; walks using guardia-sheet.png)
+    const guard1Anim = assets.wallImgs.GUARDIA_1_ANIM;
+    const guard2Anim = assets.wallImgs.GUARDIA_2_ANIM;
+    const guard1Seq = [0, 0, 0, 1, 2, 3, 3, 4, 2, 1];
+    const guard2Seq = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 0];
+    const guard1Frame = guard1Seq[Math.floor(performance.now() / 450) % guard1Seq.length];
+    const guard2Frame = guard2Seq[Math.floor(performance.now() / 320) % guard2Seq.length];
+
+    const dockCols = [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37];
+    const animElapsed = truckAnim ? performance.now() - truckAnim.startTime : 0;
+    const animP = truckAnim ? Math.min(1, Math.max(0, animElapsed / truckAnim.durationMs)) : -1;
+    const guard2Delivering = truckAnim && animP >= 0.50 && animP < 0.78;
+
+    const npcH = Math.round(TILE_SIZE * 1.25); // 60px, matching player height
+    const npcW = Math.round(npcH * (64 / 96)); // 40px
+
+    // Render Guard 1 (16,23) and Guard 2 (22,23 when idle; walks to slot during delivery)
+    if (guard1Anim && guard1Anim.complete && guard1Anim.naturalWidth > 0) {
+      const px = 16 * TILE_SIZE + TILE_SIZE / 2;
+      const py = 23 * TILE_SIZE + TILE_SIZE / 2;
+      ctx.drawImage(guard1Anim, guard1Frame * 64, 0, 64, 96, px - npcW / 2, py - npcH + 16, npcW, npcH);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(px - 22, py + 15, 44, 10);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('GUARDIA', px, py + 22);
+    }
+
+    if (!guard2Delivering) {
+      const px = 22 * TILE_SIZE + TILE_SIZE / 2;
+      const py = 23 * TILE_SIZE + TILE_SIZE / 2;
+      if (guard2Anim && guard2Anim.complete && guard2Anim.naturalWidth > 0) {
+        ctx.drawImage(guard2Anim, guard2Frame * 64, 0, 64, 96, px - npcW / 2, py - npcH + 16, npcW, npcH);
+      } else {
+        const g2Img = assets.wallImgs.GUARDIA_2 || assets.wallImgs.GUARDIA_SHEET;
+        if (g2Img && g2Img.complete && g2Img.naturalWidth > 0) {
+          if (g2Img === assets.wallImgs.GUARDIA_2) {
+            ctx.drawImage(g2Img, px - npcW / 2, py - npcH + 16, npcW, npcH);
+          } else {
+            ctx.drawImage(g2Img, 0, 0, 64, 96, px - npcW / 2, py - npcH + 16, npcW, npcH);
+          }
+        }
+      }
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(px - 22, py + 15, 44, 10);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('RECEPCIÓN', px, py + 22);
+    }
+
+    // Draw 14 numbered Loading Dock slots in S (y=23, x=24..37); y=24 is the guard's walkway
+    const dockOrders = (storeOrders || []).filter((o) => o.status === 'ENTREGADO_ANDEN');
+    const animHidingBox = truckAnim && animP < 0.66;
+    dockCols.forEach((col, slotIdx) => {
+      const sx = col * TILE_SIZE;
+      const sy = 23 * TILE_SIZE;
+      const orderInSlot = dockOrders.find((o) => (o.dockSlot ?? 13) === slotIdx);
+      const showBox = orderInSlot && !(animHidingBox && truckAnim?.orderId === orderInSlot.orderId);
+      ctx.strokeStyle = showBox ? '#f59e0b' : 'rgba(20, 184, 166, 0.55)';
+      ctx.lineWidth = showBox ? 2 : 1.25;
+      ctx.strokeRect(sx + 4, sy + 6, TILE_SIZE - 8, TILE_SIZE - 10);
+
+      // Slot number badge (1..14)
+      ctx.fillStyle = showBox ? '#f59e0b' : '#0f766e';
+      ctx.fillRect(sx + 4, sy - 4, 16, 10);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(slotIdx + 1), sx + 12, sy + 4);
+
+      if (showBox && orderInSlot) {
+        const cajaImg = assets.wallImgs.CAJA_ARRIBA;
+        if (cajaImg && cajaImg.complete && cajaImg.naturalWidth > 0) {
+          ctx.drawImage(cajaImg, sx + 8, sy + 10, TILE_SIZE - 16, TILE_SIZE - 16);
+        } else {
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(sx + 8, sy + 10, TILE_SIZE - 16, TILE_SIZE - 18);
+          ctx.strokeStyle = '#fcd34d';
+          ctx.strokeRect(sx + 8, sy + 10, TILE_SIZE - 16, TILE_SIZE - 18);
+        }
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(sx + 4, sy + TILE_SIZE - 11, TILE_SIZE - 8, 9);
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = '700 6px monospace';
+        ctx.fillText(orderInSlot.orderId, sx + TILE_SIZE / 2, sy + TILE_SIZE - 4);
+      }
+    });
+
+    // Draw animated delivery truck (U r25 -> dock -> turn -> V r29) + L-shaped Delivery NPC -> Reception Guard -> Slot handoff
+    if (truckAnim) {
+      const p = animP;
+      const slotCol = dockCols[truckAnim.dockSlot] ?? 25;
+      const truckCol = Math.min(34, slotCol);
+      const truckImg = assets.wallImgs.TRUCK_DELIVERY;
+      const deliveryImg = assets.wallImgs.REPARTIDOR_SHEET;
+      const deliveryCajaImg = assets.wallImgs.REPARTIDOR_CAJA;
+      const guardCajaImg = assets.wallImgs.GUARDIA_2_CAJA;
+      const guardWalkImg = assets.wallImgs.GUARDIA_2_SHEET;
+
+      let truckX = truckCol;
+      let truckY = 25;
+      let facingRight = true;
+      if (p < 0.22) {
+        // Phase 1: enter front-first from U (-2, 25) -> truckCol
+        const t = p / 0.22;
+        truckX = -2 + (truckCol + 2) * t;
+        truckY = 25;
+        facingRight = true;
+      } else if (p < 0.78) {
+        // Phase 2 & 3: truck parked while Delivery NPC walks in L to Reception Guard, who places crate in slot
+        truckX = truckCol;
+        truckY = 25;
+        facingRight = true;
+        const walkFrame = Math.floor(performance.now() / 190) % 4;
+
+        if (p < 0.70) {
+          let npcX = (truckCol + 0.5) * TILE_SIZE;
+          let npcY = 25.0 * TILE_SIZE;
+          if (p < 0.36) {
+            // Leg 1: walk LEFT horizontally along r=25 to x=22.5 carrying crate (row 0)
+            const t = (p - 0.22) / 0.14;
+            npcX = (truckCol + 0.5 + (22.5 - (truckCol + 0.5)) * t) * TILE_SIZE;
+            npcY = 25.0 * TILE_SIZE;
+            if (deliveryCajaImg && deliveryCajaImg.complete && deliveryCajaImg.naturalWidth > 0) {
+              ctx.drawImage(deliveryCajaImg, walkFrame * 64, 0, 64, 96, npcX - npcW / 2, npcY - npcH + 16, npcW, npcH);
+            }
+          } else if (p < 0.50) {
+            // Leg 2: walk UP vertically along x=22.5 to y=24.0 right in front of Guard (row 2)
+            const t = Math.min(1, (p - 0.36) / 0.10);
+            npcX = 22.5 * TILE_SIZE;
+            npcY = (25.0 + (24.0 - 25.0) * t) * TILE_SIZE;
+            if (deliveryCajaImg && deliveryCajaImg.complete && deliveryCajaImg.naturalWidth > 0) {
+              const f = p < 0.46 ? walkFrame : 0;
+              ctx.drawImage(deliveryCajaImg, f * 64, 2 * 96, 64, 96, npcX - npcW / 2, npcY - npcH + 16, npcW, npcH);
+            }
+          } else if (p < 0.58) {
+            // Return Leg 1: step DOWN empty-handed along x=22.5 to r=25 (repartidor_sheet row 1 facing right)
+            const t = (p - 0.50) / 0.08;
+            npcX = 22.5 * TILE_SIZE;
+            npcY = (24.0 + (25.0 - 24.0) * t) * TILE_SIZE;
+            if (deliveryImg && deliveryImg.complete && deliveryImg.naturalWidth > 0) {
+              ctx.drawImage(deliveryImg, walkFrame * 64, 1 * 96, 64, 96, npcX - npcW / 2, npcY - npcH + 16, npcW, npcH);
+            }
+          } else {
+            // Return Leg 2: walk RIGHT empty-handed along r=25 back to truck (repartidor_sheet row 1)
+            const t = (p - 0.58) / 0.12;
+            npcX = (22.5 + (truckCol + 0.5 - 22.5) * t) * TILE_SIZE;
+            npcY = 25.0 * TILE_SIZE;
+            if (deliveryImg && deliveryImg.complete && deliveryImg.naturalWidth > 0) {
+              ctx.drawImage(deliveryImg, walkFrame * 64, 1 * 96, 64, 96, npcX - npcW / 2, npcY - npcH + 16, npcW, npcH);
+            }
+          }
+        }
+
+        if (guard2Delivering) {
+          // Reception Guard walks along row 24 (second row walkway) to slotCol, faces UP to place crate on row 23, returns along row 24
+          const targetX = slotCol + 0.5;
+          if (p < 0.62) {
+            const t = (p - 0.50) / 0.12;
+            const gx = (22.5 + (targetX - 22.5) * t) * TILE_SIZE;
+            const gy = 24.15 * TILE_SIZE;
+            if (guardCajaImg && guardCajaImg.complete && guardCajaImg.naturalWidth > 0) {
+              ctx.drawImage(guardCajaImg, walkFrame * 64, 1 * 96, 64, 96, gx - npcW / 2, gy - npcH + 16, npcW, npcH);
+            }
+          } else if (p < 0.66) {
+            // Face UP (row 2) at slotCol to place crate into row 23
+            const gx = targetX * TILE_SIZE;
+            const gy = 24.0 * TILE_SIZE;
+            if (guardCajaImg && guardCajaImg.complete && guardCajaImg.naturalWidth > 0) {
+              ctx.drawImage(guardCajaImg, 0, 2 * 96, 64, 96, gx - npcW / 2, gy - npcH + 16, npcW, npcH);
+            }
+          } else {
+            const t = (p - 0.66) / 0.12;
+            const gx = (targetX + (22.5 - targetX) * t) * TILE_SIZE;
+            const gy = (t < 0.88 ? 24.15 : 24.15 - (24.15 - 23.5) * ((t - 0.88) / 0.12)) * TILE_SIZE;
+            if (guardWalkImg && guardWalkImg.complete && guardWalkImg.naturalWidth > 0) {
+              ctx.drawImage(guardWalkImg, walkFrame * 64, t < 0.88 ? 0 : 2 * 96, 64, 96, gx - npcW / 2, gy - npcH + 16, npcW, npcH);
+            }
+          }
+        }
+      } else if (p < 0.86) {
+        // Phase 4a: advance to right turn & drop to exit lane r=29
+        const t = (p - 0.78) / 0.08;
+        truckX = truckCol + (35 - truckCol) * t;
+        truckY = 25 + 4 * t;
+        facingRight = t < 0.5;
+      } else {
+        // Phase 4b: drive left out through V (35 -> -2, r=29)
+        const t = (p - 0.86) / 0.14;
+        truckX = 35 - 37 * t;
+        truckY = 29;
+        facingRight = false;
+      }
+
+      const kx = truckX * TILE_SIZE;
+      const ky = truckY * TILE_SIZE + 4;
+      const kw = TILE_SIZE * 2;
+      const kh = TILE_SIZE * 1.45;
+      ctx.save();
+      ctx.translate(kx + kw / 2, ky + kh / 2);
+      if (!facingRight) ctx.scale(-1, 1);
+      if (truckImg && truckImg.complete && truckImg.naturalWidth > 0) {
+        ctx.drawImage(truckImg, -kw / 2, -kh / 2, kw, kh);
+      } else {
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(-kw / 2, -kh / 2, kw, kh - 8);
+      }
+      ctx.restore();
+    }
+
+    // Render 30 Metal Warehouse Gabetas (A1_G1..A1_G15, A2_G1..A2_G15)
+    const tracesList = Object.values(state?.assetTraces || {});
+    const shelfImg = assets.wallImgs.WAREHOUSE_IMG;
+    for (const shelf of WAREHOUSE_SHELVES) {
+      const nx = shelf.tx * TILE_SIZE;
+      const ny = shelf.ty * TILE_SIZE;
+      const count = tracesList.filter((a) => a.status === 'EN_ALMACEN' && a.shelfCode === shelf.code).length;
+      if (shelfImg && shelfImg.complete && shelfImg.naturalWidth > 0) {
+        ctx.drawImage(shelfImg, nx + 2, ny + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(nx + 4, ny + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+      }
+      ctx.font = '700 6px monospace';
+      ctx.fillStyle = 'rgba(9,13,22,0.92)';
+      ctx.fillRect(nx + 2, ny + TILE_SIZE - 11, TILE_SIZE - 4, 9);
+      ctx.fillStyle = count > 0 ? '#4ade80' : '#38bdf8';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${shelf.code} ${count}/12`, nx + TILE_SIZE / 2, ny + TILE_SIZE - 4);
+    }
+
+    // Render Almacenista NPC (40x60) in Almacén A2 (20.5, 18.0 next to door) using door-only L-paths (D at 20,19 and 20,22)
+    const worker = state?.warehouseWorker;
+    const almIdleImg = assets.wallImgs.ALMACENISTA_SHEET;
+    const almCajaImg = assets.wallImgs.ALMACENISTA_CAJA;
+    if (almIdleImg && almIdleImg.complete && almIdleImg.naturalWidth > 0) {
+      let wx = 20.5;
+      let wy = 18.0;
+      let row = 0; // 0=down, 1=left, 2=right, 3=up
+      let walking = false;
+      let carrying = false;
+
+      if (worker && worker.status === 'GOING_TO_DOCK') {
+        walking = true;
+        const t = Math.min(1, Math.max(0, worker.phaseProgress / 100));
+        const targetCol = dockCols[worker.targetDockSlot] ?? 37;
+        const tx = targetCol + 0.5;
+        if (t < 0.45) {
+          // Walk DOWN through Almacén 2 door (20.5,19) -> corridor -> Dock door (20.5,22) -> walkway (20.5, 24.15)
+          const k = t / 0.45;
+          wx = 20.5;
+          wy = 18.0 + 6.15 * k;
+          row = 0;
+        } else if (t < 0.90) {
+          // Walk RIGHT along r=24.15 to targetCol
+          const k = (t - 0.45) / 0.45;
+          wx = 20.5 + (tx - 20.5) * k;
+          wy = 24.15;
+          row = 2;
+        } else {
+          // Face UP toward crate in r=23
+          wx = tx;
+          wy = 24.0;
+          row = 3;
+        }
+      } else if (worker && worker.status === 'RETURNING_TO_SHELF') {
+        walking = true;
+        carrying = true;
+        const t = Math.min(1, Math.max(0, worker.phaseProgress / 100));
+        const targetCol = dockCols[worker.targetDockSlot] ?? 37;
+        const fx = targetCol + 0.5;
+        const shelfNode = WAREHOUSE_SHELVES.find((s) => s.code === worker.targetShelfCode) || WAREHOUSE_SHELVES[0];
+        const sx = shelfNode.tx + 0.5;
+        const sy = shelfNode.ty + 0.95;
+        if (t < 0.36) {
+          // Walk LEFT along r=24.15 back to Dock door column (20.5, 24.15)
+          const k = t / 0.36;
+          wx = fx + (20.5 - fx) * k;
+          wy = 24.15;
+          row = 1;
+        } else if (t < 0.72) {
+          // Walk UP through Dock door (20.5,22) -> corridor -> Almacén 2 door (20.5,19) -> (20.5, 18.0)
+          const k = (t - 0.36) / 0.36;
+          wx = 20.5;
+          wy = 24.15 - 6.15 * k;
+          row = 3;
+        } else if (t < 0.90) {
+          // Walk RIGHT along clear aisle r=18.0 to shelf column sx
+          const k = (t - 0.72) / 0.18;
+          wx = 20.5 + (sx - 20.5) * k;
+          wy = 18.0;
+          row = 2;
+        } else {
+          // Step UP to shelf row sy
+          const k = (t - 0.90) / 0.10;
+          wx = sx;
+          wy = 18.0 + (sy - 18.0) * k;
+          row = 3;
+        }
+      } else if (worker && worker.status === 'WALKING_HOME') {
+        walking = true;
+        carrying = false;
+        const t = Math.min(1, Math.max(0, worker.phaseProgress / 100));
+        const shelfNode = WAREHOUSE_SHELVES.find((s) => s.code === worker.targetShelfCode) || WAREHOUSE_SHELVES[0];
+        const sx = shelfNode.tx + 0.5;
+        const sy = shelfNode.ty + 0.95;
+        if (t < 0.25) {
+          // Step DOWN from shelf to clear aisle r=18.0
+          const k = t / 0.25;
+          wx = sx;
+          wy = sy + (18.0 - sy) * k;
+          row = 0;
+        } else {
+          // Walk LEFT along r=18.0 back to waiting spot (20.5, 18.0)
+          const k = (t - 0.25) / 0.75;
+          wx = sx + (20.5 - sx) * k;
+          wy = 18.0;
+          row = 1;
+        }
+      }
+
+      const px = wx * TILE_SIZE;
+      const py = wy * TILE_SIZE;
+      const wf = walking ? Math.floor(performance.now() / 190) % 4 : 0;
+      const sheet = carrying && almCajaImg && almCajaImg.complete && almCajaImg.naturalWidth > 0 ? almCajaImg : almIdleImg;
+      ctx.drawImage(sheet, wf * 64, row * 96, 64, 96, px - npcW / 2, py - npcH + 16, npcW, npcH);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(px - 28, py + 15, 56, 10);
+      ctx.fillStyle = carrying ? '#4ade80' : '#facc15';
+      ctx.font = '700 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(carrying ? `→ ${worker?.targetShelfCode || 'A2_G1'}` : 'ALMACENISTA', px, py + 22);
+    }
+
+    const benches = Object.values(state?.workbenches || {}).filter((b) => b.floor === 'B1');
+    const benchNodes = benches.length > 0
+      ? benches.map((b) => ({ tx: b.tx, ty: b.ty, label: 'TALLER' }))
+      : [WORKBENCH_NODE];
+    for (const bNode of benchNodes.map((b) => ({ ...b, img: assets.wallImgs.WORKBENCH_IMG, color: '#facc15' }))) {
       const nx = bNode.tx * TILE_SIZE;
       const ny = bNode.ty * TILE_SIZE;
       if (bNode.img && bNode.img.complete && bNode.img.naturalWidth > 0) {

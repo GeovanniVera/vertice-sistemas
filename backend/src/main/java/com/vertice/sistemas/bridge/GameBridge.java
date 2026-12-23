@@ -522,6 +522,25 @@ public class GameBridge {
                         playerName, networkEngine, monitoringEngine);
                 yield new ActionResult(res.ok(), res.message(), action);
             }
+            case "CREATE_WORKBENCH" -> {
+                int tx = payload.get("tx") instanceof Number n ? n.intValue() : -1;
+                int ty = payload.get("ty") instanceof Number n ? n.intValue() : -1;
+                String wh = str(payload, "warehouse");
+                if (wh.isBlank()) wh = tx < 19 ? "A1" : "A2";
+                if (tx < 1 || ty < 1) {
+                    yield new ActionResult(false, "Coordenadas de taller inválidas.", action);
+                }
+                boolean occupied = state.workbenches.values().stream()
+                        .anyMatch(b -> "B1".equals(b.floor) && b.tx == tx && b.ty == ty);
+                if (occupied) {
+                    yield new ActionResult(false, "Ya existe una Mesa de Ensamblaje en ese slot.", action);
+                }
+                String benchId = String.format("BENCH-%s-%02d", wh, state.workbenches.size() + 1);
+                state.workbenches.put(benchId, new WorkbenchSlot(benchId, "B1", wh, tx, ty));
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s instaló Mesa de Ensamblaje %s en Almacén %s (%d,%d).",
+                        state.tickCount, playerName, benchId, wh, tx, ty));
+                yield new ActionResult(true, "Mesa de Ensamblaje " + benchId + " instalada en (" + tx + "," + ty + ").", action);
+            }
             case "CREATE_DESK" -> {
                 int tx = payload.get("tx") instanceof Number n ? n.intValue() : -1;
                 int ty = payload.get("ty") instanceof Number n ? n.intValue() : -1;
@@ -1254,6 +1273,97 @@ public class GameBridge {
                     inv.bagSerials.add(serial);
                 }
                 yield new ActionResult(true, "Pieza " + serial + " recogida en mochila.", action);
+            }
+            case "PICKUP_DOCK_ORDER" -> {
+                String orderId = str(payload, "orderId");
+                StoreOrder targetOrder = state.storeOrders.stream()
+                        .filter(o -> orderId.equals(o.orderId) && "ENTREGADO_ANDEN".equals(o.status))
+                        .findFirst().orElse(null);
+                if (targetOrder == null) {
+                    yield new ActionResult(false, "Pedido no encontrado en el Andén de Descarga.", action);
+                }
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                int picked = 0;
+                for (AssetTrace t : state.assetTraces.values()) {
+                    if (!targetOrder.orderId.equals(t.orderId) || !"EN_ANDEN".equals(t.status)) continue;
+                    boolean isHeavy = "monitor".equals(t.slot) || "pc".equals(t.slot);
+                    if (isHeavy) {
+                        if (inv.handsDeviceId != null) continue;
+                        if (!"OK".equals(storeInventoryEngine.pickupAsset(state, t.serial, playerName))) continue;
+                        if ("pc".equals(t.slot)) {
+                            long count = state.devices.values().stream().filter(d -> "pc".equals(d.type)).count() + 1;
+                            String devId = String.format("PC-CUSTOM-%02d", count);
+                            DeviceState pc = new DeviceState();
+                            pc.deviceId = devId;
+                            pc.name = devId + " (Nueva)";
+                            pc.type = "pc";
+                            pc.osMode = "desktop";
+                            pc.hostname = devId.toLowerCase();
+                            pc.mountingState = "IN_HANDS";
+                            pc.powered = false;
+                            pc.powerSwitch = false;
+                            pc.hasPower = false;
+                            pc.pduConnected = true;
+                            pc.vgaConnected = false;
+                            pc.bios.osInstalled = false;
+                            pc.bios.osRunning = false;
+                            state.devices.put(devId, pc);
+                            inv.handsDeviceId = devId;
+                        } else {
+                            inv.handsDeviceId = t.serial;
+                        }
+                        picked++;
+                    } else {
+                        if ("OK".equals(storeInventoryEngine.pickupAsset(state, t.serial, playerName))) {
+                            if (!inv.bagSerials.contains(t.serial)) inv.bagSerials.add(t.serial);
+                            picked++;
+                        }
+                    }
+                }
+                boolean anyLeft = state.assetTraces.values().stream()
+                        .anyMatch(t -> targetOrder.orderId.equals(t.orderId) && "EN_ANDEN".equals(t.status));
+                if (!anyLeft) {
+                    targetOrder.status = "RECOGIDO_ANDEN";
+                }
+                if (picked == 0) {
+                    yield new ActionResult(false, "Tus manos están ocupadas con " + inv.handsDeviceId + ".", action);
+                }
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s recogió %d ítem(s) de %s en Andén B1.",
+                        state.tickCount, playerName, picked, targetOrder.orderId));
+                yield new ActionResult(true, "Recogiste " + picked + " ítem(s) de " + targetOrder.orderId + ". Llévalos al Almacén.", action);
+            }
+            case "STORE_TO_WAREHOUSE" -> {
+                String serial = str(payload, "serial");
+                String shelfCode = str(payload, "shelfCode");
+                String preferredShelf = shelfCode.isBlank() ? null : shelfCode;
+                PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                int stored = 0;
+                if (!serial.isBlank()) {
+                    if (inv.bagSerials.remove(serial) || serial.equals(inv.handsDeviceId)) {
+                        if (serial.equals(inv.handsDeviceId)) inv.handsDeviceId = null;
+                        if ("OK".equals(storeInventoryEngine.storeToWarehouse(state, serial, playerName, preferredShelf))) stored++;
+                    }
+                } else {
+                    if (inv.handsDeviceId != null && state.assetTraces.containsKey(inv.handsDeviceId)) {
+                        String hs = inv.handsDeviceId;
+                        inv.handsDeviceId = null;
+                        if ("OK".equals(storeInventoryEngine.storeToWarehouse(state, hs, playerName, preferredShelf))) stored++;
+                    }
+                    List<String> toStore = new java.util.ArrayList<>(inv.bagSerials);
+                    for (String s : toStore) {
+                        AssetTrace t = state.assetTraces.get(s);
+                        if (t != null && "EN_MANO".equals(t.status)) {
+                            inv.bagSerials.remove(s);
+                            if ("OK".equals(storeInventoryEngine.storeToWarehouse(state, s, playerName, preferredShelf))) stored++;
+                        }
+                    }
+                }
+                if (stored == 0) {
+                    yield new ActionResult(false, "No llevas piezas nuevas para guardar en el Almacén.", action);
+                }
+                MonitoringEngine.appendEvent(state, String.format("[tick=%d] PASO A ALMACÉN: %s guardó %d ítem(s) en Almacén B1.",
+                        state.tickCount, playerName, stored));
+                yield new ActionResult(true, "PASO A ALMACÉN: " + stored + " ítem(s) guardados en Almacén B1.", action);
             }
             case "DISPOSE_ASSET" -> {
                 String serial = str(payload, "serial");

@@ -156,8 +156,26 @@ export function renderPlacementAndWorkstations(
       }
     }
 
-    // Highlight available Rack slots ('O' in CAD layer 3): green (free), blue (selected), red (occupied)
     const layer3 = FLOOR_CAD_LAYERS[curFloor]?.['3'] || [];
+
+    // Highlight available Workbench ('L') slots in B1 Builder Mode
+    if (curFloor === 'B1') {
+      const benches = Object.values(state.workbenches || {}).filter((b) => b.floor === 'B1');
+      const benchList = benches.length > 0 ? benches : [{ tx: 17, ty: 15 }];
+      for (let r = 1; r < curRows - 1; r++) {
+        for (let c = 1; c < COLS - 1; c++) {
+          if (layer3[r]?.[c] !== 'L') continue;
+          const isBenchOcc = benchList.some((b) => b.tx === c && b.ty === r);
+          const isAimed = c === aimed.tx && r === aimed.ty;
+          const img = isBenchOcc ? ocupadaImg : isAimed ? selImg : libreImg;
+          if (img && img.complete && img.naturalWidth > 0) {
+            ctx.drawImage(img, c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+          }
+        }
+      }
+    }
+
+    // Highlight available Rack slots ('O' in CAD layer 3): green (free), blue (selected), red (occupied)
     const rackLibreImg = assets.wallImgs.LOSETA_RACK_LIBRE || libreImg;
     const rackSelImg = assets.wallImgs.LOSETA_RACK_SELECCION || selImg;
     const activeRackPositions = (curFloor === 'B1' ? [RACK_NODE] : IDF_RACKS).map((rk) => `${rk.tx},${rk.ty}`);

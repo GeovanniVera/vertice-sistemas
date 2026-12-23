@@ -38,6 +38,13 @@ export interface WorldAssets {
   animImgs: Record<OutletAnimType, HTMLImageElement> | null;
 }
 
+export interface DeliveryTruckAnim {
+  orderId: string;
+  dockSlot: number;
+  startTime: number;
+  durationMs: number;
+}
+
 export interface RenderWorldParams {
   ctx: CanvasRenderingContext2D;
   canvasWidth: number;
@@ -47,6 +54,8 @@ export interface RenderWorldParams {
   currentTarget: InteractTarget | null;
   elevatorDoorState: 'closed' | 'opening' | 'open';
   activeAnim: ActiveOutletAnim | null;
+  idleMs?: number;
+  truckAnim?: DeliveryTruckAnim | null;
   state: WorldInteractionState;
   assets: WorldAssets;
 }
@@ -60,6 +69,8 @@ export function renderWorldCanvas({
   currentTarget,
   elevatorDoorState,
   activeAnim,
+  idleMs,
+  truckAnim,
   state,
   assets,
 }: RenderWorldParams): void {
@@ -78,7 +89,7 @@ export function renderWorldCanvas({
   ctx.scale(camera.camScale, camera.camScale);
   ctx.translate(-camera.camX, -camera.camY);
 
-  renderTilesAndRooms(ctx, curFloor, elevatorDoorState, assets);
+  renderTilesAndRooms(ctx, curFloor, elevatorDoorState, assets, state.storeOrders, truckAnim, state);
   renderFaceplates(ctx, faceplatesList, player, state, assets);
   renderElectricalConduits(ctx, curFloor, dynamicPcs, currentTarget, state);
   renderPlacementAndWorkstations(ctx, curFloor, player, dynamicPcs, incompleteDesks, state, assets);
@@ -92,7 +103,8 @@ export function renderWorldCanvas({
     currentTarget,
     activeAnim,
     state,
-    assets
+    assets,
+    idleMs
   );
   renderXrayNetworkLayer(ctx, curFloor, faceplatesList, dynamicPcs, currentTarget, state);
 

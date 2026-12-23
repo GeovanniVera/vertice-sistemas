@@ -5,8 +5,11 @@ import {
   Faceplate,
   PendingCable,
   PlayerInventory,
+  StoreOrder,
   UpsUnit,
+  WorkbenchSlot,
   WorkstationDesk,
+  WorldState,
 } from '../../types/simulation';
 import floorPlanData from '../../data/floor_plan_39x34.json';
 
@@ -41,7 +44,7 @@ export const buildFloorGrid = (floor: FloorId): number[][] => {
   const layer0 = FLOOR_CAD_LAYERS[floor]['0'];
   return layer0.map((row) =>
     row.map((cell) => {
-      if (cell === 'M' || cell === 'C' || cell === 'E') return 1;
+      if (cell === 'M' || cell === 'C' || cell === 'E' || cell === 'U' || cell === 'V') return 1;
       if (cell === 'D') return 4;
       return 0;
     })
@@ -74,6 +77,30 @@ export const RACK_NODE = { id: 'RACK-B1', shortLabel: 'RACK', tx: 17, ty: 4 };
 export const IDF_RACK_NODE = { shortLabel: 'IDF-RACK', tx: 17, ty: 4 };
 export const IDF_RACKS = [IDF_RACK_NODE];
 
+export interface WarehouseShelfNode {
+  code: string;
+  warehouse: 'A1' | 'A2';
+  tx: number;
+  ty: number;
+}
+
+export const WAREHOUSE_SHELVES: WarehouseShelfNode[] = (() => {
+  const list: WarehouseShelfNode[] = [];
+  let idx = 1;
+  for (const r of [17, 15, 13]) {
+    for (const c of [25, 27, 29, 31, 33]) {
+      list.push({ code: `A2_G${idx++}`, warehouse: 'A2', tx: c, ty: r });
+    }
+  }
+  idx = 1;
+  for (const r of [17, 15, 13]) {
+    for (const c of [13, 11, 9, 7, 5]) {
+      list.push({ code: `A1_G${idx++}`, warehouse: 'A1', tx: c, ty: r });
+    }
+  }
+  return list;
+})();
+
 export const WAREHOUSE_NODE = { tx: 9, ty: 15, label: 'ALMACÉN' };
 export const WORKBENCH_NODE = { tx: 17, ty: 15, label: 'TALLER' };
 
@@ -83,8 +110,10 @@ export type InteractTarget =
   | { kind: 'faceplate'; faceplateId: string; label: string }
   | { kind: 'breaker'; boxId: string; label: string }
   | { kind: 'desk'; deskId: string; label: string }
-  | { kind: 'warehouse'; label: string }
+  | { kind: 'warehouse'; shelfCode?: string; label: string }
+  | { kind: 'dock_slot'; orderId: string; dockSlot: number; label: string }
   | { kind: 'workbench'; label: string }
+  | { kind: 'workbench_place'; tx: number; ty: number; warehouse: string; label: string }
   | { kind: 'elevator'; label: string }
   | { kind: 'loseta_place'; tx: number; ty: number; department: string; label: string };
 
@@ -95,7 +124,10 @@ export interface WorldInteractionState {
   breakerBoxes: Record<string, BreakerBox>;
   upsUnits: Record<string, UpsUnit>;
   desks: Record<string, WorkstationDesk>;
+  workbenches?: Record<string, WorkbenchSlot>;
+  storeOrders?: StoreOrder[];
   assetTraces: Record<string, AssetTrace>;
+  warehouseWorker?: WorldState['warehouseWorker'];
   playerInventories: Record<string, PlayerInventory>;
   currentPlayerId: string;
   placementMode: boolean;
@@ -192,7 +224,12 @@ export function isTileBlocked(nx: number, ny: number, state: WorldInteractionSta
   if (state.activeFloor === 'B1' && col === RACK_NODE.tx && row === RACK_NODE.ty) return true;
   if (state.activeFloor !== 'B1' && IDF_RACKS.some((ir) => col === ir.tx && row === ir.ty)) return true;
   if (state.activeFloor === 'B1' && col === WAREHOUSE_NODE.tx && row === WAREHOUSE_NODE.ty) return true;
-  if (state.activeFloor === 'B1' && col === WORKBENCH_NODE.tx && row === WORKBENCH_NODE.ty) return true;
+  const benches = Object.values(state.workbenches || {}).filter((b) => b.floor === state.activeFloor);
+  if (benches.length > 0) {
+    if (benches.some((b) => b.tx === col && b.ty === row)) return true;
+  } else if (state.activeFloor === 'B1' && col === WORKBENCH_NODE.tx && row === WORKBENCH_NODE.ty) {
+    return true;
+  }
   if (getIncompleteDesksForFloor(state.desks, state.activeFloor).some((dk) => col === dk.tx && row === dk.ty)) {
     return true;
   }
@@ -262,14 +299,51 @@ export function findBestInteractable(
         ? '[E] Ver Servidores / MDF (RACK-B1)'
         : '[E] MDF Rack (Requiere Lentes [1]+[V])',
     });
-    consider(WAREHOUSE_NODE.tx + 0.5, WAREHOUSE_NODE.ty + 0.5, {
-      kind: 'warehouse',
-      label: '[E] Almacén (Recoger pedidos)',
-    });
-    consider(WORKBENCH_NODE.tx + 0.5, WORKBENCH_NODE.ty + 0.5, {
-      kind: 'workbench',
-      label: '[E] Mesa de Ensamblaje (Taller)',
-    });
+    for (const shelf of WAREHOUSE_SHELVES) {
+      consider(shelf.tx + 0.5, shelf.ty + 0.5, {
+        kind: 'warehouse',
+        shelfCode: shelf.code,
+        label: `[E] Gabeta ${shelf.code} (4 repisas · 12 cajas)`,
+      });
+    }
+    const dockCols = [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37];
+    for (const order of state.storeOrders || []) {
+      if (order.status !== 'ENTREGADO_ANDEN') continue;
+      const slotIdx = order.dockSlot ?? 13;
+      const dtx = dockCols[slotIdx] ?? 37;
+      const dty = 23;
+      consider(dtx + 0.5, dty + 0.5, {
+        kind: 'dock_slot',
+        orderId: order.orderId,
+        dockSlot: slotIdx,
+        label: `[E] Recoger ${order.orderId} (Andén Slot ${slotIdx + 1})`,
+      });
+    }
+    const benches = Object.values(state.workbenches || {}).filter((b) => b.floor === 'B1');
+    const benchList = benches.length > 0 ? benches : [{ benchId: 'BENCH-INIT', floor: 'B1', warehouse: 'A1', tx: WORKBENCH_NODE.tx, ty: WORKBENCH_NODE.ty }];
+    for (const bench of benchList) {
+      consider(bench.tx + 0.5, bench.ty + 0.5, {
+        kind: 'workbench',
+        label: '[E] Mesa de Ensamblaje (Taller)',
+      });
+    }
+    if (state.placementMode) {
+      const layer3 = FLOOR_CAD_LAYERS.B1?.['3'] || [];
+      for (let r = 1; r < layer3.length - 1; r++) {
+        for (let c = 1; c < (layer3[r]?.length || 0) - 1; c++) {
+          if (layer3[r][c] !== 'L') continue;
+          if (benchList.some((b) => b.tx === c && b.ty === r)) continue;
+          const wh = c < 19 ? 'A1' : 'A2';
+          consider(c + 0.5, r + 0.5, {
+            kind: 'workbench_place',
+            tx: c,
+            ty: r,
+            warehouse: wh,
+            label: `[E] Colocar Mesa de Ensamblaje (${wh})`,
+          });
+        }
+      }
+    }
   } else {
     const floorRackId = `RACK-${state.activeFloor}`;
     consider(IDF_RACK_NODE.tx + 0.5, IDF_RACK_NODE.ty + 0.5, {
@@ -370,7 +444,7 @@ export interface InteractionHandlers {
   onStartCable?: (cable: PendingCable) => void;
   onClearCable?: () => void;
   onOpenBreakerBox: (boxId: string) => void;
-  onOpenWarehouse: () => void;
+  onOpenWarehouse: (shelfCode?: string) => void;
   onOpenWorkbench: () => void;
   onOpenElevator: () => void;
   onShowHint: (message: string) => void;
@@ -476,11 +550,27 @@ export function executeInteraction(
     return;
   }
   if (hit.kind === 'warehouse') {
-    handlers.onOpenWarehouse();
+    const invNow = state.playerInventories[state.currentPlayerId];
+    const hasCarriedDockItems =
+      (invNow?.handsDeviceId && state.assetTraces?.[invNow.handsDeviceId]?.status === 'EN_MANO') ||
+      Boolean(invNow?.bagSerials?.some((s) => state.assetTraces?.[s]?.status === 'EN_MANO'));
+    if (hasCarriedDockItems) {
+      handlers.onAction('STORE_TO_WAREHOUSE', hit.shelfCode ? { shelfCode: hit.shelfCode } : {});
+      return;
+    }
+    handlers.onOpenWarehouse(hit.shelfCode);
+    return;
+  }
+  if (hit.kind === 'dock_slot') {
+    handlers.onAction('PICKUP_DOCK_ORDER', { orderId: hit.orderId });
     return;
   }
   if (hit.kind === 'workbench') {
     handlers.onOpenWorkbench();
+    return;
+  }
+  if (hit.kind === 'workbench_place') {
+    handlers.onAction('CREATE_WORKBENCH', { tx: hit.tx, ty: hit.ty, warehouse: hit.warehouse });
     return;
   }
   if (hit.kind === 'elevator') {

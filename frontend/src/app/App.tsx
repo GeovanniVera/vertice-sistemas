@@ -288,6 +288,7 @@ export const App: React.FC = () => {
           breakerBoxes={worldState.breakerBoxes || EMPTY_BREAKER_BOXES}
           upsUnits={worldState.upsUnits || EMPTY_UPS_UNITS}
           desks={worldState.desks || EMPTY_DESKS}
+          workbenches={worldState.workbenches}
           storeOrders={worldState.storeOrders || EMPTY_ORDERS}
           assetTraces={worldState.assetTraces || EMPTY_TRACES}
           playerInventories={worldState.playerInventories || EMPTY_INVENTORIES}

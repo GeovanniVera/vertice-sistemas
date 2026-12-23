@@ -26,7 +26,8 @@ function drawPlayer(
   carrying: string | null,
   gearMode: 'none' | 'xray' | 'builder' | 'electrician',
   activeAnim: ActiveOutletAnim | null,
-  assets: WorldAssets
+  assets: WorldAssets,
+  idleMs = 0
 ): void {
   const rowByDir: Record<Direction, number> = { down: 0, left: 1, right: 2, up: 3 };
   const row = rowByDir[dir];
@@ -46,12 +47,20 @@ function drawPlayer(
   const cascoImg = assets.wallImgs.INGE_CASCO;
   const buildImg = assets.wallImgs.INGE_CONSTRUCCION;
   const kitCascoImg = assets.wallImgs.INGE_KIT_CASCO;
+  const dormirImg = assets.wallImgs.INGE_DORMIR;
 
   if (!carrying && activeAnim && animImg && animImg.complete && animImg.naturalWidth > 0) {
     const frameCount = activeAnim.type === 'jalar' ? 8 : 6;
     const progress = Math.min(0.999, (performance.now() - activeAnim.startTime) / activeAnim.durationMs);
     const animCol = Math.floor(progress * frameCount);
     ctx.drawImage(animImg, animCol * SPRITE_W, 0, SPRITE_W, SPRITE_H, dx, dy, drawW, drawH);
+  } else if (!carrying && idleMs >= 6000 && dormirImg && dormirImg.complete && dormirImg.naturalWidth > 0) {
+    // 576x96 (9 frames of 64x96): setup frames 0..5 (~450ms each), then Zzz loop frames 6,7,8,7
+    const sleepElapsed = idleMs - 6000;
+    const step = Math.floor(sleepElapsed / 450);
+    const zzzLoop = [6, 7, 8, 7];
+    const sleepFrame = step < 6 ? step : zzzLoop[(step - 6) % zzzLoop.length];
+    ctx.drawImage(dormirImg, sleepFrame * SPRITE_W, 0, SPRITE_W, SPRITE_H, dx, dy, drawW, drawH);
   } else if (gearMode === 'electrician' && kitCascoImg && kitCascoImg.complete && kitCascoImg.naturalWidth > 0) {
     ctx.drawImage(kitCascoImg, col * SPRITE_W, row * SPRITE_H, SPRITE_W, SPRITE_H, dx, dy, drawW, drawH);
   } else if (gearMode === 'builder' && buildImg && buildImg.complete && buildImg.naturalWidth > 0) {
@@ -97,7 +106,8 @@ export function renderActorsAndOverlay(
   currentTarget: InteractTarget | null,
   activeAnim: ActiveOutletAnim | null,
   state: WorldInteractionState,
-  assets: WorldAssets
+  assets: WorldAssets,
+  idleMs = 0
 ): void {
   for (const inv of Object.values(state.playerInventories)) {
     if (inv.playerId === state.currentPlayerId) continue;
@@ -134,7 +144,8 @@ export function renderActorsAndOverlay(
     myCarry,
     mySpriteMode,
     activeAnim,
-    assets
+    assets,
+    idleMs
   );
 
   const drawCableGuideLine = (anchorX: number, anchorY: number, color: string, dashed = false) => {

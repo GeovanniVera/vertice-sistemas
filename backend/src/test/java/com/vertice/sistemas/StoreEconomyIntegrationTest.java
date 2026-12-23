@@ -46,16 +46,29 @@ class StoreEconomyIntegrationTest {
         assertEquals(1, state.ledger.size());
         assertEquals(-1800, state.ledger.get(0).amount);
 
-        // 2. Advance ticks until delivery in Almacén B1
+        // 2. Advance ticks until delivery at Loading Dock B1 (ENTREGADO_ANDEN)
         for (int i = 0; i < 6; i++) {
             state.tickCount++;
             storeInventoryEngine.tick(state);
         }
-        assertEquals("ENTREGADO_ALMACEN", state.storeOrders.get(0).status);
+        assertEquals("ENTREGADO_ANDEN", state.storeOrders.get(0).status);
         assertEquals(1, state.assetTraces.size());
         AssetTrace trace = state.assetTraces.values().iterator().next();
+        assertEquals("EN_ANDEN", trace.status);
+        assertEquals(2, trace.history.size()); // ORDERED + DELIVERED_DOCK
+
+        // 2b. Player picks up from Dock and stores into Warehouse (PASO A ALMACEN)
+        assertTrue(gameBridge.handleAction(
+                state, room.getLockManager(), "p1", "Inge",
+                "PICKUP_DOCK_ORDER", Map.of("orderId", state.storeOrders.get(0).orderId)).ok());
+        assertEquals("EN_MANO", trace.status);
+
+        assertTrue(gameBridge.handleAction(
+                state, room.getLockManager(), "p1", "Inge",
+                "STORE_TO_WAREHOUSE", Map.of("serial", trace.serial)).ok());
+        assertEquals("ENTREGADO_ALMACEN", state.storeOrders.get(0).status);
         assertEquals("EN_ALMACEN", trace.status);
-        assertEquals(2, trace.history.size()); // ORDERED + DELIVERED_WAREHOUSE
+        assertEquals(4, trace.history.size()); // ORDERED + DELIVERED_DOCK + PICKED_UP_DOCK + STORED_WAREHOUSE
 
         // 3. Pickup -> Power off SRV-04 -> Install with serial -> Check INSTALLED
         GameBridge.ActionResult pickup = gameBridge.handleAction(

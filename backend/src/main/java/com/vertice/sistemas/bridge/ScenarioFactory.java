@@ -334,8 +334,8 @@ public class ScenarioFactory {
             state.faceplates.put(String.format("FP-MDF-%02d", k + 9), new Faceplate(String.format("FP-MDF-%02d", k + 9), "MDF-R" + (k + 1), "rack", "B1", idfRightOutX[k], 0, "EMPTY_WALL", null));
         }
 
-        // Root Main Electrical Panel (127/220V building feeder at B1 18,24)
-        BreakerBox mainBox = new BreakerBox("BOX-MAIN", "Tablero Principal (127/220V)", "B1", "SUBESTACION", 18, 24);
+        // Root Main Electrical Panel (127/220V building feeder on wall at B1 18,22)
+        BreakerBox mainBox = new BreakerBox("BOX-MAIN", "Tablero Principal (127/220V)", "B1", "SUBESTACION", 18, 22);
         mainBox.breakers.put("b-B1", new BreakerSlot("b-B1", "Alimentador Piso B1", 0, "ON", 0, 20000));
         mainBox.breakers.put("b-P1", new BreakerSlot("b-P1", "Alimentador Piso P1", 0, "ON", 0, 20000));
         mainBox.breakers.put("b-P2", new BreakerSlot("b-P2", "Alimentador Piso P2", 0, "ON", 0, 20000));
@@ -447,6 +447,8 @@ public class ScenarioFactory {
         hardwareEngine.updatePowerAndUps(state);
         networkEngine.tick(state);
         monitoringEngine.tick(state);
+        state.workbenches.put("BENCH-A1-01", new WorkbenchSlot("BENCH-A1-01", "B1", "A1", 17, 15));
+
         return state;
     }
 

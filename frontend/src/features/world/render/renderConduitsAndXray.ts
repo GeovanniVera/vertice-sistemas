@@ -331,6 +331,29 @@ export function renderXrayNetworkLayer(
   const focusedPcId = currentTarget?.kind === 'pc' ? currentTarget.deviceId : null;
   const focusedFpId = currentTarget?.kind === 'faceplate' ? currentTarget.faceplateId : null;
 
+  // B1 ISP WAN Fiber Uplink: wall box (14,22) -> corridor -> riser shaft -> RACK-B1 (ROUTER-06)
+  if (curFloor === 'B1' && state.showConduitLayer) {
+    const ispX = 14.5 * TILE_SIZE;
+    const ispY = 22.5 * TILE_SIZE;
+    const rx = (RACK_NODE.tx + 0.5) * TILE_SIZE;
+    const ry = (RACK_NODE.ty + 0.5) * TILE_SIZE;
+    ctx.strokeStyle = '#06b6d4';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 3]);
+    ctx.beginPath();
+    ctx.moveTo(ispX, ispY);
+    ctx.lineTo(ispX, 20.5 * TILE_SIZE);
+    ctx.lineTo(1.5 * TILE_SIZE, 20.5 * TILE_SIZE);
+    ctx.lineTo(1.5 * TILE_SIZE, ry);
+    ctx.lineTo(rx, ry);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#22d3ee';
+    ctx.font = '700 8px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('FIBRA WAN → ROUTER-06', ispX, 21.8 * TILE_SIZE);
+  }
+
   for (const fp of faceplatesList) {
     const fx = fp.tx * TILE_SIZE + TILE_SIZE / 2;
     const fy = fp.ty * TILE_SIZE + TILE_SIZE / 2;

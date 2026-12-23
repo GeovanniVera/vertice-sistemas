@@ -1261,6 +1261,7 @@ public class GameBridge {
                     pc.vgaConnected = false;
                     pc.bios.osInstalled = false;
                     pc.bios.osRunning = false;
+                    pc.requireInternalCables = true;
                     state.devices.put(devId, pc);
                     inv.handsDeviceId = devId;
                     yield new ActionResult(true, "Gabinete " + devId + " cargado en manos. Llévalo a la mesa de mantenimiento para armarlo o a una mesa.", action);
@@ -1570,6 +1571,8 @@ public class GameBridge {
                     else if (!dev.components.containsKey("ram3")) targetSlot = "ram3";
                     else if (!dev.components.containsKey("ram4")) targetSlot = "ram4";
                     else targetSlot = "ram1";
+                } else if ("disk".equals(trace.slot) && requestedSlot.isBlank()) {
+                    targetSlot = !dev.components.containsKey("disk") ? "disk" : "disk2";
                 } else if ("psu".equals(trace.slot) && requestedSlot.isBlank() && ("server".equals(dev.type) || "nas".equals(dev.type))) {
                     targetSlot = !dev.components.containsKey("psuA") ? "psuA" : "psuB";
                 }
@@ -1587,7 +1590,7 @@ public class GameBridge {
                     dev.ramTotalMb = Math.max(dev.ramTotalMb, totalRam);
                 } else if ("disk".equals(trace.slot) || "ssd_nvme".equals(trace.slot)) {
                     int totalDisk = dev.components.values().stream()
-                            .filter(c -> ("disk".equals(c.slot) || "ssd_nvme".equals(c.slot)) && c.health > 0)
+                            .filter(c -> ("disk".equals(c.slot) || "disk2".equals(c.slot) || "ssd_nvme".equals(c.slot)) && c.health > 0)
                             .mapToInt(c -> c.capacityValue)
                             .sum();
                     dev.diskTotalGb = Math.max(dev.diskTotalGb, totalDisk);
@@ -1627,17 +1630,112 @@ public class GameBridge {
                             .filter(c -> c.slot != null && c.slot.startsWith("ram") && c.health > 0)
                             .mapToInt(c -> c.capacityValue)
                             .sum();
-                } else if ("disk".equals(slot) || "ssd_nvme".equals(slot)) {
+                } else if ("disk".equals(slot) || "disk2".equals(slot) || "ssd_nvme".equals(slot)) {
                     dev.diskTotalGb = dev.components.values().stream()
-                            .filter(c -> ("disk".equals(c.slot) || "ssd_nvme".equals(c.slot)) && c.health > 0)
+                            .filter(c -> ("disk".equals(c.slot) || "disk2".equals(c.slot) || "ssd_nvme".equals(c.slot)) && c.health > 0)
                             .mapToInt(c -> c.capacityValue)
                             .sum();
                 } else if ("cmosBattery".equals(slot)) {
                     dev.bios.cmosBatteryOk = false;
                 }
+                if ("psu".equals(slot) || "motherboard".equals(slot)) dev.internalCables.remove("atx24");
+                if ("motherboard".equals(slot) || "disk".equals(slot)) {
+                    if (dev.internalCables.remove("sata") && dev.sataCableSerial != null) {
+                        if (!state.workbench.partsTraySerials.contains(dev.sataCableSerial)) {
+                            state.workbench.partsTraySerials.add(dev.sataCableSerial);
+                        }
+                        storeInventoryEngine.recordAssetEvent(state, dev.sataCableSerial, "STAGED_WORKBENCH", playerName,
+                                "Mesa de Ensamblaje (B1)", "Cable SATA desconectado de " + targetDevId);
+                        dev.sataCableSerial = null;
+                    }
+                }
+                if ("motherboard".equals(slot) || "disk2".equals(slot)) {
+                    if (dev.internalCables.remove("sata2") && dev.sataCable2Serial != null) {
+                        if (!state.workbench.partsTraySerials.contains(dev.sataCable2Serial)) {
+                            state.workbench.partsTraySerials.add(dev.sataCable2Serial);
+                        }
+                        storeInventoryEngine.recordAssetEvent(state, dev.sataCable2Serial, "STAGED_WORKBENCH", playerName,
+                                "Mesa de Ensamblaje (B1)", "Cable SATA 2 desconectado de " + targetDevId);
+                        dev.sataCable2Serial = null;
+                    }
+                }
+                if ("psu".equals(slot) || "disk".equals(slot)) dev.internalCables.remove("pwrDisk");
+                if ("psu".equals(slot) || "disk2".equals(slot)) dev.internalCables.remove("pwrDisk2");
                 MonitoringEngine.appendEvent(state, String.format("[tick=%d] %s desmontó %s de %s.",
                         state.tickCount, playerName, slot, targetDevId));
                 yield new ActionResult(true, "Componente " + slot + " desmontado a la bandeja.", action);
+            }
+            case "TOGGLE_INTERNAL_CABLE" -> {
+                String cableId = str(payload, "cableId");
+                String targetDevId = state.workbench.assemblySlotDeviceId;
+                if (targetDevId == null) {
+                    yield new ActionResult(false, "No hay ningún equipo en la mesa de ensamblaje.", action);
+                }
+                DeviceState dev = state.devices.get(targetDevId);
+                if (dev == null) yield new ActionResult(false, "Equipo no encontrado.", action);
+                if (dev.powered) {
+                    yield new ActionResult(false, "Apaga el equipo antes de conectar o desconectar cables internos.", action);
+                }
+                if (dev.internalCables.contains(cableId)) {
+                    dev.internalCables.remove(cableId);
+                    if ("sata".equals(cableId) && dev.sataCableSerial != null) {
+                        if (!state.workbench.partsTraySerials.contains(dev.sataCableSerial)) {
+                            state.workbench.partsTraySerials.add(dev.sataCableSerial);
+                        }
+                        storeInventoryEngine.recordAssetEvent(state, dev.sataCableSerial, "STAGED_WORKBENCH", playerName,
+                                "Mesa de Ensamblaje (B1)", "Cable SATA desconectado");
+                        dev.sataCableSerial = null;
+                    } else if ("sata2".equals(cableId) && dev.sataCable2Serial != null) {
+                        if (!state.workbench.partsTraySerials.contains(dev.sataCable2Serial)) {
+                            state.workbench.partsTraySerials.add(dev.sataCable2Serial);
+                        }
+                        storeInventoryEngine.recordAssetEvent(state, dev.sataCable2Serial, "STAGED_WORKBENCH", playerName,
+                                "Mesa de Ensamblaje (B1)", "Cable SATA 2 desconectado");
+                        dev.sataCable2Serial = null;
+                    }
+                    yield new ActionResult(true, "Cable interno " + cableId + " desconectado.", action);
+                }
+                boolean ok = switch (cableId) {
+                    case "atx24" -> dev.components.containsKey("psu") && dev.components.containsKey("motherboard");
+                    case "sata" -> dev.components.containsKey("motherboard") && dev.components.containsKey("disk");
+                    case "pwrDisk" -> dev.components.containsKey("psu") && dev.components.containsKey("disk");
+                    case "sata2" -> dev.components.containsKey("motherboard") && dev.components.containsKey("disk2");
+                    case "pwrDisk2" -> dev.components.containsKey("psu") && dev.components.containsKey("disk2");
+                    default -> false;
+                };
+                if (!ok) {
+                    yield new ActionResult(false, "Instala ambos componentes antes de conectar el cable " + cableId + ".", action);
+                }
+                if ("sata".equals(cableId) || "sata2".equals(cableId)) {
+                    PlayerInventory inv = getOrCreateInventory(state, playerId, playerName);
+                    String sataSerial = state.workbench.partsTraySerials.stream()
+                            .filter(s -> {
+                                AssetTrace tr = state.assetTraces.get(s);
+                                return tr != null && "sataCable".equals(tr.slot);
+                            })
+                            .findFirst()
+                            .orElse(null);
+                    if (sataSerial == null) {
+                        sataSerial = inv.bagSerials.stream()
+                                .filter(s -> {
+                                    AssetTrace tr = state.assetTraces.get(s);
+                                    return tr != null && "sataCable".equals(tr.slot);
+                                })
+                                .findFirst()
+                                .orElse(null);
+                        if (sataSerial != null) inv.bagSerials.remove(sataSerial);
+                    } else {
+                        state.workbench.partsTraySerials.remove(sataSerial);
+                    }
+                    if (sataSerial == null) {
+                        yield new ActionResult(false, "Necesitas un Cable de Datos SATA III en la bandeja o en tu mochila.", action);
+                    }
+                    if ("sata".equals(cableId)) dev.sataCableSerial = sataSerial;
+                    else dev.sataCable2Serial = sataSerial;
+                    storeInventoryEngine.recordAssetEvent(state, sataSerial, "INSTALLED", playerName, targetDevId, "Cable SATA conectado (" + cableId + ")");
+                }
+                dev.internalCables.add(cableId);
+                yield new ActionResult(true, "Cable interno " + cableId + " conectado en " + targetDevId + ".", action);
             }
             case "TOGGLE_MAIN_SWITCH" -> {
                 String boxId = str(payload, "boxId");

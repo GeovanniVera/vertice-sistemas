@@ -370,7 +370,7 @@ public class DeviceModel {
         public static int defaultLevelForSlot(String slot) {
             if (slot == null) return 1;
             return switch (slot) {
-                case "motherboard", "psu", "psuA", "psuB", "disk" -> 1;
+                case "motherboard", "psu", "psuA", "psuB", "disk", "disk2" -> 1;
                 case "coolingFan" -> 4;
                 default -> 3;
             };
@@ -379,7 +379,7 @@ public class DeviceModel {
         public static String defaultParentForSlot(String slot) {
             if (slot == null) return null;
             return switch (slot) {
-                case "motherboard", "psu", "psuA", "psuB", "disk" -> null;
+                case "motherboard", "psu", "psuA", "psuB", "disk", "disk2" -> null;
                 case "coolingFan" -> "cpu";
                 default -> "motherboard";
             };
@@ -391,7 +391,7 @@ public class DeviceModel {
                 case "motherboard" -> 35;
                 case "cpu" -> 65;
                 case "ram", "ram1", "ram2", "ram3", "ram4" -> 5;
-                case "disk" -> 10;
+                case "disk", "disk2" -> 10;
                 case "ssd_nvme" -> 8;
                 case "nic" -> 8;
                 case "wifi" -> 10;
@@ -513,6 +513,10 @@ public class DeviceModel {
         public double thermalThresholdC = 80.0;
         public boolean throttling = false;
         public Map<String, HardwareComponent> components = new LinkedHashMap<>();
+        public List<String> internalCables = new ArrayList<>(); // atx24, sata, pwrDisk, sata2, pwrDisk2
+        public String sataCableSerial;
+        public String sataCable2Serial;
+        public boolean requireInternalCables = false;
         public List<StorageBay> storageBays = new ArrayList<>();
         public BiosState bios = new BiosState();
         public List<OsUser> users = new ArrayList<>();

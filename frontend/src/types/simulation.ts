@@ -103,6 +103,7 @@ export interface DeviceState {
   thermalThresholdC: number;
   throttling: boolean;
   components: Record<string, HardwareComponent>;
+  internalCables?: string[];
   storageBays?: StorageBay[];
   bios: BiosState;
   interfaces: Record<string, NetInterface>;

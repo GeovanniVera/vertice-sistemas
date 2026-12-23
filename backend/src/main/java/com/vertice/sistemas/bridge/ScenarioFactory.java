@@ -448,8 +448,41 @@ public class ScenarioFactory {
         networkEngine.tick(state);
         monitoringEngine.tick(state);
         state.workbenches.put("BENCH-A1-01", new WorkbenchSlot("BENCH-A1-01", "B1", "A1", 17, 15));
+        seedWarehousePcKit(state);
 
         return state;
+    }
+
+    private void seedWarehousePcKit(WorldState state) {
+        record KitItem(String serial, String sku, String name, String slot, int cap, String shelf, int level, int box) {}
+        List<KitItem> kit = List.of(
+                new KitItem("SN-KIT-CHASSIS-01", "pc-chassis", "Gabinete PC Base (Sin piezas)", "pc", 1, "A2_G1", 1, 1),
+                new KitItem("SN-KIT-MOBO-01", "mobo-atx", "Placa Base ATX", "motherboard", 1, "A2_G1", 1, 2),
+                new KitItem("SN-KIT-PSU-01", "psu-500", "Fuente PSU 500W", "psu", 500, "A2_G1", 1, 3),
+                new KitItem("SN-KIT-DISK-01", "disk-500", "SSD SATA 500GB", "disk", 500, "A2_G1", 2, 1),
+                new KitItem("SN-KIT-HDD-01", "disk-hdd", "HDD SATA 1TB", "disk", 1000, "A2_G2", 1, 3),
+                new KitItem("SN-KIT-CPU-01", "cpu-i5", "Procesador Core i5", "cpu", 1, "A2_G1", 2, 2),
+                new KitItem("SN-KIT-RAM-01", "ram-8g", "RAM 8GB DDR4", "ram", 8192, "A2_G1", 2, 3),
+                new KitItem("SN-KIT-RAM-02", "ram-8g", "RAM 8GB DDR4", "ram", 8192, "A2_G1", 3, 1),
+                new KitItem("SN-KIT-NVME-01", "ssd-nvme", "SSD M.2 NVMe 1TB", "ssd_nvme", 1000, "A2_G1", 3, 2),
+                new KitItem("SN-KIT-CMOS-01", "cmos-cr2032", "Batería CMOS CR2032", "cmosBattery", 1, "A2_G1", 3, 3),
+                new KitItem("SN-KIT-NIC-01", "nic-1g", "Tarjeta de Red NIC 1GbE", "nic", 1, "A2_G1", 4, 1),
+                new KitItem("SN-KIT-WIFI-01", "wifi-pcie", "Tarjeta Wi-Fi PCIe AX", "wifi", 1, "A2_G1", 4, 2),
+                new KitItem("SN-KIT-GPU-01", "gpu-basic", "Tarjeta de Video PCIe 2GB", "gpu", 2, "A2_G1", 4, 3),
+                new KitItem("SN-KIT-FAN-01", "fan-120", "Ventilador PWM 120mm", "coolingFan", 1, "A2_G2", 1, 1),
+                new KitItem("SN-KIT-SATA-01", "sata-cable", "Cable de Datos SATA III", "sataCable", 1, "A2_G2", 1, 2),
+                new KitItem("SN-KIT-SATA-02", "sata-cable", "Cable de Datos SATA III", "sataCable", 1, "A2_G2", 2, 1)
+        );
+        for (KitItem k : kit) {
+            AssetTrace t = new AssetTrace(k.serial(), k.sku(), k.name(), k.slot(), k.cap(), "INIT-KIT");
+            t.status = "EN_ALMACEN";
+            t.shelfCode = k.shelf();
+            t.shelfLevel = k.level();
+            t.shelfSlot = k.box();
+            t.currentLocation = "Almacén B1 · " + k.shelf() + " (R" + k.level() + "·C" + k.box() + ")";
+            t.history.add(new AssetEvent(0, "STORED_WAREHOUSE", "SYSTEM", t.currentLocation, "Kit inicial de ensamblaje PC"));
+            state.assetTraces.put(k.serial(), t);
+        }
     }
 
     private DeviceState makePatchPanel(String id, String name, String floor, String dept, int portCount) {
@@ -567,6 +600,7 @@ public class ScenarioFactory {
                 dev.components.put("gpu", new HardwareComponent("gpu", "SN-GPU-" + tag, "GPU PCIe 2GB", 100, 2));
             }
             dev.components.put("cmosBattery", new HardwareComponent("cmosBattery", "SN-CMOS-" + tag, "CR2032 3V", 100, 1));
+            dev.internalCables.addAll(List.of("atx24", "sata", "pwrDisk"));
         }
 
         if (!"firmware".equals(osMode) && !isPassive) {

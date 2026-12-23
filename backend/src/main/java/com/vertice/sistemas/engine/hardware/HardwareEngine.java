@@ -190,7 +190,13 @@ public class HardwareEngine {
             return false;
         }
         HardwareComponent psu = dev.components.get("psu");
-        return psu != null && psu.health > 0 && (psu.capacityValue <= 0 || requiredWatts <= psu.capacityValue);
+        if (psu == null || psu.health <= 0 || (psu.capacityValue > 0 && requiredWatts > psu.capacityValue)) {
+            return false;
+        }
+        if (dev.requireInternalCables && (dev.internalCables == null || !dev.internalCables.contains("atx24"))) {
+            return false;
+        }
+        return true;
     }
 
     /** Resolves rack power supply via modular PDU/UPS outlets (supporting 1 or 2 redundant PSUs). */

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import { DeviceState } from '../../../types/simulation';
 
@@ -28,14 +28,6 @@ export const OsLoginScreen: React.FC<OsLoginScreenProps> = ({
   const formRef = useRef<HTMLFormElement | null>(null);
   const userRef = useRef<HTMLInputElement | null>(null);
   const passRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if (username.trim()) passRef.current?.focus();
-      else userRef.current?.focus();
-    }, 30);
-    return () => clearTimeout(t);
-  }, []);
 
   return (
     <div className="vos-login-layer">

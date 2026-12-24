@@ -8,6 +8,14 @@ interface WorkbenchAssemblyCanvasProps {
   assetTraces: Record<string, AssetTrace>;
   hoveredTraySlot: string | null;
   carryDevice: DeviceState | null;
+  selectedPart?: { source: 'TRAY' | 'BAG' | 'CART' | 'HANDS'; serial: string; slot: string; name: string } | null;
+  selectedMountedSlot?: string | null;
+  selectedChassis?: boolean;
+  hasSelectedDevice?: boolean;
+  onSelectMountedPart?: (slot: string, serial: string, name: string) => void;
+  onInstallSelectedPart?: (targetSlot: string) => void;
+  onSelectChassis?: () => void;
+  onMountSelectedChassis?: () => void;
   onAction: (action: string, payload: Record<string, unknown>) => void;
 }
 
@@ -48,14 +56,20 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
   assetTraces,
   hoveredTraySlot,
   carryDevice,
+  selectedPart = null,
+  selectedMountedSlot = null,
+  selectedChassis = false,
+  hasSelectedDevice = false,
+  onSelectMountedPart,
+  onInstallSelectedPart,
+  onSelectChassis,
+  onMountSelectedChassis,
   onAction,
 }) => {
   const [side, setSide] = useState<'front' | 'back'>('front');
   const [animTick, setAnimTick] = useState(0);
   const [pendingCable, setPendingCable] = useState<{ cableId: 'atx24' | 'sata' | 'pwrDisk' | 'sata2' | 'pwrDisk2'; endIdx: 0 | 1 } | null>(null);
-  const [hoverInfo, setHoverInfo] = useState<string>(
-    'Haz clic en un socket iluminado para instalar, o conecta los cables internos (ATX 24P, SATA 1/2, Energía SATA 1/2).'
-  );
+  const [hoverInfo, setHoverInfo] = useState<string>('');
 
   useEffect(() => {
     if (!device?.powered) return;
@@ -105,10 +119,6 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
   const hasMobo = Boolean(comps.motherboard && comps.motherboard.health > 0);
   const hasCpu = hasMobo && Boolean(comps.cpu && comps.cpu.health > 0);
   const hasFan = hasCpu && Boolean(comps.coolingFan && comps.coolingFan.health > 0);
-  const hasLevel1 = Boolean(comps.motherboard || comps.psu || comps.psuA || comps.psuB || comps.disk);
-  const hasLevel2 = Boolean(
-    comps.cpu || comps.ram || comps.ram1 || comps.ram2 || comps.ram3 || comps.ram4 || comps.gpu || comps.nic || comps.wifi || comps.ssd_nvme || comps.cmosBattery
-  );
 
   const traySerialForSlot = (slot: string): string | undefined => {
     const base = slot.startsWith('ram') ? 'ram' : slot === 'psuA' || slot === 'psuB' ? 'psu' : slot === 'disk2' ? 'disk' : slot;
@@ -118,13 +128,30 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
     });
   };
 
+  const MOBO_CHILD_SLOTS = new Set([
+    'cpu', 'coolingFan', 'ram', 'ram1', 'ram2', 'ram3', 'ram4',
+    'gpu', 'nic', 'wifi', 'ssd_nvme', 'cmosBattery',
+  ]);
+
   const hasChildComp = (slotKey: string) =>
-    Object.values(comps).some((c) => c && c.slot !== slotKey && c.parentSlot === slotKey);
+    Object.values(comps).some((c) => {
+      if (!c || c.slot === slotKey) return false;
+      if (slotKey === 'motherboard') return MOBO_CHILD_SLOTS.has(c.slot);
+      return c.parentSlot === slotKey;
+    });
 
   const resolveSlotComp = (slot: string, fallback?: string): { key: string; comp?: HardwareComponent } => {
     if (comps[slot]) return { key: slot, comp: comps[slot] };
     if (fallback && comps[fallback]) return { key: fallback, comp: comps[fallback] };
     return { key: slot, comp: undefined };
+  };
+
+  const slotMatches = (partSlot: string, targetSlot: string) => {
+    if (partSlot === targetSlot) return true;
+    if (partSlot === 'ram' && targetSlot.startsWith('ram')) return true;
+    if (partSlot === 'disk' && (targetSlot === 'disk' || targetSlot === 'disk2')) return true;
+    if (partSlot === 'psu' && (targetSlot === 'psu' || targetSlot === 'psuA' || targetSlot === 'psuB')) return true;
+    return false;
   };
 
   const handleSlotClick = (slot: string, parent: string | null, fallback?: string) => {
@@ -139,28 +166,38 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
         setHoverInfo(`Desmonta primero los componentes conectados sobre ${key}.`);
         return;
       }
-      onAction('REMOVE_WORKBENCH_PART', { slot: key });
+      if (onSelectMountedPart) {
+        onSelectMountedPart(key, comp.serial || '', (comp.serial && assetTraces[comp.serial]?.name) || key);
+      } else {
+        onAction('REMOVE_WORKBENCH_PART', { slot: key });
+      }
       return;
     }
     if (parent && !(comps[parent] && comps[parent].health > 0)) {
       setHoverInfo(`Requiere instalar primero: ${parent === 'motherboard' ? 'Placa Base ATX' : 'Procesador CPU'}.`);
       return;
     }
+    if (selectedPart) {
+      if (!slotMatches(selectedPart.slot, slot)) {
+        setHoverInfo(`La pieza seleccionada (${selectedPart.name}) no encaja en ${slot}.`);
+        return;
+      }
+      onInstallSelectedPart?.(slot);
+      return;
+    }
     const serial = traySerialForSlot(slot);
     if (!serial) {
-      setHoverInfo(`Pasa primero una pieza compatible (${slot}) a la Bandeja de la Mesa.`);
+      setHoverInfo(`Selecciona una pieza compatible (${slot}) en Bandeja, Mochila o Carrito.`);
       return;
     }
     onAction('INSTALL_WORKBENCH_PART', { serial, targetSlot: slot });
   };
 
   const isHighlighted = (slot: string) => {
+    if (selectedMountedSlot && selectedMountedSlot === slot) return true;
+    if (selectedPart && slotMatches(selectedPart.slot, slot)) return true;
     if (!hoveredTraySlot) return false;
-    if (hoveredTraySlot === slot) return true;
-    if (hoveredTraySlot === 'ram' && slot.startsWith('ram')) return true;
-    if (hoveredTraySlot === 'disk' && (slot === 'disk' || slot === 'disk2')) return true;
-    if (hoveredTraySlot === 'psu' && (slot === 'psu' || slot === 'psuA' || slot === 'psuB')) return true;
-    return false;
+    return slotMatches(hoveredTraySlot, slot);
   };
 
   const INTERNAL_CABLES: {
@@ -328,13 +365,46 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
     );
   };
 
-  const steps = [
-    { lvl: 0, label: 'Chasis', on: Boolean(device) },
-    { lvl: 1, label: 'Fijos', on: Boolean(device) && hasLevel1 },
-    { lvl: 2, label: 'CPU / RAM', on: Boolean(device) && hasLevel2 },
-    { lvl: 3, label: 'Expansión', on: Boolean(device) && Boolean(comps.gpu || comps.nic || comps.wifi || comps.ssd_nvme) },
-    { lvl: 4, label: 'Cooler', on: Boolean(device) && hasFan },
+  const hasSsdNvme = Boolean(comps.ssd_nvme && comps.ssd_nvme.health > 0);
+  const hasDisk1 = Boolean(comps.disk && comps.disk.health > 0);
+  const hasDisk2 = Boolean(comps.disk2 && comps.disk2.health > 0);
+  const hasAnyStorage = hasSsdNvme || hasDisk1 || hasDisk2;
+  const disk1Connected = !hasDisk1 || (connectedCables.includes('sata') && connectedCables.includes('pwrDisk'));
+  const disk2Connected = !hasDisk2 || (connectedCables.includes('sata2') && connectedCables.includes('pwrDisk2'));
+  const hasConnectedStorage = hasAnyStorage && disk1Connected && disk2Connected;
+
+  const assemblyChecks = [
+    Boolean(device),
+    hasMobo,
+    Boolean(comps.psu || comps.psuA),
+    hasMobo && Boolean(comps.psu || comps.psuA) && connectedCables.includes('atx24'),
+    hasCpu,
+    hasFan,
+    Boolean(comps.ram || comps.ram1 || comps.ram2 || comps.ram3 || comps.ram4),
+    Boolean(comps.cmosBattery && comps.cmosBattery.health > 0),
+    Boolean(comps.nic && comps.nic.health > 0),
+    Boolean(comps.gpu && comps.gpu.health > 0),
+    hasAnyStorage,
+    hasConnectedStorage,
   ];
+  const assemblyDone = device ? assemblyChecks.filter(Boolean).length : 0;
+  const assemblyPct = Math.round((assemblyDone / assemblyChecks.length) * 100);
+  const assemblyColor =
+    assemblyPct === 100
+      ? '#4ade80'
+      : assemblyPct >= 81
+        ? '#facc15'
+        : assemblyPct >= 31
+          ? '#f97316'
+          : '#ef4444';
+  const assemblyGradient =
+    assemblyPct === 100
+      ? 'linear-gradient(90deg, #16a34a, #4ade80)'
+      : assemblyPct >= 81
+        ? 'linear-gradient(90deg, #ca8a04, #facc15)'
+        : assemblyPct >= 31
+          ? 'linear-gradient(90deg, #c2410c, #f97316)'
+          : 'linear-gradient(90deg, #b91c1c, #ef4444)';
 
   const renderSocketFrame = (
     slot: string,
@@ -392,53 +462,53 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
-      {/* Level Stepper */}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {steps.map((st) => (
-            <div
-              key={st.lvl}
-              className="mm-mono"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '4px 9px',
-                borderRadius: 6,
-                fontSize: '0.7rem',
-                background: st.on ? 'rgba(34, 197, 94, 0.14)' : '#11161b',
-                border: `1px solid ${st.on ? '#22c55e' : '#26303a'}`,
-                color: st.on ? '#4ade80' : '#64748b',
-              }}
-            >
-              <span style={{ fontWeight: 800 }}>{st.lvl}</span>
-              <span>{st.label}</span>
-            </div>
-          ))}
+      {/* Assembly Readiness Progress Bar */}
+      <div
+        className="mm-mono"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          padding: '6px 10px',
+          borderRadius: 8,
+          background: '#11161d',
+          border: `1px solid ${assemblyColor}55`,
+        }}
+      >
+        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: assemblyColor, whiteSpace: 'nowrap' }}>
+          {assemblyPct}%
+        </span>
+        <div style={{ flex: 1, height: 8, borderRadius: 999, background: '#1e293b', overflow: 'hidden' }}>
+          <div
+            style={{
+              width: `${assemblyPct}%`,
+              height: '100%',
+              background: assemblyGradient,
+              transition: 'width 0.25s ease, background 0.25s ease',
+            }}
+          />
         </div>
-
-        {device && (
-          <button
-            className="btn-secondary mm-mono"
-            style={{ fontSize: '0.72rem', padding: '5px 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            onClick={() => setSide((s) => (s === 'front' ? 'back' : 'front'))}
-          >
-            <RotateCw size={13} />
-            {side === 'front' ? 'Lado Placa (Voltear)' : 'Lado Trasero (Voltear)'}
-          </button>
-        )}
+        <span style={{ fontSize: '0.7rem', color: assemblyColor, whiteSpace: 'nowrap' }}>
+          {assemblyPct === 100
+            ? 'Listo para estación de trabajo'
+            : device
+              ? `Ensamblado (${assemblyDone}/${assemblyChecks.length})`
+              : 'Mesa vacía'}
+        </span>
       </div>
 
-      {/* ESD Antistatic Mat */}
+      {/* Wooden Workbench Surface */}
       <div
         style={{
           flex: 1,
           minHeight: 360,
           borderRadius: 10,
-          padding: 12,
-          background:
-            'radial-gradient(circle at 50% 45%, #12202b 0%, #0b1218 100%), repeating-linear-gradient(0deg, rgba(56,189,248,0.04) 0 1px, transparent 1px 28px)',
-          border: '2px solid #1e3a4c',
+          padding: 16,
+          backgroundImage: 'url(/sprites/hardware/mesa_madera.png)',
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          boxShadow: 'inset 0 0 48px rgba(0, 0, 0, 0.55)',
+          border: '2px solid #5c3a21',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -446,6 +516,32 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
           position: 'relative',
         }}
       >
+        {device && (
+          <button
+            type="button"
+            className="btn-secondary"
+            title="Voltear equipo"
+            aria-label="Voltear equipo"
+            onClick={() => setSide((s) => (s === 'front' ? 'back' : 'front'))}
+            style={{
+              position: 'absolute',
+              top: 12,
+              right: 12,
+              zIndex: 10,
+              width: 34,
+              height: 34,
+              padding: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 8,
+              background: 'rgba(15, 23, 42, 0.85)',
+              border: '1px solid #475569',
+            }}
+          >
+            <RotateCw size={16} />
+          </button>
+        )}
         {!device ? (
           <div style={{ textAlign: 'center', maxWidth: 360 }}>
             <div
@@ -453,19 +549,27 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
               style={{
                 padding: '28px 22px',
                 borderRadius: 12,
-                border: '2px dashed #38bdf8',
-                background: 'rgba(15, 23, 42, 0.72)',
+                border: `2px dashed ${hasSelectedDevice ? '#facc15' : '#38bdf8'}`,
+                background: hasSelectedDevice ? 'rgba(250, 204, 21, 0.14)' : 'rgba(15, 23, 42, 0.72)',
                 color: '#cbd5e1',
                 fontSize: '0.82rem',
+                cursor: hasSelectedDevice ? 'pointer' : 'default',
+              }}
+              onClick={() => {
+                if (hasSelectedDevice) onMountSelectedChassis?.();
               }}
             >
-              <div style={{ fontWeight: 700, color: '#38bdf8', marginBottom: 8 }}>NIVEL 0 · TAPETE ESD VACÍO</div>
-              <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 14 }}>
-                {carryDevice
-                  ? `Llevas ${carryDevice.deviceId} en manos listo para ensamblar.`
-                  : 'Trae un Gabinete o Equipo en Manos desde el Almacén para colocarlo aquí.'}
+              <div style={{ fontWeight: 700, color: hasSelectedDevice ? '#facc15' : '#38bdf8', marginBottom: 8 }}>
+                {hasSelectedDevice ? 'CLIC AQUÍ PARA COLOCAR EL EQUIPO EN LA MESA' : 'NIVEL 0 · MESA VACÍA'}
               </div>
-              {carryDevice && (
+              <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 14 }}>
+                {hasSelectedDevice
+                  ? 'Colocar el gabinete/equipo seleccionado sobre la mesa de ensamblaje.'
+                  : carryDevice
+                    ? `Llevas ${carryDevice.deviceId} en manos listo para ensamblar.`
+                    : 'Trae un Gabinete o Equipo desde Carrito o Manos para colocarlo aquí.'}
+              </div>
+              {carryDevice && !hasSelectedDevice && (
                 <button
                   className="btn-primary mm-mono"
                   onClick={() => onAction('PLACE_ON_WORKBENCH', { deviceId: carryDevice.deviceId })}
@@ -489,13 +593,32 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
             </defs>
 
             {/* Outer Chassis (Level 0) */}
-            {spriteImg(
-              side === 'front' ? '/sprites/hardware/case_pc_front.png' : '/sprites/hardware/case_pc_back.png',
-              10,
-              10,
-              780,
-              600
-            )}
+            <g
+              style={{ cursor: onSelectChassis ? 'pointer' : 'default' }}
+              onClick={() => onSelectChassis?.()}
+              onMouseEnter={() => setHoverInfo(`${device.deviceId} (Chasis) — Clic para seleccionar y mover a Carrito o Manos`)}
+            >
+              {spriteImg(
+                side === 'front' ? '/sprites/hardware/case_pc_front.png' : '/sprites/hardware/case_pc_back.png',
+                10,
+                10,
+                780,
+                600
+              )}
+              {selectedChassis && (
+                <rect
+                  x={8}
+                  y={8}
+                  width={784}
+                  height={604}
+                  rx={12}
+                  fill="none"
+                  stroke="#facc15"
+                  strokeWidth={3.5}
+                  strokeDasharray="8 4"
+                />
+              )}
+            </g>
             <text x="32" y="592" fontFamily="monospace" fontSize="11" fill="#94a3b8">
               {device.deviceId} · {side === 'front' ? 'INTERIOR FRONTAL' : 'BANDEJA TRASERA'}
             </text>
@@ -581,16 +704,66 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
                     {/* Motherboard PCB */}
                     <g
                       style={{ cursor: hasChildComp('motherboard') ? 'not-allowed' : 'pointer' }}
-                      onClick={() => handleSlotClick('motherboard', null)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSlotClick('motherboard', null);
+                      }}
                       onMouseEnter={() =>
                         setHoverInfo(
                           hasChildComp('motherboard')
                             ? 'Placa Base ATX (35W) — Retira primero las piezas montadas en ella'
-                            : 'Placa Base ATX (35W) — Clic para retirar'
+                            : 'Placa Base ATX (35W) — Clic para seleccionar y retirar'
                         )
                       }
                     >
                       {spriteImg('/sprites/hardware/mobo_atx.png', 42, 42, 552, 532)}
+                      {selectedMountedSlot === 'motherboard' && (
+                        <rect
+                          x={40}
+                          y={40}
+                          width={556}
+                          height={536}
+                          rx={10}
+                          fill="none"
+                          stroke="#facc15"
+                          strokeWidth={3.5}
+                          strokeDasharray="8 4"
+                        />
+                      )}
+                      {[
+                        { cx: 60, cy: 60 },
+                        { cx: 576, cy: 60 },
+                        { cx: 60, cy: 556 },
+                        { cx: 576, cy: 556 },
+                      ].map((pt, idx) => {
+                        const moboFree = !hasChildComp('motherboard');
+                        const isSel = selectedMountedSlot === 'motherboard';
+                        return (
+                          <g
+                            key={`mobo-screw-${idx}`}
+                            style={{ cursor: moboFree ? 'pointer' : 'not-allowed' }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (moboFree) handleSlotClick('motherboard', null);
+                            }}
+                          >
+                            <circle
+                              cx={pt.cx}
+                              cy={pt.cy}
+                              r={15}
+                              fill={
+                                isSel
+                                  ? 'rgba(250, 204, 21, 0.35)'
+                                  : moboFree
+                                    ? 'rgba(56, 189, 248, 0.22)'
+                                    : 'transparent'
+                              }
+                              stroke={isSel ? '#facc15' : moboFree ? '#38bdf8' : 'transparent'}
+                              strokeWidth={2}
+                            />
+                          </g>
+                        );
+                      })}
                       <circle cx="556" cy="520" r="4.5" fill={device.powered ? '#22c55e' : '#334155'} />
                       <circle cx="556" cy="536" r="4.5" fill={hasCpu ? '#38bdf8' : '#ef4444'} />
                     </g>
@@ -608,7 +781,7 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
                       <rect x="198" y="104" width="132" height="132" rx="6" fill="transparent" stroke="#eab30888" strokeDasharray="5 3" />
                     )}
 
-                    {/* Level 4: Cooling Fan over CPU */}
+                    {/* Level 4: Cooling Fan over CPU (4 corner screw mounts) */}
                     {hasCpu &&
                       renderSocketFrame(
                         'coolingFan',
@@ -617,9 +790,30 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
                         88,
                         164,
                         164,
-                        'Ventilador CPU',
+                        'Ventilador CPU (clic en las esquinas)',
                         spriteSheet('coolerFan', '/sprites/hardware/cooler_fan_sheet.png', 182, 88, 164, 164, 4, Boolean(device.powered)),
-                        <circle cx="264" cy="170" r="78" fill="none" stroke="#38bdf8" strokeDasharray="6 4" strokeWidth="2" />
+                        <g>
+                          <circle cx="264" cy="170" r="78" fill="none" stroke="#38bdf8" strokeDasharray="6 4" strokeWidth="2" />
+                          {[
+                            { cx: 188, cy: 94 },
+                            { cx: 340, cy: 94 },
+                            { cx: 188, cy: 246 },
+                            { cx: 340, cy: 246 },
+                          ].map((pt, idx) => (
+                            <g key={idx}>
+                              <circle
+                                cx={pt.cx}
+                                cy={pt.cy}
+                                r={13}
+                                fill={selectedPart?.slot === 'coolingFan' ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.22)'}
+                                stroke={selectedPart?.slot === 'coolingFan' ? '#facc15' : '#38bdf8'}
+                                strokeWidth={2}
+                              />
+                              <line x1={pt.cx - 4} y1={pt.cy} x2={pt.cx + 4} y2={pt.cy} stroke="#e2e8f0" strokeWidth={1.8} />
+                              <line x1={pt.cx} y1={pt.cy - 4} x2={pt.cx} y2={pt.cy + 4} stroke="#e2e8f0" strokeWidth={1.8} />
+                            </g>
+                          ))}
+                        </g>
                       )}
 
                     {/* Level 2/3: 4x RAM Slots */}
@@ -750,46 +944,28 @@ export const WorkbenchAssemblyCanvas: React.FC<WorkbenchAssemblyCanvasProps> = (
           </svg>
         )}
       </div>
-
-      {/* Internal Cable Checklist */}
-      {device && (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {INTERNAL_CABLES.map((c) => {
-            const on = connectedCables.includes(c.id);
-            return (
-              <div
-                key={c.id}
-                className="mm-mono"
-                style={{
-                  fontSize: '0.68rem',
-                  padding: '3px 8px',
-                  borderRadius: 5,
-                  background: on ? 'rgba(34, 197, 94, 0.14)' : '#10151b',
-                  border: `1px solid ${on ? '#22c55e' : c.color + '66'}`,
-                  color: on ? '#4ade80' : '#cbd5e1',
-                }}
-              >
-                {c.name}: <strong>{on ? 'CONECTADO' : 'PENDIENTE'}</strong>
-              </div>
-            );
-          })}
+      {hoverInfo && (
+        <div
+          className="mm-mono"
+          style={{
+            position: 'absolute',
+            left: '50%',
+            bottom: 10,
+            transform: 'translateX(-50%)',
+            background: 'rgba(15, 23, 42, 0.92)',
+            border: '1px solid #334155',
+            color: '#e2e8f0',
+            fontSize: '0.72rem',
+            padding: '4px 12px',
+            borderRadius: 6,
+            pointerEvents: 'none',
+            zIndex: 20,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {hoverInfo}
         </div>
       )}
-
-      {/* Status bar */}
-      <div
-        className="mm-mono"
-        style={{
-          fontSize: '0.73rem',
-          color: '#93c5fd',
-          background: '#0d131a',
-          border: '1px solid #1e293b',
-          borderRadius: 6,
-          padding: '6px 10px',
-        }}
-      >
-        {hoverInfo}
-      </div>
     </div>
   );
 };

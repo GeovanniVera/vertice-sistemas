@@ -190,6 +190,10 @@ public class NetworkEngine {
                     FaceplatePort rackPort = (rackFp != null && "INSTALLED".equals(rackFp.status) && fpPort.trunkPortId != null)
                             ? rackFp.ports.get(fpPort.trunkPortId) : null;
                     if (rackPort == null || rackPort.cableHealth <= 0) continue;
+                    if (fp.wiringStandard != null && rackFp.wiringStandard != null
+                            && !fp.wiringStandard.equalsIgnoreCase(rackFp.wiringStandard)) {
+                        continue;
+                    }
 
                     String rackNode = rackFp.faceplateId + ":" + rackPort.portId;
                     addBidirectionalEdge(adj, deptNode, rackNode);
@@ -667,6 +671,48 @@ public class NetworkEngine {
 
     private boolean isIpv4(String s) {
         return s != null && s.matches("^\\d{1,3}(\\.\\d{1,3}){3}$");
+    }
+
+    public TraceResult navigateUrl(WorldState state, String sourceDeviceId, String url) {
+        String rawUrl = (url == null ? "" : url).replaceFirst("^https?://", "").split("/")[0].trim().toLowerCase();
+        String targetHost = rawUrl;
+        int explicitPort = -1;
+        int colonIdx = rawUrl.lastIndexOf(':');
+        if (colonIdx > 0 && colonIdx < rawUrl.length() - 1) {
+            try {
+                int parsed = Integer.parseInt(rawUrl.substring(colonIdx + 1));
+                if (parsed > 0 && parsed <= 65535) {
+                    explicitPort = parsed;
+                    targetHost = rawUrl.substring(0, colonIdx);
+                }
+            } catch (NumberFormatException ignored) {
+                // Keep rawUrl as host if suffix is not a numeric port
+            }
+        }
+
+        if ("compras.vertice.com".equals(targetHost) || "topologia.vertice.local".equals(targetHost)) {
+            DeviceState srcDev = state.devices.get(sourceDeviceId);
+            String srcIp = srcDev != null
+                    ? srcDev.interfaces.values().stream()
+                        .map(i -> i.ip)
+                        .filter(ip -> ip != null && !ip.isBlank())
+                        .findFirst().orElse(null)
+                    : null;
+            boolean inTiSubnet = srcIp != null && (srcIp.startsWith("10.0.50.") || srcIp.startsWith("10.0.100."));
+            if (!inTiSubnet) {
+                return new TraceResult(false, "FIREWALL_BLOCK",
+                        "Acceso denegado: solo equipos en la subred de TI (10.0.50.0/24) pueden acceder a " + targetHost + ".",
+                        null, List.of(), 0);
+            }
+            int p = explicitPort > 0 ? explicitPort : ("compras.vertice.com".equals(targetHost) ? 0 : 80);
+            return tracePacket(state, sourceDeviceId, targetHost, p);
+        }
+        if ("nas.vertice.local".equals(targetHost) || "srv-backup.vertice.local".equals(targetHost)) {
+            int p = explicitPort > 0 ? explicitPort : 873;
+            return tracePacket(state, sourceDeviceId, targetHost, p);
+        }
+        int p = explicitPort > 0 ? explicitPort : 80;
+        return tracePacket(state, sourceDeviceId, targetHost, p);
     }
 
     public static void appendLog(DeviceState dev, String logName, String line) {

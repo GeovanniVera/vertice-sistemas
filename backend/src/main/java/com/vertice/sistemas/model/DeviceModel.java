@@ -45,6 +45,10 @@ public class DeviceModel {
         public List<L1LinkPath> l1Links = new ArrayList<>();
         public List<PowerLinkEdge> powerLinks = new ArrayList<>();
         public WarehouseWorkerState warehouseWorker = new WarehouseWorkerState();
+        public EwasteBinState ewasteBin = new EwasteBinState();
+        public EwasteWorkerState ewasteWorker = new EwasteWorkerState();
+        public EwasteCollectorState ewasteCollector = new EwasteCollectorState();
+        public Map<String, CartUnit> carts = new LinkedHashMap<>();
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -144,15 +148,12 @@ public class DeviceModel {
         public double x = 74.0;
         public double y = 54.0;
         public String handsDeviceId; // max 1 heavy device
+        public String pushingCartId; // active CartUnit being pushed by this player
         public List<String> bagSerials = new ArrayList<>(); // multiple small parts
         public List<String> cartSerials = new ArrayList<>(); // secondary Cart inventory: small parts & furniture
         public List<String> cartDeviceIds = new ArrayList<>(); // secondary Cart inventory: assembled heavy devices
         public String equippedAccessory; // max 1 equipped accessory at a time (e.g. xray-glasses)
         public List<String> accessories = new ArrayList<>(List.of("xray-glasses", "builder-kit", "electrician-kit", "workshop-kit"));
-        public int spareBreakers = 3; // replacement 20A breakers in backpack
-        public int sparePatchCables = 6; // UTP patch cables in backpack
-        public int spareFiberJumpers = 6; // LC fiber jumpers in backpack
-        public int sparePowerCables = 10; // IEC C13 power cables in backpack
 
         public PlayerInventory() {}
 
@@ -251,6 +252,7 @@ public class DeviceModel {
         public int shelfLevel;   // 1..4 repisas
         public int shelfSlot;    // 1..3 cajas por repisa
         public int health = 100;
+        public boolean markedForDisposal = false;
         public List<AssetEvent> history = new ArrayList<>();
 
         public AssetTrace() {}
@@ -381,7 +383,7 @@ public class DeviceModel {
         public static String defaultParentForSlot(String slot) {
             if (slot == null) return null;
             return switch (slot) {
-                case "motherboard", "psu", "psuA", "psuB", "disk", "disk2" -> null;
+                case "motherboard", "psu", "psuA", "psuB", "disk", "disk2", "sataCable" -> null;
                 case "coolingFan" -> "cpu";
                 default -> "motherboard";
             };
@@ -703,6 +705,7 @@ public class DeviceModel {
         public int ty;
         public String status = "EMPTY_WALL"; // EMPTY_WALL, CUT_OPEN, CABLE_PULLED, PUNCH_DOWN, INSTALLED
         public String serial;
+        public String wiringStandard = "T568B"; // T568B | T568A
         public Map<String, FaceplatePort> ports = new LinkedHashMap<>();
 
         public Faceplate() {}
@@ -926,6 +929,11 @@ public class DeviceModel {
         public String deviceId; // null while empty
         public boolean hasMonitor;
         public boolean hasPeripherals;
+        public String monitorSerial;
+        public String peripheralsSerial;
+        public boolean monitorAcConnected = true;
+        public String keyboardUsbPort;
+        public String mouseUsbPort;
 
         public WorkstationDesk() {}
 
@@ -961,13 +969,62 @@ public class DeviceModel {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class WarehouseWorkerState {
         public String status = "IDLE"; // IDLE, GOING_TO_DOCK, RETURNING_TO_SHELF, WALKING_HOME
-        public int homeX = 20;
-        public int homeY = 18;
-        public int tx = 20;
-        public int ty = 18;
+        public int homeX = 18;
+        public int homeY = 23;
+        public int tx = 18;
+        public int ty = 23;
         public String carryingOrderId;
         public int targetDockSlot = -1;
         public String targetShelfCode;
+        public int phaseProgress = 0; // 0..100
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class EwasteBinState {
+        public List<String> serials = new ArrayList<>();
+        public int capacity = 12;
+        public int triggerThreshold = 6;
+        public int tx = 36;
+        public int ty = 27;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class EwasteWorkerState {
+        public String status = "IDLE"; // IDLE, GOING_TO_SHELF, CARRYING_TO_BIN, RETURNING_HOME
+        public int homeX = 19;
+        public int homeY = 23;
+        public String carryingSerial;
+        public String targetShelfCode;
+        public int phaseProgress = 0; // 0..100
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class CartUnit {
+        public String cartId;
+        public String label;
+        public String color;
+        public String floor = "B1";
+        public int tx = 20;
+        public int ty = 20;
+        public String pushedByPlayerId;
+        public List<String> serials = new ArrayList<>();
+        public List<String> deviceIds = new ArrayList<>();
+
+        public CartUnit() {}
+
+        public CartUnit(String cartId, String label, String color, String floor, int tx, int ty) {
+            this.cartId = cartId;
+            this.label = label;
+            this.color = color;
+            this.floor = floor;
+            this.tx = tx;
+            this.ty = ty;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class EwasteCollectorState {
+        public String status = "IDLE"; // IDLE, ARRIVING, LOADING, LEAVING
         public int phaseProgress = 0; // 0..100
     }
 

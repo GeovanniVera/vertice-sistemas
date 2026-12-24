@@ -9,26 +9,43 @@ interface AlmacenTracePageProps {
 }
 
 const STATUS_STYLE: Record<string, { label: string; bg: string; color: string }> = {
+  EN_TRANSITO: { label: 'En Tránsito', bg: '#fef08a', color: '#854d0e' },
   EN_ANDEN: { label: 'En Andén B1', bg: '#cffafe', color: '#155e75' },
   EN_ALMACEN: { label: 'En Almacén', bg: '#d1fae5', color: '#065f46' },
   EN_MOCHILA: { label: 'En Mochila', bg: '#fef3c7', color: '#92400e' },
-  EN_CARRITO: { label: 'En Carrito', bg: '#ffedd5', color: '#9a3412' },
-  EN_MESA: { label: 'En Mesa Taller', bg: '#e0e7ff', color: '#3730a3' },
+  EN_CARRITO: { label: 'En Diablito', bg: '#ffedd5', color: '#9a3412' },
+  EN_MANO: { label: 'En Manos', bg: '#fde68a', color: '#78350f' },
+  EN_MANTENIMIENTO: { label: 'En Taller', bg: '#e0e7ff', color: '#3730a3' },
+  DANADO: { label: 'Dañado', bg: '#fecaca', color: '#991b1b' },
   INSTALADO: { label: 'Instalado', bg: '#dbeafe', color: '#1e40af' },
+  EN_BASURERO: { label: 'En E-Waste', bg: '#fecaca', color: '#991b1b' },
+  EN_TRASLADO_EWASTE: { label: 'Traslado E-Waste', bg: '#fed7aa', color: '#9a3412' },
   DESECHADO: { label: 'Trash / Baja', bg: '#fee2e2', color: '#991b1b' },
 };
+
+const TRANSIT_STATUSES = new Set([
+  'EN_MANO',
+  'EN_MOCHILA',
+  'EN_CARRITO',
+  'EN_MANTENIMIENTO',
+  'EN_ANDEN',
+  'EN_TRASLADO_EWASTE',
+]);
 
 const getStatusStyle = (status: string) =>
   STATUS_STYLE[status] || { label: status, bg: '#e2e8f0', color: '#334155' };
 
 const FILTER_STATUSES = [
   'TODOS',
+  'EN_TRANSITO',
   'EN_ANDEN',
   'EN_ALMACEN',
   'EN_MOCHILA',
   'EN_CARRITO',
-  'EN_MESA',
+  'EN_MANO',
+  'EN_MANTENIMIENTO',
   'INSTALADO',
+  'EN_BASURERO',
   'DESECHADO',
 ] as const;
 
@@ -49,9 +66,12 @@ export const AlmacenTracePage: React.FC<AlmacenTracePageProps> = ({
   );
 
   const statusCounts = useMemo(() => {
-    const counts: Record<string, number> = { TODOS: allTraces.length };
+    const counts: Record<string, number> = { TODOS: allTraces.length, EN_TRANSITO: 0 };
     allTraces.forEach((t) => {
       counts[t.status] = (counts[t.status] || 0) + 1;
+      if (TRANSIT_STATUSES.has(t.status)) {
+        counts.EN_TRANSITO += 1;
+      }
     });
     return counts;
   }, [allTraces]);
@@ -59,7 +79,9 @@ export const AlmacenTracePage: React.FC<AlmacenTracePageProps> = ({
   const filteredTraces = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allTraces.filter((t) => {
-      const matchStatus = statusFilter === 'TODOS' || t.status === statusFilter;
+      const matchStatus =
+        statusFilter === 'TODOS' ||
+        (statusFilter === 'EN_TRANSITO' ? TRANSIT_STATUSES.has(t.status) : t.status === statusFilter);
       const matchQ =
         !q ||
         t.serial.toLowerCase().includes(q) ||
@@ -214,7 +236,7 @@ export const AlmacenTracePage: React.FC<AlmacenTracePageProps> = ({
                               <PackageCheck size={12} /> Recoger
                             </button>
                           )}
-                          {trace.status !== 'DESECHADO' && trace.status !== 'INSTALADO' && (
+                          {!['DESECHADO', 'INSTALADO', 'EN_BASURERO', 'EN_TRASLADO_EWASTE', 'EN_MANO'].includes(trace.status) && (
                             <button
                               type="button"
                               className="valm-btn valm-btn-danger"

@@ -123,7 +123,15 @@ public class StoreInventoryEngine {
         return List.copyOf(list);
     }
 
+    public static boolean isValidShelfCode(String code) {
+        return code != null && ORDERED_SHELVES.contains(code);
+    }
+
     public ShelfPos findFreeShelfSlot(WorldState state, String preferredShelfCode) {
+        return findFreeShelfSlot(state, preferredShelfCode, null);
+    }
+
+    public ShelfPos findFreeShelfSlot(WorldState state, String preferredShelfCode, AssetTrace incoming) {
         List<String> candidates = new ArrayList<>();
         if (preferredShelfCode != null && !preferredShelfCode.isBlank()) {
             candidates.add(preferredShelfCode);
@@ -131,6 +139,38 @@ public class StoreInventoryEngine {
         for (String code : ORDERED_SHELVES) {
             if (!code.equals(preferredShelfCode)) candidates.add(code);
         }
+        String incomingKey = incoming != null && incoming.sku != null && !incoming.sku.isBlank()
+                ? incoming.sku
+                : (incoming != null ? incoming.slot : null);
+        int maxStack = incoming != null
+                ? ContainerRules.maxPerSlot("WAREHOUSE", ContainerRules.sizeForSlot(incoming.slot))
+                : 1;
+
+        if (incomingKey != null && maxStack > 1) {
+            for (String code : candidates) {
+                for (int level = 1; level <= 4; level++) {
+                    for (int slot = 1; slot <= 3; slot++) {
+                        final int lv = level;
+                        final int sl = slot;
+                        List<AssetTrace> inSlot = state.assetTraces.values().stream()
+                                .filter(a -> "EN_ALMACEN".equals(a.status)
+                                        && code.equals(a.shelfCode)
+                                        && a.shelfLevel == lv
+                                        && a.shelfSlot == sl)
+                                .toList();
+                        if (!inSlot.isEmpty() && inSlot.size() < maxStack) {
+                            String firstKey = inSlot.get(0).sku != null && !inSlot.get(0).sku.isBlank()
+                                    ? inSlot.get(0).sku
+                                    : inSlot.get(0).slot;
+                            if (incomingKey.equals(firstKey)) {
+                                return new ShelfPos(code, level, slot);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         for (String code : candidates) {
             for (int level = 1; level <= 4; level++) {
                 for (int slot = 1; slot <= 3; slot++) {
@@ -147,13 +187,44 @@ public class StoreInventoryEngine {
                 }
             }
         }
-        return new ShelfPos("A2_G1", 1, 1);
+        return null;
+    }
+
+    public static String nextUniqueSerial(WorldState state, String prefix) {
+        int n = state.assetTraces.size() + 1;
+        String candidate = prefix + n;
+        while (state.assetTraces.containsKey(candidate)) {
+            n++;
+            candidate = prefix + n;
+        }
+        return candidate;
+    }
+
+    private static boolean isHeldByAnyPlayer(WorldState state, String serial) {
+        if (state.playerInventories == null || serial == null) return false;
+        for (PlayerInventory inv : state.playerInventories.values()) {
+            if (serial.equals(inv.handsDeviceId)) return true;
+            if (inv.bagSerials != null && inv.bagSerials.contains(serial)) return true;
+            if (inv.cartSerials != null && inv.cartSerials.contains(serial)) return true;
+        }
+        return false;
     }
 
     public void tick(WorldState state) {
         if (state.warehouseWorker == null) {
             state.warehouseWorker = new DeviceModel.WarehouseWorkerState();
         }
+        if (state.ewasteBin == null) {
+            state.ewasteBin = new DeviceModel.EwasteBinState();
+        }
+        if (state.ewasteWorker == null) {
+            state.ewasteWorker = new DeviceModel.EwasteWorkerState();
+        }
+        if (state.ewasteCollector == null) {
+            state.ewasteCollector = new DeviceModel.EwasteCollectorState();
+        }
+        tickEwasteWorker(state);
+        tickEwasteCollector(state);
         for (StoreOrder order : state.storeOrders) {
             if ("PAGADO".equals(order.status) && state.tickCount >= order.createdAtTick + 2) {
                 order.status = "EN_TRANSITO";
@@ -175,9 +246,8 @@ public class StoreInventoryEngine {
                 for (OrderItem item : order.items) {
                     CatalogItem cat = findSku(item.sku);
                     for (int i = 0; i < item.qty; i++) {
-                        String serial = String.format("SN-%s-%04d",
-                                item.sku.toUpperCase().replace("-", ""),
-                                state.assetTraces.size() + 1);
+                        String serial = nextUniqueSerial(state,
+                                String.format("SN-%s-", item.sku.toUpperCase().replace("-", "")));
                         AssetTrace trace = new AssetTrace();
                         trace.serial = serial;
                         trace.sku = item.sku;
@@ -216,11 +286,14 @@ public class StoreInventoryEngine {
                 worker.phaseProgress = 0;
                 if (dockOrders.size() >= 3) {
                     StoreOrder next = dockOrders.get(0);
-                    worker.status = "GOING_TO_DOCK";
-                    worker.carryingOrderId = next.orderId;
-                    worker.targetDockSlot = next.dockSlot;
-                    worker.targetShelfCode = findFreeShelfSlot(state, null).code();
-                    worker.phaseProgress = 0;
+                    ShelfPos free = findFreeShelfSlot(state, null);
+                    if (free != null) {
+                        worker.status = "GOING_TO_DOCK";
+                        worker.carryingOrderId = next.orderId;
+                        worker.targetDockSlot = next.dockSlot;
+                        worker.targetShelfCode = free.code();
+                        worker.phaseProgress = 0;
+                    }
                 }
             }
             case "GOING_TO_DOCK" -> {
@@ -255,7 +328,9 @@ public class StoreInventoryEngine {
                     String orderId = worker.carryingOrderId;
                     String preferredShelf = worker.targetShelfCode;
                     for (AssetTrace t : state.assetTraces.values()) {
-                        if (orderId != null && orderId.equals(t.orderId) && "EN_MANO".equals(t.status)) {
+                        if (orderId != null && orderId.equals(t.orderId)
+                                && "EN_MANO".equals(t.status)
+                                && !isHeldByAnyPlayer(state, t.serial)) {
                             storeToWarehouse(state, t.serial, "Almacenista (Auto)", preferredShelf);
                         }
                     }
@@ -271,10 +346,15 @@ public class StoreInventoryEngine {
                     worker.phaseProgress = 0;
                     if (!dockOrders.isEmpty()) {
                         StoreOrder next = dockOrders.get(0);
-                        worker.status = "GOING_TO_DOCK";
-                        worker.carryingOrderId = next.orderId;
-                        worker.targetDockSlot = next.dockSlot;
-                        worker.targetShelfCode = findFreeShelfSlot(state, null).code();
+                        ShelfPos free = findFreeShelfSlot(state, null);
+                        if (free != null) {
+                            worker.status = "GOING_TO_DOCK";
+                            worker.carryingOrderId = next.orderId;
+                            worker.targetDockSlot = next.dockSlot;
+                            worker.targetShelfCode = free.code();
+                        } else {
+                            worker.status = "IDLE";
+                        }
                     } else {
                         worker.status = "IDLE";
                         worker.targetShelfCode = null;
@@ -293,10 +373,22 @@ public class StoreInventoryEngine {
         trace.history.add(new AssetEvent(state.tickCount, type, actor, location, note));
         trace.currentLocation = location;
         switch (type) {
-            case "PICKED_UP", "PICKED_UP_DOCK" -> trace.status = "EN_MANO";
+            case "IN_BAG" -> trace.status = "EN_MOCHILA";
+            case "IN_CART" -> trace.status = "EN_CARRITO";
+            case "IN_HANDS" -> trace.status = "EN_MANO";
+            case "PICKED_UP", "PICKED_UP_DOCK" -> {
+                if (location != null && (location.startsWith("Diablito") || location.startsWith("Carrito"))) {
+                    trace.status = "EN_CARRITO";
+                } else if (location != null && location.startsWith("Mochila")) {
+                    trace.status = "EN_MOCHILA";
+                } else {
+                    trace.status = "EN_MANO";
+                }
+            }
             case "STAGED_WORKBENCH" -> trace.status = "EN_MANTENIMIENTO";
             case "INSTALLED" -> trace.status = "INSTALADO";
             case "REMOVED", "STORED_WAREHOUSE", "DELIVERED_WAREHOUSE" -> trace.status = "EN_ALMACEN";
+            case "EWASTE_BIN" -> trace.status = "EN_BASURERO";
             case "FAILED" -> trace.status = "DANADO";
             case "DISPOSED" -> trace.status = "DESECHADO";
             default -> {}
@@ -323,19 +415,135 @@ public class StoreInventoryEngine {
         return storeToWarehouse(state, serial, actor, null);
     }
 
+    private void tickEwasteWorker(WorldState state) {
+        DeviceModel.EwasteWorkerState ew = state.ewasteWorker;
+        DeviceModel.EwasteBinState bin = state.ewasteBin;
+        if ("IDLE".equals(ew.status)) {
+            if (bin.serials.size() >= bin.capacity) return;
+            AssetTrace target = state.assetTraces.values().stream()
+                    .filter(a -> "EN_ALMACEN".equals(a.status) && a.markedForDisposal)
+                    .findFirst()
+                    .orElse(null);
+            if (target != null) {
+                ew.carryingSerial = target.serial;
+                ew.targetShelfCode = target.shelfCode != null ? target.shelfCode : "A2_G1";
+                ew.status = "GOING_TO_SHELF";
+                ew.phaseProgress = 0;
+            }
+        } else if ("GOING_TO_SHELF".equals(ew.status)) {
+            ew.phaseProgress += 25;
+            if (ew.phaseProgress >= 100) {
+                AssetTrace t = ew.carryingSerial != null ? state.assetTraces.get(ew.carryingSerial) : null;
+                if (t != null && "EN_ALMACEN".equals(t.status)) {
+                    t.status = "EN_TRASLADO_EWASTE";
+                    t.currentLocation = "En tránsito a Contenedor E-Waste (B1)";
+                    t.shelfCode = null;
+                    t.shelfLevel = 0;
+                    t.shelfSlot = 0;
+                    t.history.add(new AssetEvent(state.tickCount, "EWASTE_PICKUP", "Almacenista #2",
+                            t.currentLocation, "Retirado del anaquel hacia E-Waste"));
+                    ew.status = "CARRYING_TO_BIN";
+                    ew.phaseProgress = 0;
+                } else {
+                    ew.carryingSerial = null;
+                    ew.status = "RETURNING_HOME";
+                    ew.phaseProgress = 0;
+                }
+            }
+        } else if ("CARRYING_TO_BIN".equals(ew.status)) {
+            ew.phaseProgress += 20;
+            if (ew.phaseProgress >= 100) {
+                if (ew.carryingSerial != null && !bin.serials.contains(ew.carryingSerial)) {
+                    if (bin.serials.size() < bin.capacity) {
+                        bin.serials.add(ew.carryingSerial);
+                        AssetTrace t = state.assetTraces.get(ew.carryingSerial);
+                        if (t != null) {
+                            t.status = "EN_BASURERO";
+                            recordAssetEvent(state, t.serial, "EWASTE_BIN", "Almacenista #2",
+                                    "Contenedor E-Waste (B1)", "Depositado para reciclaje");
+                        }
+                    } else {
+                        storeToWarehouse(state, ew.carryingSerial, "Almacenista #2", ew.targetShelfCode);
+                    }
+                }
+                ew.carryingSerial = null;
+                ew.status = "RETURNING_HOME";
+                ew.phaseProgress = 0;
+            }
+        } else if ("RETURNING_HOME".equals(ew.status)) {
+            ew.phaseProgress += 25;
+            if (ew.phaseProgress >= 100) {
+                ew.status = "IDLE";
+                ew.phaseProgress = 0;
+            }
+        }
+    }
+
+    private void tickEwasteCollector(WorldState state) {
+        DeviceModel.EwasteCollectorState col = state.ewasteCollector;
+        DeviceModel.EwasteBinState bin = state.ewasteBin;
+        if ("IDLE".equals(col.status)) {
+            if (bin.serials.size() >= bin.triggerThreshold) {
+                col.status = "ARRIVING";
+                col.phaseProgress = 0;
+            }
+        } else if ("ARRIVING".equals(col.status)) {
+            col.phaseProgress += 20;
+            if (col.phaseProgress >= 100) {
+                col.status = "LOADING";
+                col.phaseProgress = 0;
+            }
+        } else if ("LOADING".equals(col.status)) {
+            col.phaseProgress += 34;
+            if (col.phaseProgress >= 100) {
+                long totalPayout = 0;
+                int count = 0;
+                for (String serial : new ArrayList<>(bin.serials)) {
+                    AssetTrace t = state.assetTraces.get(serial);
+                    if (t == null) continue;
+                    String dRes = disposeAsset(state, serial, "Recolector E-Waste");
+                    if (!"OK".equals(dRes)) continue;
+                    CatalogItem cat = findSku(t.sku);
+                    long itemVal = cat != null ? Math.max(50L, Math.round(cat.unitPrice() * 0.20)) : 50L;
+                    totalPayout += itemVal;
+                    count++;
+                }
+                bin.serials.clear();
+                if (totalPayout > 0) {
+                    economyEngine.credit(state, totalPayout, "EWASTE_RECYCLING",
+                            "EWASTE-" + state.tickCount,
+                            "Reciclaje de " + count + " artículo(s) E-Waste");
+                }
+                col.status = "LEAVING";
+                col.phaseProgress = 0;
+            }
+        } else if ("LEAVING".equals(col.status)) {
+            col.phaseProgress += 20;
+            if (col.phaseProgress >= 100) {
+                col.status = "IDLE";
+                col.phaseProgress = 0;
+            }
+        }
+    }
+
     public String storeToWarehouse(WorldState state, String serial, String actor, String preferredShelfCode) {
         AssetTrace trace = state.assetTraces.get(serial);
         if (trace == null) return "ERROR: Serial no encontrado.";
-        ShelfPos pos = findFreeShelfSlot(state, preferredShelfCode);
+        ShelfPos pos = findFreeShelfSlot(state, preferredShelfCode, trace);
+        if (pos == null) {
+            return "ERROR: Almacén B1 lleno (sin espacio en los 30 anaqueles).";
+        }
         trace.shelfCode = pos.code();
         trace.shelfLevel = pos.level();
         trace.shelfSlot = pos.slot();
         String loc = "Almacén B1 · " + pos.code() + " (R" + pos.level() + "·C" + pos.slot() + ")";
         recordAssetEvent(state, serial, "STORED_WAREHOUSE", actor, loc, "PASO A ALMACÉN (" + pos.code() + ")");
         if (trace.orderId != null) {
-            boolean anyRemainingOnDock = state.assetTraces.values().stream()
-                    .anyMatch(t -> trace.orderId.equals(t.orderId) && ("EN_ANDEN".equals(t.status) || "EN_MANO".equals(t.status)));
-            if (!anyRemainingOnDock) {
+            boolean anyRemainingOutside = state.assetTraces.values().stream()
+                    .anyMatch(t -> trace.orderId.equals(t.orderId)
+                            && ("EN_ANDEN".equals(t.status) || "EN_MANO".equals(t.status)
+                                || "EN_MOCHILA".equals(t.status) || "EN_CARRITO".equals(t.status)));
+            if (!anyRemainingOutside) {
                 for (StoreOrder o : state.storeOrders) {
                     if (trace.orderId.equals(o.orderId)) {
                         o.status = "ENTREGADO_ALMACEN";

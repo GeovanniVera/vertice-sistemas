@@ -7,8 +7,8 @@ export type UsbPortKey = 'front1' | 'front2' | 'rear1' | 'rear2' | 'rear3' | 're
 
 interface PcTowerPaneProps {
   device: DeviceState;
-  towerTab: 'front' | 'rear';
-  setTowerTab: (tab: 'front' | 'rear') => void;
+  towerTab: 'front' | 'rear' | 'both';
+  setTowerTab: (tab: 'front' | 'rear' | 'both') => void;
   deskId?: string;
   hasDeskMonitor?: boolean;
   onClose?: () => void;
@@ -67,7 +67,8 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
   const psuSwitch = device.psuSwitch ?? true;
   const fanHealth = device.components?.coolingFan?.health ?? 100;
   const fanOn = isPoweredOn && fanHealth > 0;
-  const realPower = hasPower && device.pduConnected && psuSwitch && (device.components?.psu?.health ?? 100) > 0;
+  const hasAtx24 = !device.requireInternalCables || Boolean(device.internalCables?.includes('atx24'));
+  const realPower = hasPower && device.pduConnected && psuSwitch && hasAtx24 && (device.components?.psu?.health ?? 100) > 0;
 
   const pwrColor = isPoweredOn ? '#22d37f' : realPower ? '#f59e0b' : '#374151';
   const osColor = isPoweredOn && device.bios.osRunning ? '#38bdf8' : '#374151';
@@ -90,7 +91,10 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
 
   const gpuComp = device.components?.gpu;
   const gpuDead = Boolean(gpuComp && gpuComp.health <= 0);
-  const canUnmountPc = !device.powered && !device.pduConnected && !device.vgaConnected && !isEthConn;
+  const anyInterfacePlugged = Object.values(device.interfaces || {}).some(
+    (iface) => Boolean(iface?.connectedDeviceId || iface?.cableAttached)
+  );
+  const canUnmountPc = !device.powered && !device.pduConnected && !device.vgaConnected && !isEthConn && !anyInterfacePlugged;
 
   const renderUsbSvg = (x: number, y: number, portKey: UsbPortKey, label: string) => {
     const mount = getUsbMount(portKey);
@@ -129,7 +133,7 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
   };
 
   return (
-    <aside className="station-tower-pane">
+    <aside className={`station-tower-pane${towerTab === 'both' ? ' both' : ''}`}>
       <div className="tower-header mm-mono">
         <span>GABINETE · {device.deviceId}</span>
         <div className="tower-tabs">
@@ -149,11 +153,14 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
           >
             [2] Trasera
           </button>
+          <button className={`tab-btn ${towerTab === 'both' ? 'active' : ''}`} onClick={() => setTowerTab('both')}>
+            [3] Ambos
+          </button>
         </div>
       </div>
 
       <div className="opti-body">
-        {pendingCable && towerTab === 'rear' && (
+        {pendingCable && (towerTab === 'rear' || towerTab === 'both') && (
           <div
             className="mm-mono"
             style={{
@@ -173,8 +180,9 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
           </div>
         )}
 
+        <div className="opti-slots-row">
         {/* [1] FRONTAL */}
-        <div className={`opti-slot${towerTab === 'front' ? ' active' : ''}`}>
+        <div className={`opti-slot${towerTab === 'front' || towerTab === 'both' ? ' active' : ''}`}>
           <svg className="opti-chassis" viewBox="24 8 272 492" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
             <defs>
               <linearGradient id="optiFrontCase" x1="0" y1="0" x2="0" y2="1">
@@ -263,7 +271,7 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
         </div>
 
         {/* [2] TRASERA */}
-        <div className={`opti-slot${towerTab === 'rear' ? ' active' : ''}`}>
+        <div className={`opti-slot${towerTab === 'rear' || towerTab === 'both' ? ' active' : ''}`}>
           <svg className="opti-chassis" viewBox="24 8 272 492" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
             <rect x="26" y="10" width="268" height="488" rx="12" fill="#171d27" stroke="#334155" strokeWidth="2" />
 
@@ -402,7 +410,7 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
             {/* Bottom PSU Bay */}
             <rect x="38" y="388" width="244" height="96" rx="6" fill="#0e131b" stroke="#263142" />
             <text x="48" y="404" fontFamily="monospace" fontSize="7.5" fill="#8493a8">
-              PSU 500W · 110V AC
+              PSU {device.components?.psu?.capacityValue || 500}W · 110V AC
             </text>
             <circle className="opti-led" cx="268" cy="401" r="3" fill={realPower ? '#22d37f' : '#374151'} />
 
@@ -485,6 +493,7 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
               </text>
             </g>
           </svg>
+        </div>
         </div>
       </div>
 
@@ -572,7 +581,7 @@ export const PcTowerPane: React.FC<PcTowerPaneProps> = ({
           textAlign: 'center',
         }}
       >
-        [1-2] Vista · [G] Monitor{towerTab === 'rear' && device.type === 'pc' ? ' · [Enter] Cable' : ''} · [Esc] Volver
+        [1] Frontal · [2] Trasera · [3] Ambos · [G] Monitor{(towerTab === 'rear' || towerTab === 'both') && device.type === 'pc' ? ' · [Enter] Cable' : ''} · [Esc] Volver
       </div>
     </aside>
   );

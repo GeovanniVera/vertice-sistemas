@@ -1,0 +1,311 @@
+.ws-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #070b12;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.ws-shell {
+  width: 100vw;
+  height: 100vh;
+  background: #0b111b;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #e2e8f0;
+}
+
+.ws-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #0f172a;
+  border-bottom: 1px solid #1e293b;
+  flex-wrap: wrap;
+}
+
+.ws-topbar-left,
+.ws-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ws-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+
+.ws-btn:hover {
+  background: #334155;
+  border-color: #475569;
+}
+
+.ws-btn.active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.ws-btn.power-float {
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  border-color: #4ade80;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(34, 197, 94, 0.45);
+}
+
+.ws-btn.power-float:hover {
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+}
+
+.ws-btn.danger {
+  background: #3f1d24;
+  border-color: #7f1d1d;
+  color: #fca5a5;
+}
+
+.ws-btn.danger:hover {
+  background: #7f1d1d;
+  color: #ffffff;
+}
+
+.ws-stage-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: radial-gradient(circle at 50% 35%, #162032 0%, #070b12 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+/* General 800x588 scene */
+.ws-scene {
+  position: relative;
+  width: min(100%, calc((100vh - 72px) * 800 / 588));
+  aspect-ratio: 800 / 588;
+  background: linear-gradient(180deg, #131c2b 0%, #0d1420 55%, #090e17 100%);
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), inset 0 0 40px rgba(0, 0, 0, 0.5);
+}
+
+.ws-sprite {
+  image-rendering: pixelated;
+  user-select: none;
+}
+
+.ws-slot-mounted {
+  position: absolute;
+  cursor: pointer;
+  transition: filter 0.15s, transform 0.15s;
+}
+
+.ws-slot-mounted:hover {
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.65));
+  transform: translateY(-2px);
+}
+
+.ws-slot-empty {
+  position: absolute;
+  border: 2px dashed rgba(148, 163, 184, 0.45);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  text-align: center;
+  padding: 6px;
+}
+
+.ws-slot-empty:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 116, 144, 0.28);
+  color: #ffffff;
+}
+
+.ws-slot-badge {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(2, 6, 23, 0.85);
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Monitor View (Frente / Trasero / Ambos) */
+.ws-monitor-split {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+}
+
+.ws-monitor-front-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-monitor-rear-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 40%, #162032 0%, #070b12 100%);
+}
+
+.ws-monitor-rear-pane.side {
+  flex: 0 0 min(480px, 42vw);
+  border-left: 1px solid #1e293b;
+}
+
+.ws-monitor-rear-stage {
+  position: relative;
+  width: min(620px, 100%);
+  aspect-ratio: 384 / 288;
+}
+
+.ws-monitor-no-periph {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  color: #fbbf24;
+  font-size: 12px;
+  z-index: 20;
+}
+
+/* Gabinete View */
+.ws-gabinete-stage {
+  position: relative;
+  height: min(520px, 72vh);
+  aspect-ratio: 320 / 576;
+}
+
+/* Interactive hotspots on hardware sprites */
+.ws-hotspot {
+  position: absolute;
+  border: 2px solid rgba(250, 204, 21, 0.75);
+  background: rgba(250, 204, 21, 0.14);
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.ws-hotspot.connected {
+  border-color: rgba(34, 211, 127, 0.85);
+  background: rgba(34, 211, 127, 0.16);
+}
+
+.ws-hotspot.disconnected {
+  border-color: rgba(248, 113, 113, 0.85);
+  background: rgba(248, 113, 113, 0.16);
+}
+
+.ws-hotspot:hover {
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.45);
+}
+
+.ws-hotspot-tag {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(2, 6, 23, 0.92);
+  border: 1px solid #475569;
+  color: #f8fafc;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ws-side-panel {
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 12px;
+}
+
+.ws-usb-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ws-usb-btn {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ws-usb-btn.mounted {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+.ws-usb-btn.ready {
+  border-color: #facc15;
+  color: #facc15;
+}

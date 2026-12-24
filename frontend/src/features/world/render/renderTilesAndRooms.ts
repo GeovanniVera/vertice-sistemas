@@ -520,13 +520,13 @@ export function renderTilesAndRooms(
       ctx.fillText(`${shelf.code} ${count}/12`, nx + TILE_SIZE / 2, ny + TILE_SIZE - 4);
     }
 
-    // Render Almacenista NPC (40x60) in Almacén A2 (20.5, 18.0 next to door) using door-only L-paths (D at 20,19 and 20,22)
+    // Render Almacenista #1 NPC (40x60) outside with the guards (18.0, 23.5)
     const worker = state?.warehouseWorker;
     const almIdleImg = assets.wallImgs.ALMACENISTA_SHEET;
     const almCajaImg = assets.wallImgs.ALMACENISTA_CAJA;
     if (almIdleImg && almIdleImg.complete && almIdleImg.naturalWidth > 0) {
-      let wx = 20.5;
-      let wy = 18.0;
+      let wx = 18.0;
+      let wy = 23.5;
       let row = 0; // 0=down, 1=left, 2=right, 3=up
       let walking = false;
       let carrying = false;
@@ -536,20 +536,17 @@ export function renderTilesAndRooms(
         const t = Math.min(1, Math.max(0, worker.phaseProgress / 100));
         const targetCol = dockCols[worker.targetDockSlot] ?? 37;
         const tx = targetCol + 0.5;
-        if (t < 0.45) {
-          // Walk DOWN through Almacén 2 door (20.5,19) -> corridor -> Dock door (20.5,22) -> walkway (20.5, 24.15)
-          const k = t / 0.45;
-          wx = 20.5;
-          wy = 18.0 + 6.15 * k;
+        if (t < 0.20) {
+          const k = t / 0.20;
+          wx = 18.0;
+          wy = 23.5 + 0.65 * k;
           row = 0;
         } else if (t < 0.90) {
-          // Walk RIGHT along r=24.15 to targetCol
-          const k = (t - 0.45) / 0.45;
-          wx = 20.5 + (tx - 20.5) * k;
+          const k = (t - 0.20) / 0.70;
+          wx = 18.0 + (tx - 18.0) * k;
           wy = 24.15;
           row = 2;
         } else {
-          // Face UP toward crate in r=23
           wx = tx;
           wy = 24.0;
           row = 3;
@@ -564,25 +561,21 @@ export function renderTilesAndRooms(
         const sx = shelfNode.tx + 0.5;
         const sy = shelfNode.ty + 0.95;
         if (t < 0.36) {
-          // Walk LEFT along r=24.15 back to Dock door column (20.5, 24.15)
           const k = t / 0.36;
           wx = fx + (20.5 - fx) * k;
           wy = 24.15;
           row = 1;
         } else if (t < 0.72) {
-          // Walk UP through Dock door (20.5,22) -> corridor -> Almacén 2 door (20.5,19) -> (20.5, 18.0)
           const k = (t - 0.36) / 0.36;
           wx = 20.5;
           wy = 24.15 - 6.15 * k;
           row = 3;
         } else if (t < 0.90) {
-          // Walk RIGHT along clear aisle r=18.0 to shelf column sx
           const k = (t - 0.72) / 0.18;
           wx = 20.5 + (sx - 20.5) * k;
           wy = 18.0;
           row = 2;
         } else {
-          // Step UP to shelf row sy
           const k = (t - 0.90) / 0.10;
           wx = sx;
           wy = 18.0 + (sy - 18.0) * k;
@@ -596,16 +589,19 @@ export function renderTilesAndRooms(
         const sx = shelfNode.tx + 0.5;
         const sy = shelfNode.ty + 0.95;
         if (t < 0.25) {
-          // Step DOWN from shelf to clear aisle r=18.0
           const k = t / 0.25;
-          wx = sx;
+          wx = sx + (20.5 - sx) * k;
           wy = sy + (18.0 - sy) * k;
+          row = 1;
+        } else if (t < 0.75) {
+          const k = (t - 0.25) / 0.50;
+          wx = 20.5;
+          wy = 18.0 + (23.5 - 18.0) * k;
           row = 0;
         } else {
-          // Walk LEFT along r=18.0 back to waiting spot (20.5, 18.0)
-          const k = (t - 0.25) / 0.75;
-          wx = sx + (20.5 - sx) * k;
-          wy = 18.0;
+          const k = (t - 0.75) / 0.25;
+          wx = 20.5 + (18.0 - 20.5) * k;
+          wy = 23.5;
           row = 1;
         }
       }
@@ -621,6 +617,217 @@ export function renderTilesAndRooms(
       ctx.font = '700 7px monospace';
       ctx.textAlign = 'center';
       ctx.fillText(carrying ? `→ ${worker?.targetShelfCode || 'A2_G1'}` : 'ALMACENISTA', px, py + 22);
+    }
+
+    // Render 2x2 E-Waste Recycling Bin in bottom-right corner of B1 parking lot (tx=36..37, ty=27..28)
+    const eBin = state?.ewasteBin;
+    const binTx = eBin?.tx ?? 36;
+    const binTy = eBin?.ty ?? 27;
+    const binCount = eBin?.serials?.length ?? 0;
+    const binCap = eBin?.capacity ?? 12;
+    const binX = binTx * TILE_SIZE;
+    const binY = binTy * TILE_SIZE;
+    const binW = 2 * TILE_SIZE;
+    const binH = 2 * TILE_SIZE;
+    ctx.save();
+    ctx.fillStyle = '#14532d';
+    ctx.fillRect(binX + 4, binY + 4, binW - 8, binH - 8);
+    ctx.strokeStyle = binCount >= (eBin?.triggerThreshold ?? 6) ? '#facc15' : '#4ade80';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(binX + 4, binY + 4, binW - 8, binH - 8);
+    ctx.fillStyle = '#052e16';
+    ctx.fillRect(binX + 10, binY + 12, binW - 20, binH - 34);
+    if (binCount > 0) {
+      const fillRatio = Math.min(1, binCount / Math.max(1, binCap));
+      ctx.fillStyle = binCount >= (eBin?.triggerThreshold ?? 6) ? '#facc15' : '#22c55e';
+      const fh = Math.round((binH - 38) * fillRatio);
+      ctx.fillRect(binX + 12, binY + 12 + (binH - 36 - fh), binW - 24, fh);
+    }
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.92)';
+    ctx.fillRect(binX + 6, binY + binH - 18, binW - 12, 13);
+    ctx.fillStyle = '#86efac';
+    ctx.font = '700 8px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`E-WASTE ${binCount}/${binCap}`, binX + binW / 2, binY + binH - 9);
+    ctx.restore();
+
+    // Render Almacenista #2 (E-Waste Worker) outside with the guards (19.2, 23.5)
+    const ew = state?.ewasteWorker;
+    if (almIdleImg && almIdleImg.complete && almIdleImg.naturalWidth > 0) {
+      let ex = 19.2;
+      let ey = 23.5;
+      let erow = 0;
+      let eWalking = false;
+      let eCarrying = false;
+      const shelfNode = WAREHOUSE_SHELVES.find((s) => s.code === ew?.targetShelfCode) || WAREHOUSE_SHELVES[0];
+      const sx = shelfNode.tx + 0.5;
+      const sy = shelfNode.ty + 0.95;
+
+      if (ew && ew.status === 'GOING_TO_SHELF') {
+        eWalking = true;
+        const t = Math.min(1, Math.max(0, ew.phaseProgress / 100));
+        if (t < 0.20) {
+          const k = t / 0.20;
+          ex = 19.2 + (20.5 - 19.2) * k;
+          ey = 23.5;
+          erow = 2;
+        } else if (t < 0.60) {
+          const k = (t - 0.20) / 0.40;
+          ex = 20.5;
+          ey = 23.5 - (23.5 - 18.0) * k;
+          erow = 3;
+        } else {
+          const k = (t - 0.60) / 0.40;
+          ex = 20.5 + (sx - 20.5) * k;
+          ey = 18.0 + (sy - 18.0) * k;
+          erow = sx >= 20.5 ? 2 : 1;
+        }
+      } else if (ew && ew.status === 'CARRYING_TO_BIN') {
+        eWalking = true;
+        eCarrying = true;
+        const t = Math.min(1, Math.max(0, ew.phaseProgress / 100));
+        if (t < 0.25) {
+          const k = t / 0.25;
+          ex = sx + (20.5 - sx) * k;
+          ey = 18.0;
+          erow = 1;
+        } else if (t < 0.55) {
+          const k = (t - 0.25) / 0.30;
+          ex = 20.5;
+          ey = 18.0 + (24.15 - 18.0) * k;
+          erow = 0;
+        } else {
+          const k = (t - 0.55) / 0.45;
+          ex = 20.5 + (binTx - 0.3 - 20.5) * k;
+          ey = 24.15 + (binTy + 0.5 - 24.15) * k;
+          erow = 2;
+        }
+      } else if (ew && ew.status === 'RETURNING_HOME') {
+        eWalking = true;
+        const t = Math.min(1, Math.max(0, ew.phaseProgress / 100));
+        if (t < 0.70) {
+          const k = t / 0.70;
+          ex = binTx - 0.3 + (19.2 - (binTx - 0.3)) * k;
+          ey = binTy + 0.5 + (24.15 - (binTy + 0.5)) * k;
+          erow = 1;
+        } else {
+          const k = (t - 0.70) / 0.30;
+          ex = 19.2;
+          ey = 24.15 + (23.5 - 24.15) * k;
+          erow = 3;
+        }
+      }
+
+      const epx = ex * TILE_SIZE;
+      const epy = ey * TILE_SIZE;
+      const ewf = eWalking ? Math.floor(performance.now() / 190) % 4 : 0;
+      const esheet = eCarrying && almCajaImg && almCajaImg.complete && almCajaImg.naturalWidth > 0 ? almCajaImg : almIdleImg;
+      ctx.drawImage(esheet, ewf * 64, erow * 96, 64, 96, epx - npcW / 2, epy - npcH + 16, npcW, npcH);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(epx - 30, epy + 15, 60, 10);
+      ctx.fillStyle = eCarrying ? '#86efac' : '#38bdf8';
+      ctx.font = '700 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(eCarrying ? '→ E-WASTE' : 'RECICLAJE', epx, epy + 22);
+    }
+
+    // Render E-Waste Collector Truck (green-tinted TRUCK_DELIVERY) + Green Collector NPC
+    const eCol = state?.ewasteCollector;
+    const collectorTruckImg = assets.wallImgs.TRUCK_DELIVERY;
+    const collectorNpcImg = assets.wallImgs.REPARTIDOR_SHEET;
+    const collectorCajaImg = assets.wallImgs.REPARTIDOR_CAJA;
+    if (eCol && eCol.status !== 'IDLE' && collectorTruckImg && collectorTruckImg.complete && collectorTruckImg.naturalWidth > 0) {
+      let p = Math.min(1, Math.max(0, eCol.phaseProgress / 100));
+      if (eCol.status === 'ARRIVING') p = p * 0.25;
+      else if (eCol.status === 'LOADING') p = 0.25 + p * 0.47;
+      else if (eCol.status === 'LEAVING') p = 0.72 + p * 0.28;
+
+      let truckX = 33.5;
+      let truckY = 26.5;
+      let facingRight = true;
+
+      if (p < 0.20) {
+        // Drive in from left along incoming road lane r=25
+        const t = p / 0.20;
+        truckX = -2 + (33.5 - -2) * t;
+        truckY = 25;
+        facingRight = true;
+      } else if (p < 0.25) {
+        // Pull down slightly to park beside E-Waste bin (33.5, 26.5)
+        const t = (p - 0.20) / 0.05;
+        truckX = 33.5;
+        truckY = 25 + 1.5 * t;
+        facingRight = true;
+      } else if (p < 0.72) {
+        // Parked at (33.5, 26.5) while green collector NPC walks to E-Waste bin and back with box
+        truckX = 33.5;
+        truckY = 26.5;
+        facingRight = true;
+
+        const walkFrame = Math.floor(performance.now() / 190) % 4;
+        const binEdgeX = binTx - 0.35;
+        const binMidY = binTy + 0.75;
+
+        if (p < 0.45) {
+          // Walk from truck (33.5, 26.5) to E-Waste bin empty-handed
+          const t = (p - 0.25) / 0.20;
+          const nx = (33.5 + (binEdgeX - 33.5) * t) * TILE_SIZE;
+          const ny = (26.5 + (binMidY - 26.5) * t) * TILE_SIZE;
+          if (collectorNpcImg && collectorNpcImg.complete && collectorNpcImg.naturalWidth > 0) {
+            ctx.drawImage(collectorNpcImg, walkFrame * 64, 1 * 96, 64, 96, nx - npcW / 2, ny - npcH + 16, npcW, npcH);
+            ctx.fillStyle = 'rgba(20, 83, 45, 0.9)';
+            ctx.fillRect(nx - 26, ny + 15, 52, 10);
+            ctx.fillStyle = '#86efac';
+            ctx.font = '700 7px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('RECOLECTOR', nx, ny + 22);
+          }
+        } else if (p < 0.52) {
+          // Pick up box at bin (facing right)
+          const nx = binEdgeX * TILE_SIZE;
+          const ny = binMidY * TILE_SIZE;
+          if (collectorCajaImg && collectorCajaImg.complete && collectorCajaImg.naturalWidth > 0) {
+            ctx.drawImage(collectorCajaImg, 0, 1 * 96, 64, 96, nx - npcW / 2, ny - npcH + 16, npcW, npcH);
+          }
+        } else {
+          // Walk back to truck carrying box (facing left, row 0)
+          const t = (p - 0.52) / 0.20;
+          const nx = (binEdgeX + (33.5 - binEdgeX) * t) * TILE_SIZE;
+          const ny = (binMidY + (26.5 - binMidY) * t) * TILE_SIZE;
+          if (collectorCajaImg && collectorCajaImg.complete && collectorCajaImg.naturalWidth > 0) {
+            ctx.drawImage(collectorCajaImg, walkFrame * 64, 0, 64, 96, nx - npcW / 2, ny - npcH + 16, npcW, npcH);
+            ctx.fillStyle = 'rgba(20, 83, 45, 0.9)';
+            ctx.fillRect(nx - 26, ny + 15, 52, 10);
+            ctx.fillStyle = '#86efac';
+            ctx.font = '700 7px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('E-WASTE', nx, ny + 22);
+          }
+        }
+      } else if (p < 0.80) {
+        // Drop down to exit lane r=29
+        const t = (p - 0.72) / 0.08;
+        truckX = 33.5;
+        truckY = 26.5 + 2.5 * t;
+        facingRight = t < 0.5;
+      } else {
+        // Drive left out through exit lane r=29 (33.5 -> -2)
+        const t = (p - 0.80) / 0.20;
+        truckX = 33.5 + (-2 - 33.5) * t;
+        truckY = 29;
+        facingRight = false;
+      }
+
+      const tw = TILE_SIZE * 2.8;
+      const th = TILE_SIZE * 1.9;
+      const tpx = truckX * TILE_SIZE;
+      const tpy = truckY * TILE_SIZE;
+      ctx.save();
+      ctx.translate(tpx, tpy);
+      if (!facingRight) ctx.scale(-1, 1);
+      ctx.filter = 'hue-rotate(105deg) saturate(1.25)';
+      ctx.drawImage(collectorTruckImg, -tw / 2, -th / 2, tw, th);
+      ctx.restore();
     }
 
     const benches = Object.values(state?.workbenches || {}).filter((b) => b.floor === 'B1');
@@ -647,6 +854,52 @@ export function renderTilesAndRooms(
     ctx.fillText(`SALA IDF — PISO ${curFloor}`, 18 * TILE_SIZE, 1.3 * TILE_SIZE);
     ctx.fillText(floorMeta.leftRoom, 11.5 * TILE_SIZE, 12.6 * TILE_SIZE);
     ctx.fillText(floorMeta.rightRoom, 27.5 * TILE_SIZE, 12.6 * TILE_SIZE);
+  }
+
+  // Zona de Descarga de Diablitos (pegada a la pared derecha arriba en todos los pisos: col 37 rows 1..4, dejando col 36 libre)
+  const dropZone = { x: 37 * TILE_SIZE, y: 1 * TILE_SIZE, w: TILE_SIZE, h: 4 * TILE_SIZE };
+  ctx.save();
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+  ctx.fillRect(dropZone.x + 2, dropZone.y + 2, dropZone.w - 4, dropZone.h - 4);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 4]);
+  ctx.strokeRect(dropZone.x + 2, dropZone.y + 2, dropZone.w - 4, dropZone.h - 4);
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
+  ctx.font = '700 7px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('ZONA DESCARGA', dropZone.x + dropZone.w / 2, dropZone.y + 10);
+  ctx.restore();
+
+  // Parked CartUnits (Diablitos sueltos)
+  const diablitoImg = assets.wallImgs.DIABLITO_IMG;
+  const cajaArribaImg = assets.wallImgs.CAJA_ARRIBA;
+  for (const cart of Object.values(state?.carts || {})) {
+    if (cart.floor !== curFloor || cart.pushedByPlayerId) continue;
+    const cx = cart.tx * TILE_SIZE;
+    const cy = cart.ty * TILE_SIZE;
+    ctx.save();
+    if (diablitoImg && diablitoImg.complete && diablitoImg.naturalWidth > 0) {
+      ctx.drawImage(diablitoImg, cx + 4, cy + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+    } else {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(cx + 8, cy + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+    }
+    const itemCount = (cart.serials?.length || 0) + (cart.deviceIds?.length || 0);
+    if (itemCount > 0 && cajaArribaImg && cajaArribaImg.complete && cajaArribaImg.naturalWidth > 0) {
+      ctx.drawImage(cajaArribaImg, cx + 15, cy + 16, 20, 20);
+    }
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.92)';
+    ctx.fillRect(cx + 4, cy + TILE_SIZE - 12, TILE_SIZE - 8, 11);
+    ctx.strokeStyle = cart.color || '#38bdf8';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx + 4, cy + TILE_SIZE - 12, TILE_SIZE - 8, 11);
+    ctx.fillStyle = cart.color || '#38bdf8';
+    ctx.font = '700 8px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(itemCount > 0 ? `${cart.label}·${itemCount}` : cart.label, cx + TILE_SIZE / 2, cy + TILE_SIZE - 4);
+    ctx.restore();
   }
 
   drawAnimatedElevator(ctx, curFloor, elevatorDoorState);

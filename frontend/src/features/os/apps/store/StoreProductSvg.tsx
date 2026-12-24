@@ -1,9 +1,17 @@
 import React from 'react';
 import { CatalogItem } from '../../../../types/simulation';
+import { hasInventorySprite, renderInventorySlotIcon } from '../../../inventory/inventoryIcons';
 
-/** Renders a clean SVG hardware illustration based on the item's slot type. */
+/** Renders product sprites from /sprites/inventario when available, with SVG fallback for furniture/sheets. */
 export const StoreProductSvg: React.FC<{ item: CatalogItem }> = ({ item }) => {
   const s = item.slot;
+  if (hasInventorySprite(s)) {
+    return (
+      <div style={{ width: 82, height: 82, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        {renderInventorySlotIcon({ slot: s, sku: item.sku, label: item.name }, 72)}
+      </div>
+    );
+  }
   if (s === 'furniture_rack') {
     return (
       <svg viewBox="0 0 120 120" width="82" height="82">

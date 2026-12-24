@@ -55,7 +55,7 @@ public class HardwareEngine {
 
             // 2. Thermal calculation based on load & coolingFan health
             HardwareComponent fan = dev.components.get("coolingFan");
-            int fanHealth = fan != null ? fan.health : 100;
+            int fanHealth = fan != null ? fan.health : (dev.requireInternalCables ? 0 : 100);
             double coolingFactor = fanHealth <= 0 ? 0.15 : (0.4 + 0.6 * (fanHealth / 100.0));
             double targetTemp = 32.0 + (dev.cpuLoadPct * 0.55) / coolingFactor;
             dev.cpuTempC = Math.round((dev.cpuTempC + (targetTemp - dev.cpuTempC) * 0.25) * 10.0) / 10.0;
@@ -870,15 +870,54 @@ public class HardwareEngine {
     }
 
     public boolean canUnmountFromRack(DeviceState dev) {
+        return canUnmountFromRack(null, dev);
+    }
+
+    public boolean canUnmountFromRack(WorldState state, DeviceState dev) {
         if (dev.powered || dev.pduConnected || dev.vgaConnected) {
             return false;
         }
-        return dev.interfaces.values().stream().noneMatch(i -> i.connectedDeviceId != null);
+        if (dev.interfaces.values().stream().anyMatch(i -> i.connectedDeviceId != null)) {
+            return false;
+        }
+        if (state != null && state.faceplates != null) {
+            for (Faceplate fp : state.faceplates.values()) {
+                if (fp.ports == null) continue;
+                for (FaceplatePort port : fp.ports.values()) {
+                    if (dev.deviceId.equals(port.deviceId)
+                            || (port.connectedTo != null
+                                && (dev.deviceId.equals(port.connectedTo) || port.connectedTo.startsWith(dev.deviceId + ":")))) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    public static boolean isSlotCompatible(String partSlot, String targetSlot) {
+        if (partSlot == null || targetSlot == null) return false;
+        if (partSlot.equals(targetSlot)) return true;
+        if ("ram".equals(partSlot) && targetSlot.startsWith("ram")) return true;
+        if (("disk".equals(partSlot) || "ssd_nvme".equals(partSlot))
+                && ("disk".equals(targetSlot) || "disk2".equals(targetSlot) || "ssd_nvme".equals(targetSlot))) {
+            return true;
+        }
+        if ("psu".equals(partSlot) && ("psu".equals(targetSlot) || "psuA".equals(targetSlot) || "psuB".equals(targetSlot))) {
+            return true;
+        }
+        if ("coolingFan".equals(partSlot) && ("coolingFan".equals(targetSlot) || "fan".equals(targetSlot))) {
+            return true;
+        }
+        return false;
     }
 
     public String canInstallComponent(DeviceState dev, String targetSlot) {
         if (dev == null || isPassive(dev)) {
             return "ERROR: Equipo inválido para ensamblaje interno.";
+        }
+        if (dev.components.containsKey(targetSlot)) {
+            return "ERROR: La ranura " + targetSlot + " ya tiene una pieza instalada. Retírala primero.";
         }
         String parent = HardwareComponent.defaultParentForSlot(targetSlot);
         if (parent != null) {
@@ -897,12 +936,22 @@ public class HardwareEngine {
         if (!dev.components.containsKey(slot)) return "ERROR: No hay pieza instalada en " + slot + ".";
         for (HardwareComponent c : dev.components.values()) {
             if (c == null || slot.equals(c.slot)) continue;
+            if ("motherboard".equals(slot) && !isMoboChildSlot(c.slot)) continue;
             String parent = c.parentSlot != null ? c.parentSlot : HardwareComponent.defaultParentForSlot(c.slot);
             if (slot.equals(parent)) {
                 return "ERROR: Desmonta primero '" + c.slot + "' antes de retirar '" + slot + "'.";
             }
         }
         return "OK";
+    }
+
+    private static boolean isMoboChildSlot(String s) {
+        if (s == null) return false;
+        return switch (s) {
+            case "cpu", "coolingFan", "ram", "ram1", "ram2", "ram3", "ram4",
+                 "gpu", "nic", "wifi", "ssd_nvme", "cmosBattery" -> true;
+            default -> false;
+        };
     }
 
     public String replaceComponent(DeviceState dev, String slot, String newSerial, String modelName, int capacityValue) {

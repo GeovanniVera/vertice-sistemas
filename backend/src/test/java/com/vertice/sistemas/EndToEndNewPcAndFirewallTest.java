@@ -45,7 +45,12 @@ class EndToEndNewPcAndFirewallTest {
         GameRoom room = roomRegistry.createRoom("E2E-01", "edificio-operando", 777L);
         WorldState state = room.getWorldState();
 
-        // 1. Build empty desk in RH (18, 10)
+        // 1. Order & carry desk, then build empty desk in RH (18, 10)
+        AssetTrace deskTrace = new AssetTrace("SN-TEST-DESK-1", "desk-workstation", "Mesa Estación de Trabajo", "furniture_desk", 1, "TEST");
+        deskTrace.status = "EN_MANO";
+        state.assetTraces.put(deskTrace.serial, deskTrace);
+        state.playerInventories.computeIfAbsent("p1", k -> new PlayerInventory("p1", "Inge")).handsDeviceId = deskTrace.serial;
+
         GameBridge.ActionResult deskRes = gameBridge.handleAction(state, room.getLockManager(), "p1", "Inge",
                 "CREATE_DESK", Map.of("tx", 18, "ty", 10, "department", "RH", "floor", "P1"));
         assertTrue(deskRes.ok(), deskRes.message());

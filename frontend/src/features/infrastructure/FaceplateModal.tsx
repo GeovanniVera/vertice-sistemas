@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Cable, CheckCircle2, Hammer, Plug, X } from 'lucide-react';
+import { Cable, Hammer, Plug, X } from 'lucide-react';
 import { DeviceState, Faceplate, FaceplatePort, PendingCable } from '../../types/simulation';
 import { OutletAnimType } from '../world/GameWorldCanvas';
 import { useEscapeToClose } from '../../hooks/useGameHotkeys';
+import { FaceplatePunchDownView } from './FaceplatePunchDownView';
 import './FaceplateModal.css';
 
 interface FaceplateModalProps {
@@ -17,17 +18,6 @@ interface FaceplateModalProps {
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onClose: () => void;
 }
-
-const T568B_PINS = [
-  { pin: 1, name: 'Blanco / Naranja', color: '#fed7aa', stripe: '#f97316' },
-  { pin: 2, name: 'Naranja', color: '#f97316', stripe: '#f97316' },
-  { pin: 3, name: 'Blanco / Verde', color: '#bbf7d0', stripe: '#22c55e' },
-  { pin: 4, name: 'Azul', color: '#3b82f6', stripe: '#3b82f6' },
-  { pin: 5, name: 'Blanco / Azul', color: '#bfdbfe', stripe: '#3b82f6' },
-  { pin: 6, name: 'Verde', color: '#22c55e', stripe: '#22c55e' },
-  { pin: 7, name: 'Blanco / Marrón', color: '#e7d3c4', stripe: '#92400e' },
-  { pin: 8, name: 'Marrón', color: '#92400e', stripe: '#92400e' },
-];
 
 const STATUS_LABELS: Record<Faceplate['status'], string> = {
   EMPTY_WALL: 'Pared Lisa (Sin Faceplate)',
@@ -49,7 +39,6 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
   onAction,
   onClose,
 }) => {
-  const [punchedPins, setPunchedPins] = useState<number[]>([]);
   useEscapeToClose(onClose);
 
   const floorRackFps = Object.values(faceplates || {}).filter(
@@ -88,7 +77,6 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
       }
   );
   const occupiedCount = portsList.filter((p) => Boolean(p.deviceId)).length;
-  const allPunched = punchedPins.length === 8;
 
   const initialPortIdx = (() => {
     if (
@@ -136,12 +124,9 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
           faceplateId: faceplate.faceplateId,
           portId: port.portId,
         });
-        onStartCable({
-          fromKind: 'pc',
-          deviceId: port.deviceId!,
-          label: `${port.deviceId}:eth0`,
-          mode: 'disconnecting',
-        });
+        if (isHighlighted || (pendingCable?.fromKind === 'pc' && pendingCable.deviceId === port.deviceId)) {
+          onClearCable();
+        }
       }
       return;
     }
@@ -180,7 +165,11 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
         deviceId: pendingCable.deviceId,
       });
       onClearCable();
-    } else if (!pendingCable && occupiedCount < 6 && sparePatchCables > 0) {
+    } else if (!pendingCable && occupiedCount < 6) {
+      if (sparePatchCables <= 0) {
+        window.alert('No tienes cables RJ45 Cat6 disponibles en tu mochila.');
+        return;
+      }
       onAction('PLUG_FACEPLATE_CABLE_FROM_BAG', {
         faceplateId: faceplate.faceplateId,
         portId: port.portId,
@@ -226,11 +215,26 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const togglePin = (pin: number) => {
-    if (!punchedPins.includes(pin)) {
-      setPunchedPins((prev) => [...prev, pin]);
-    }
-  };
+  if (faceplate.status === 'CABLE_PULLED' || faceplate.status === 'PUNCH_DOWN') {
+    return (
+      <FaceplatePunchDownView
+        faceplate={faceplate}
+        onInstall={(wiringStandard, pins) => {
+          onClose();
+          onPlayStepAnim(faceplate.faceplateId, 'instalar', {
+            targetStatus: 'INSTALLED',
+            wiringStandard,
+            pins,
+          });
+        }}
+        onUnpullCable={() => {
+          onAction('UNPULL_WALL_TRUNK', { faceplateId: faceplate.faceplateId });
+          onClose();
+        }}
+        onClose={onClose}
+      />
+    );
+  }
 
   if (faceplate.status === 'INSTALLED') {
     return (
@@ -359,7 +363,7 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
               Cable ponchado en mano ({pendingCable.label}): haz clic en un puerto libre para conectarlo.
             </div>
           )}
-          {occupiedCount === 0 && (
+          {occupiedCount === 0 && portsList.every((p) => !p.cableAttached) && (
             <button
               className="btn-secondary mm-mono"
               style={{ marginTop: 10, width: '100%', fontSize: '0.7rem', padding: '6px 10px', borderColor: '#ef444466', color: '#fca5a5' }}
@@ -368,7 +372,7 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
                 onClose();
               }}
             >
-              Desmontar Faceplate (Vacío)
+              Paso 1 Desmontaje: Retirar Faceplate (Recuperar placa)
             </button>
           )}
         </div>
@@ -463,206 +467,17 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
               >
                 <Cable size={14} /> Paso 2: Meter / Jalar cable
               </button>
-            </div>
-          )}
-
-          {(faceplate.status === 'CABLE_PULLED' || faceplate.status === 'PUNCH_DOWN') && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="mm-mono" style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
-                Paso 3 aislado — Conecta los 8 hilos del cable al panel <strong>T568B</strong> ({punchedPins.length}/8):
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {T568B_PINS.map((p) => {
-                  const done = punchedPins.includes(p.pin);
-                  if (faceplate.status === 'INSTALLED') {
-    return (
-      <div className="modal-backdrop" onClick={onClose}>
-        <div className="fp-plate" onClick={(e) => e.stopPropagation()}>
-          <span className="fp-screw t" />
-          <span className="fp-screw b" />
-          <div className="fp-tag">
-            <b>
-              FACEPLATE 6P · {faceplate.label} ({faceplate.faceplateId}) ·{' '}
-              <span className="fp-count">{occupiedCount}/6</span>
-            </b>
-            <small>
-              {faceplate.role === 'rack' ? 'Salida de pared hacia Rack' : 'Zona Departamento'} · Faceplate 6 Puertos Instalado
-            </small>
-          </div>
-
-          <div className="fp-grid">
-            {portsList.map((port, idx) => {
-              const isSelected = idx === selectedPortIdx;
-              const isDamaged = port.cableHealth <= 0;
-              const isConnected = Boolean(port.deviceId);
-              const hasDanglingCable = !isConnected && Boolean(port.cableAttached);
-              const isHighlighted =
-                (pendingCable?.fromKind === 'faceplate_port' || pendingCable?.fromKind === 'rack_faceplate_port') &&
-                pendingCable.faceplateId === faceplate.faceplateId &&
-                pendingCable.portId === port.portId;
-
-              let isLinkUp = false;
-              if (isConnected && port.deviceId) {
-                const dev = devices[port.deviceId];
-                if (faceplate.role === 'rack') {
-                  const remotePortId = port.connectedTo?.split(':')[1];
-                  isLinkUp = Boolean(remotePortId ? dev?.interfaces?.[remotePortId]?.linkUp : false);
-                } else {
-                  isLinkUp = Boolean(dev?.interfaces?.eth0?.linkUp);
-                }
-              }
-
-              const hasPlug = isConnected || hasDanglingCable || isHighlighted;
-              const isFault = (isConnected && !isLinkUp) || hasDanglingCable;
-              const ledClass = isHighlighted
-                ? 'highlight'
-                : isDamaged
-                  ? 'damaged'
-                  : isConnected
-                    ? isLinkUp
-                      ? 'ok'
-                      : 'fault'
-                    : hasDanglingCable
-                      ? 'fault'
-                      : '';
-
-              const portTitle = `${port.portId.toUpperCase()} · ${
-                isHighlighted
-                  ? 'Cable en mano (clic para desconectar)'
-                  : isDamaged
-                    ? 'Cable dañado'
-                    : isConnected
-                      ? `${port.connectedTo || port.deviceId} (${isLinkUp ? 'OK' : 'Sin conexión'})`
-                      : hasDanglingCable
-                        ? 'Cable conectado (sin conexión)'
-                        : 'Libre'
-              }${port.trunkPortId ? ` · Trasera: ${port.trunkFaceplateId || targetRackFpId}:${port.trunkPortId}` : ''}`;
-
-              return (
-                <button
-                  key={port.portId}
-                  type="button"
-                  title={portTitle}
-                  className={`fp-port${hasPlug ? ' on' : ''}${isFault ? ' fault' : ''}${
-                    isSelected ? ' sel' : ''
-                  }${isHighlighted ? ' highlight' : ''}`}
-                  onClick={() => {
-                    setSelectedPortIdx(idx);
-                    triggerPortPrimaryAction(port);
-                  }}
-                  onFocus={() => setSelectedPortIdx(idx)}
-                >
-                  <span className={`fp-led ${ledClass}`} />
-                  <span className="fp-jack">
-                    <span className="fp-hole" />
-                    <span className="fp-pins">
-                      <i /><i /><i /><i /><i /><i /><i /><i />
-                    </span>
-                    <span className="fp-plug" />
-                    <span className="fp-cable" />
-                  </span>
-                  <span className="fp-pn">P{idx + 1}</span>
-                </button>
-              );
-            })}
-          </div>
-          {pendingCable?.fromKind === 'rack_faceplate_port' &&
-            pendingCable.faceplateId === faceplate.faceplateId && (
-              <div
-                className="mm-mono"
-                style={{
-                  marginTop: 8,
-                  padding: '6px 10px',
-                  borderRadius: 6,
-                  background: 'rgba(250, 204, 21, 0.14)',
-                  border: '1px solid rgba(250, 204, 21, 0.45)',
-                  color: '#fde047',
-                  fontSize: '0.7rem',
-                  textAlign: 'center',
-                }}
-              >
-                Cable en mano ({pendingCable.label}): ve al Rack para poncharlo en el Patch Panel o haz clic en el puerto amarillo para soltarlo.
-              </div>
-            )}
-          {faceplate.role === 'rack' && pendingCable?.fromKind === 'patch_panel' && (
-            <div
-              className="mm-mono"
-              style={{
-                marginTop: 8,
-                padding: '6px 10px',
-                borderRadius: 6,
-                background: 'rgba(56, 189, 248, 0.14)',
-                border: '1px solid rgba(56, 189, 248, 0.45)',
-                color: '#7dd3fc',
-                fontSize: '0.7rem',
-                textAlign: 'center',
-              }}
-            >
-              Cable ponchado en mano ({pendingCable.label}): haz clic en un puerto libre para conectarlo.
-            </div>
-          )}
-          {occupiedCount === 0 && (
-            <button
-              className="btn-secondary mm-mono"
-              style={{ marginTop: 10, width: '100%', fontSize: '0.7rem', padding: '6px 10px', borderColor: '#ef444466', color: '#fca5a5' }}
-              onClick={() => {
-                onAction('REMOVE_FACEPLATE', { faceplateId: faceplate.faceplateId });
-                onClose();
-              }}
-            >
-              Desmontar Faceplate (Vacío)
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-                    <button
-                      key={p.pin}
-                      className="mm-mono"
-                      onClick={() => togglePin(p.pin)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '8px 10px',
-                        borderRadius: 6,
-                        border: done ? '1px solid #4ade80' : '1px solid #334155',
-                        background: done ? 'rgba(34, 197, 94, 0.14)' : '#13171a',
-                        color: '#f1f5f9',
-                        cursor: 'pointer',
-                        fontSize: '0.76rem',
-                      }}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span
-                          style={{
-                            width: 14,
-                            height: 14,
-                            borderRadius: 3,
-                            background: `linear-gradient(135deg, ${p.color} 55%, ${p.stripe} 55%)`,
-                            border: '1px solid rgba(255,255,255,0.25)',
-                          }}
-                        />
-                        Pin {p.pin}: {p.name}
-                      </span>
-                      <span>{done ? '✓' : 'Conectar'}</span>
-                    </button>
-                  );
-                })}
-              </div>
 
               <button
-                className="mm-btn mm-btn-primary mm-mono"
-                disabled={!allPunched}
+                type="button"
+                className="btn-secondary mm-mono"
+                style={{ fontSize: '0.74rem', padding: '7px 10px', borderColor: '#ef444466', color: '#fca5a5' }}
                 onClick={() => {
+                  onAction('REMOVE_FACEPLATE', { faceplateId: faceplate.faceplateId });
                   onClose();
-                  onPlayStepAnim(faceplate.faceplateId, 'instalar');
                 }}
               >
-                <CheckCircle2 size={14} /> Paso 3: Instalar Faceplate 6P ({faceplate.label})
+                Sellar muro (Cerrar hueco a pared lisa)
               </button>
             </div>
           )}

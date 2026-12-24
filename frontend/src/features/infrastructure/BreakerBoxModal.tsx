@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Info, Wrench, Zap } from 'lucide-react';
-import { BreakerBox, BreakerSlot, PlayerInventory } from '../../types/simulation';
+import { AssetTrace, BreakerBox, BreakerSlot, PlayerInventory } from '../../types/simulation';
 import { useEscapeToClose } from '../../hooks/useGameHotkeys';
 import './BreakerBoxModal.css';
 
 interface BreakerBoxModalProps {
   box: BreakerBox;
   inventory?: PlayerInventory | null;
+  assetTraces?: Record<string, AssetTrace>;
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onClose: () => void;
 }
@@ -34,6 +35,7 @@ function getThermalClass(pct: number, status: BreakerSlot['status']): 'ok' | 'wa
 export const BreakerBoxModal: React.FC<BreakerBoxModalProps> = ({
   box,
   inventory,
+  assetTraces,
   onAction,
   onClose,
 }) => {
@@ -53,7 +55,10 @@ export const BreakerBoxModal: React.FC<BreakerBoxModalProps> = ({
   const slots = Object.values(box.breakers || {}).sort(
     (a, b) => getSlotNumber(a.slotId) - getSlotNumber(b.slotId)
   );
-  const spareCount = inventory?.spareBreakers ?? 0;
+  const bagBreakerCount = (inventory?.bagSerials || []).filter(
+    (s) => assetTraces?.[s]?.sku === 'breaker-20a' || assetTraces?.[s]?.slot === 'breaker'
+  ).length;
+  const spareCount = bagBreakerCount;
 
   // Separate into odd (left column: 1, 3, 5...) and even (right column: 2, 4, 6...)
   const leftSlots: BreakerSlot[] = [];

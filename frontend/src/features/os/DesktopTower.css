@@ -1,4 +1,21 @@
 /* Dell OptiPlex MT inspired interactive PC Tower Chassis */
+.station-tower-pane.both {
+  width: min(760px, 94vw);
+  max-width: 94vw;
+}
+
+.opti-slots-row {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+}
+
+.station-tower-pane.both .opti-slots-row {
+  flex-direction: row;
+}
+
 .opti-body {
   padding: 6px 8px;
   overflow: hidden;

@@ -8,6 +8,7 @@ import com.vertice.sistemas.model.DeviceModel;
 import com.vertice.sistemas.model.DeviceModel.*;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 
 /**
@@ -391,9 +392,28 @@ public class ScenarioFactory {
             state.pduUnits.put(idfPdu.pduId, idfPdu);
         }
 
-        // Bind explicit electrical circuit (powerBoxId, powerBreakerId) for every workstation PC
+        // Bind explicit electrical circuit (powerBoxId, powerBreakerId) and WorkstationDesk for every workstation PC
         for (DeviceState dev : state.devices.values()) {
             if (!"pc".equals(dev.type) || dev.floor == null) continue;
+            if (dev.tx >= 0 && dev.ty >= 0) {
+                String deskId = "DESK-" + dev.deviceId;
+                if (!state.desks.containsKey(deskId)) {
+                    WorkstationDesk dk = new WorkstationDesk(deskId, dev.floor, dev.department, dev.tx, dev.ty, dev.deviceId);
+                    dk.hasMonitor = true;
+                    dk.hasPeripherals = true;
+                    dk.monitorAcConnected = true;
+                    if (dev.bios.usbPorts == null) dev.bios.usbPorts = new LinkedHashMap<>();
+                    if (!dev.bios.usbPorts.containsKey("rear1")) {
+                        dev.bios.usbPorts.put("rear1", new UsbMount("USB-KB-" + dev.deviceId, "Teclado USB", "usb-keyboard"));
+                        dk.keyboardUsbPort = "rear1";
+                    }
+                    if (!dev.bios.usbPorts.containsKey("rear2")) {
+                        dev.bios.usbPorts.put("rear2", new UsbMount("USB-MS-" + dev.deviceId, "Ratón USB", "usb-mouse"));
+                        dk.mouseUsbPort = "rear2";
+                    }
+                    state.desks.put(deskId, dk);
+                }
+            }
             for (BreakerBox box : state.breakerBoxes.values()) {
                 if (!dev.floor.equals(box.floor) || box.room == null || box.room.startsWith("IDF") || "BOX-MAIN".equals(box.boxId)) continue;
                 boolean sameSide = (dev.tx >= 16) == (box.tx >= 20);

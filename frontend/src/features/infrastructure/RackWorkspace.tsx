@@ -35,6 +35,7 @@ import { useTwoPointConnection } from './rack/useTwoPointConnection';
 interface RackWorkspaceProps {
   activeFloor: 'B1' | 'P1' | 'P2' | 'P3';
   rackId?: string;
+  currentPlayerId?: string;
   racks?: Record<string, RackModel>;
   devices: Record<string, DeviceState>;
   faceplates: Record<string, Faceplate>;
@@ -64,6 +65,7 @@ interface RackWorkspaceProps {
 export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
   activeFloor,
   rackId,
+  currentPlayerId,
   racks = {},
   devices,
   faceplates,
@@ -121,22 +123,38 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
 
   const bagDisks = useMemo(() => {
     if (!worldState) return [];
-    const inv = Object.values(worldState.playerInventories || {})[0];
+    const inv =
+      (currentPlayerId ? worldState.playerInventories?.[currentPlayerId] : undefined) ??
+      Object.values(worldState.playerInventories || {})[0];
     const serials = inv?.bagSerials || [];
     return serials
       .map((s) => worldState.assetTraces?.[s])
       .filter((t): t is AssetTrace => Boolean(t && t.slot === 'disk'));
-  }, [worldState]);
+  }, [worldState, currentPlayerId]);
 
   const { sparePatchCables, spareFiberJumpers, sparePowerCables } = useMemo(() => {
-    if (!worldState) return { sparePatchCables: 6, spareFiberJumpers: 6, sparePowerCables: 10 };
-    const inv = Object.values(worldState.playerInventories || {})[0];
+    if (!worldState) return { sparePatchCables: 0, spareFiberJumpers: 0, sparePowerCables: 0 };
+    const inv =
+      (currentPlayerId ? worldState.playerInventories?.[currentPlayerId] : undefined) ??
+      Object.values(worldState.playerInventories || {})[0];
+    const traces = worldState.assetTraces || {};
+    const serials = [...(inv?.bagSerials || []), ...(inv?.handsDeviceId ? [inv.handsDeviceId] : [])];
+    let cat6 = 0;
+    let fiber = 0;
+    let c13 = 0;
+    for (const s of serials) {
+      const t = traces[s];
+      if (!t) continue;
+      if (t.slot === 'patchCable' || t.sku === 'cable-cat6') cat6++;
+      else if (t.slot === 'fiberJumper' || t.sku === 'cable-fiber') fiber++;
+      else if (t.slot === 'powerCable' || t.sku === 'cable-c13') c13++;
+    }
     return {
-      sparePatchCables: inv?.sparePatchCables ?? 6,
-      spareFiberJumpers: inv?.spareFiberJumpers ?? 6,
-      sparePowerCables: inv?.sparePowerCables ?? 10,
+      sparePatchCables: cat6,
+      spareFiberJumpers: fiber,
+      sparePowerCables: c13,
     };
-  }, [worldState]);
+  }, [worldState, currentPlayerId]);
 
   const floorPatchPanel = useMemo(
     () =>

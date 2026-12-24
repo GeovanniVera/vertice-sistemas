@@ -38,22 +38,13 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
     private final Map<String, SessionContext> sessionContexts = new ConcurrentHashMap<>();
     private final RoomRegistry roomRegistry;
     private final GameBridge gameBridge;
-    private final OsEngine osEngine;
-    private final MonitoringEngine monitoringEngine;
-    private final NetworkEngine networkEngine;
     private final ObjectMapper objectMapper;
 
     public GameWebSocketHandler(RoomRegistry roomRegistry,
                                 GameBridge gameBridge,
-                                OsEngine osEngine,
-                                MonitoringEngine monitoringEngine,
-                                NetworkEngine networkEngine,
                                 ObjectMapper objectMapper) {
         this.roomRegistry = roomRegistry;
         this.gameBridge = gameBridge;
-        this.osEngine = osEngine;
-        this.monitoringEngine = monitoringEngine;
-        this.networkEngine = networkEngine;
         this.objectMapper = objectMapper;
     }
 
@@ -142,9 +133,8 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
 
         OsEngine.TerminalResult termRes;
         synchronized (room) {
-            termRes = osEngine.executeCommand(room.getWorldState(), deviceId, command);
+            termRes = gameBridge.executeTerminalCommand(room.getWorldState(), deviceId, command);
             if (termRes.stateChanged()) {
-                monitoringEngine.tick(room.getWorldState());
                 roomRegistry.broadcastStatePatch(room);
             }
         }
@@ -169,49 +159,11 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         GameRoom room = roomOpt.get();
         String requestId = str(msg, "requestId");
         String sourceDeviceId = str(msg, "sourceDeviceId");
-        String rawUrl = str(msg, "url").replaceFirst("^https?://", "").split("/")[0].trim().toLowerCase();
-        String targetHost = rawUrl;
-        int explicitPort = -1;
-        int colonIdx = rawUrl.lastIndexOf(':');
-        if (colonIdx > 0 && colonIdx < rawUrl.length() - 1) {
-            try {
-                int parsed = Integer.parseInt(rawUrl.substring(colonIdx + 1));
-                if (parsed > 0 && parsed <= 65535) {
-                    explicitPort = parsed;
-                    targetHost = rawUrl.substring(0, colonIdx);
-                }
-            } catch (NumberFormatException ignored) {
-                // Keep rawUrl as host if suffix is not a numeric port
-            }
-        }
+        String rawUrl = str(msg, "url");
 
         TraceResult res;
         synchronized (room) {
-            if ("compras.vertice.com".equals(targetHost) || "topologia.vertice.local".equals(targetHost)) {
-                DeviceState srcDev = room.getWorldState().devices.get(sourceDeviceId);
-                String srcIp = srcDev != null
-                        ? srcDev.interfaces.values().stream()
-                            .map(i -> i.ip)
-                            .filter(ip -> ip != null && !ip.isBlank())
-                            .findFirst().orElse(null)
-                        : null;
-                boolean inTiSubnet = srcIp != null && (srcIp.startsWith("10.0.50.") || srcIp.startsWith("10.0.100."));
-                if (!inTiSubnet) {
-                    res = new TraceResult(false, "FIREWALL_BLOCK",
-                            "Acceso denegado: solo equipos en la subred de TI (10.0.50.0/24) pueden acceder a " + targetHost + ".",
-                            null, java.util.List.of(), 0);
-                } else {
-                    int p = explicitPort > 0 ? explicitPort : ("compras.vertice.com".equals(targetHost) ? 0 : 80);
-                    res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, targetHost, p);
-                }
-            } else if ("nas.vertice.local".equals(targetHost) || "srv-backup.vertice.local".equals(targetHost)) {
-                int p = explicitPort > 0 ? explicitPort : 873;
-                res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, targetHost, p);
-            } else {
-                int p = explicitPort > 0 ? explicitPort : 80;
-                res = networkEngine.tracePacket(room.getWorldState(), sourceDeviceId, targetHost, p);
-            }
-            monitoringEngine.tick(room.getWorldState());
+            res = gameBridge.navigateUrl(room.getWorldState(), sourceDeviceId, rawUrl);
             roomRegistry.broadcastStatePatch(room);
         }
 

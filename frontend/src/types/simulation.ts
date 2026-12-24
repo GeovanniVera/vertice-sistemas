@@ -104,6 +104,7 @@ export interface DeviceState {
   throttling: boolean;
   components: Record<string, HardwareComponent>;
   internalCables?: string[];
+  requireInternalCables?: boolean;
   storageBays?: StorageBay[];
   bios: BiosState;
   interfaces: Record<string, NetInterface>;
@@ -231,7 +232,20 @@ export interface AssetTrace {
   shelfLevel?: number;
   shelfSlot?: number;
   health?: number;
+  markedForDisposal?: boolean;
   history: AssetEvent[];
+}
+
+export interface CartUnit {
+  cartId: string;
+  label: string;
+  color: string;
+  floor: 'B1' | 'P1' | 'P2' | 'P3';
+  tx: number;
+  ty: number;
+  pushedByPlayerId?: string | null;
+  serials: string[];
+  deviceIds: string[];
 }
 
 export interface PlayerInventory {
@@ -241,15 +255,12 @@ export interface PlayerInventory {
   x: number;
   y: number;
   handsDeviceId: string | null;
+  pushingCartId?: string | null;
   bagSerials: string[];
   cartSerials?: string[];
   cartDeviceIds?: string[];
   equippedAccessory?: string | null;
   accessories?: string[];
-  spareBreakers?: number;
-  sparePatchCables?: number;
-  spareFiberJumpers?: number;
-  sparePowerCables?: number;
 }
 
 export interface WorkbenchState {
@@ -297,6 +308,7 @@ export interface Faceplate {
   ty: number;
   status: FaceplateStatus;
   serial: string | null;
+  wiringStandard?: string;
   ports: Record<string, FaceplatePort>;
 }
 
@@ -354,6 +366,7 @@ export interface WorldState {
   paused: boolean;
   balanceMxn: number;
   devices: Record<string, DeviceState>;
+  carts?: Record<string, CartUnit>;
   alerts: Alert[];
   metrics: Record<string, MetricSample>;
   activeTicket: TicketState | null;
@@ -374,6 +387,25 @@ export interface WorldState {
     carryingOrderId?: string;
     targetDockSlot: number;
     targetShelfCode?: string;
+    phaseProgress: number;
+  };
+  ewasteBin?: {
+    serials: string[];
+    capacity: number;
+    triggerThreshold: number;
+    tx: number;
+    ty: number;
+  };
+  ewasteWorker?: {
+    status: 'IDLE' | 'GOING_TO_SHELF' | 'CARRYING_TO_BIN' | 'RETURNING_HOME';
+    homeX: number;
+    homeY: number;
+    carryingSerial?: string;
+    targetShelfCode?: string;
+    phaseProgress: number;
+  };
+  ewasteCollector?: {
+    status: 'IDLE' | 'ARRIVING' | 'LOADING' | 'LEAVING';
     phaseProgress: number;
   };
   assetTraces: Record<string, AssetTrace>;
@@ -399,6 +431,9 @@ export interface WorkstationDesk {
   deviceId: string | null;
   hasMonitor?: boolean;
   hasPeripherals?: boolean;
+  monitorAcConnected?: boolean;
+  keyboardUsbPort?: string | null;
+  mouseUsbPort?: string | null;
 }
 
 export type BreakerStatus = 'ON' | 'TRIPPED' | 'BURNED' | 'OFF';

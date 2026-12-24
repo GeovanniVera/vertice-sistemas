@@ -29,13 +29,13 @@ public final class PhysicalLinkService {
         NetInterface pa = da != null ? da.interfaces.get(portA) : null;
         CableKind kind = CableInventoryHelper.resolveKind(pa != null ? pa.media : null);
 
-        if (inv != null && CableInventoryHelper.available(inv, kind) <= 0) {
+        if (inv != null && CableInventoryHelper.available(state, inv, kind) <= 0) {
             return new LinkResult(false, CableInventoryHelper.missingMessage(kind));
         }
         if (!networkEngine.connectCable(state, devA, portA, devB, portB)) {
             return new LinkResult(false, "No se pudo conectar " + devA + ":" + portA + " <-> " + devB + ":" + portB);
         }
-        CableInventoryHelper.consume(inv, kind);
+        CableInventoryHelper.consume(state, inv, kind, playerName, devA + ":" + portA + " <-> " + devB + ":" + portB);
         monitoringEngine.tick(state);
         MonitoringEngine.appendEvent(state, String.format("[tick=%d] Cable conectado: %s:%s <-> %s:%s (%s).",
                 state.tickCount, devA, portA, devB, portB, playerName));
@@ -57,7 +57,7 @@ public final class PhysicalLinkService {
         if (!networkEngine.disconnectCable(state, devId, portId)) {
             return new LinkResult(false, "No había cable conectado en " + devId + ":" + portId);
         }
-        CableInventoryHelper.refund(inv, kind);
+        CableInventoryHelper.refund(state, inv, kind, playerName);
         networkEngine.tick(state);
         monitoringEngine.tick(state);
         MonitoringEngine.appendEvent(state, String.format("[tick=%d] Cable desconectado en %s:%s y guardado en mochila (%s).",
@@ -85,7 +85,7 @@ public final class PhysicalLinkService {
         }
 
         boolean alreadyPlugged = unplugOutletRef(state, rawRef);
-        if (!alreadyPlugged && !CableInventoryHelper.consume(inv, CableKind.POWER_C13)) {
+        if (!alreadyPlugged && !CableInventoryHelper.consume(state, inv, CableKind.POWER_C13, playerName, ups.upsId + ":" + outletId)) {
             return new LinkResult(false, CableInventoryHelper.missingMessage(CableKind.POWER_C13));
         }
 
@@ -118,10 +118,13 @@ public final class PhysicalLinkService {
                 }
             }
         }
+        if (prevRef == null) {
+            return new LinkResult(false, "La salida " + outletId + " de " + ups.upsId + " ya estaba libre.");
+        }
         refundIfDeviceRef(state, inv, prevRef);
         refreshAll(state, hardwareEngine, networkEngine, monitoringEngine);
         MonitoringEngine.appendEvent(state, String.format("[tick=%d] Salida %s de %s desconectada (%s) por %s.",
-                state.tickCount, outletId, ups.upsId, prevRef != null ? prevRef : "libre", playerName));
+                state.tickCount, outletId, ups.upsId, prevRef, playerName));
         return new LinkResult(true, "Salida " + outletId + " de " + ups.upsId + " desconectada.");
     }
 
@@ -144,7 +147,7 @@ public final class PhysicalLinkService {
         }
 
         boolean alreadyPlugged = unplugOutletRef(state, rawRef);
-        if (!alreadyPlugged && !CableInventoryHelper.consume(inv, CableKind.POWER_C13)) {
+        if (!alreadyPlugged && !CableInventoryHelper.consume(state, inv, CableKind.POWER_C13)) {
             return new LinkResult(false, CableInventoryHelper.missingMessage(CableKind.POWER_C13));
         }
 
@@ -174,6 +177,9 @@ public final class PhysicalLinkService {
                 }
             }
         }
+        if (prevRef == null) {
+            return new LinkResult(false, "La toma " + outletId + " de " + pdu.pduId + " ya estaba libre.");
+        }
         refundIfDeviceRef(state, inv, prevRef);
         refreshAll(state, hardwareEngine, networkEngine, monitoringEngine);
         return new LinkResult(true, "Toma " + outletId + " de " + pdu.pduId + " desconectada.");
@@ -192,7 +198,7 @@ public final class PhysicalLinkService {
 
         boolean wasPlugged = unplugOutletRef(state, rawRef);
         if (wasPlugged) {
-            CableInventoryHelper.refund(inv, CableKind.POWER_C13);
+            CableInventoryHelper.refund(state, inv, CableKind.POWER_C13);
         }
         refreshAll(state, hardwareEngine, networkEngine, monitoringEngine);
         return new LinkResult(true, "Cable AC de " + rawRef + " desconectado y guardado en mochila.");
@@ -237,7 +243,7 @@ public final class PhysicalLinkService {
     private static void refundIfDeviceRef(WorldState state, PlayerInventory inv, String prevRef) {
         String baseId = HardwareEngine.baseDeviceId(prevRef);
         if (baseId != null && state.devices.containsKey(baseId)) {
-            CableInventoryHelper.refund(inv, CableKind.POWER_C13);
+            CableInventoryHelper.refund(state, inv, CableKind.POWER_C13);
         }
     }
 

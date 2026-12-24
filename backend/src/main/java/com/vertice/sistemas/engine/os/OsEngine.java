@@ -63,7 +63,10 @@ public class OsEngine {
 
         String[] parts = trimmed.split("\\s+");
         String cmd = parts[0].toLowerCase(Locale.ROOT);
-        String currentUser = activeSessionUsers.getOrDefault(dev.deviceId, "sysadmin");
+        String defaultUser = (dev.users != null && !dev.users.isEmpty())
+                ? dev.users.stream().filter(u -> !"root".equals(u.username)).map(u -> u.username).findFirst().orElse(dev.users.get(0).username)
+                : "sysadmin";
+        String currentUser = activeSessionUsers.getOrDefault(dev.deviceId, defaultUser);
 
         return switch (cmd) {
             case "help" -> new TerminalResult(
@@ -120,8 +123,10 @@ public class OsEngine {
                 activeSessionUsers.remove(dev.deviceId);
                 NetworkEngine.appendLog(dev, "syslog",
                         String.format("[%s] systemd[1]: Clean shutdown initiated by %s.", dev.bios.systemDate, currentUser));
+                dev.powerSwitch = false;
                 dev.powered = false;
                 dev.bios.osRunning = false;
+                networkEngine.tick(state);
                 yield new TerminalResult("Apagado limpio completado en " + dev.deviceId + ".", true, null);
             }
             default -> new TerminalResult("bash: " + cmd + ": comando no permitido o no encontrado (escribe 'help')", false, null);
@@ -190,14 +195,25 @@ public class OsEngine {
             return handleIpRoute(dev);
         }
         if (parts.length >= 4 && "set".equalsIgnoreCase(parts[1])) {
-            NetInterface eth0 = dev.interfaces.get("eth0");
-            if (eth0 == null) {
-                return new TerminalResult("Error: no existe interfaz eth0.", false, null);
+            int argIdx = 2;
+            String ifaceName = "eth0";
+            if (parts.length >= 5 && dev.interfaces.containsKey(parts[2])) {
+                ifaceName = parts[2];
+                argIdx = 3;
             }
-            String[] ipSplit = parts[2].split("/", 2);
+            NetInterface eth0 = dev.interfaces.get(ifaceName);
+            if (eth0 == null && !dev.interfaces.isEmpty()) {
+                Map.Entry<String, NetInterface> first = dev.interfaces.entrySet().iterator().next();
+                ifaceName = first.getKey();
+                eth0 = first.getValue();
+            }
+            if (eth0 == null) {
+                return new TerminalResult("Error: no existe interfaz " + ifaceName + ".", false, null);
+            }
+            String[] ipSplit = parts[argIdx].split("/", 2);
             String newIp = ipSplit[0];
             if (!isValidIpv4(newIp)) {
-                return new TerminalResult("Error: IPv4 inválida '" + parts[2] + "'. Ejemplo: 10.0.10.25/24", false, null);
+                return new TerminalResult("Error: IPv4 inválida '" + parts[argIdx] + "'. Ejemplo: 10.0.10.25/24", false, null);
             }
             String newMask = eth0.subnetMask != null && isValidIpv4(eth0.subnetMask) ? eth0.subnetMask : "255.255.255.0";
             if (ipSplit.length == 2) {
@@ -211,11 +227,11 @@ public class OsEngine {
                     return new TerminalResult("Error: prefijo CIDR inválido '" + ipSplit[1] + "'.", false, null);
                 }
             }
-            String newGw = parts[3];
+            String newGw = parts[argIdx + 1];
             if (!isValidIpv4(newGw)) {
                 return new TerminalResult("Error: gateway IPv4 inválido '" + newGw + "'.", false, null);
             }
-            String newDns = parts.length >= 5 ? parts[4] : newGw;
+            String newDns = parts.length >= argIdx + 3 ? parts[argIdx + 2] : newGw;
             if (!isValidIpv4(newDns)) {
                 return new TerminalResult("Error: DNS IPv4 inválido '" + newDns + "'.", false, null);
             }
@@ -225,8 +241,8 @@ public class OsEngine {
             eth0.gateway = newGw;
             eth0.dnsServer = newDns;
             networkEngine.tick(state);
-            return new TerminalResult(String.format("eth0 configurado: ip=%s/%d (%s) gw=%s dns=%s",
-                    eth0.ip, maskToCidr(eth0.subnetMask), eth0.subnetMask, eth0.gateway, eth0.dnsServer), true, null);
+            return new TerminalResult(String.format("%s configurado: ip=%s/%d (%s) gw=%s dns=%s",
+                    ifaceName, eth0.ip, maskToCidr(eth0.subnetMask), eth0.subnetMask, eth0.gateway, eth0.dnsServer), true, null);
         }
         StringBuilder sb = new StringBuilder();
         int idx = 1;
@@ -556,6 +572,9 @@ public class OsEngine {
             }
             String domain = parts[2];
             String ip = parts[3];
+            if (!isValidIpv4(ip)) {
+                return new TerminalResult("Error: IPv4 inválida '" + ip + "'.", false, null);
+            }
             state.dnsRecords.removeIf(r -> r.domain.equalsIgnoreCase(domain));
             state.dnsRecords.add(new DnsRecord(domain, ip));
             return new TerminalResult("DNS agregado: " + domain + " -> " + ip, true, null);

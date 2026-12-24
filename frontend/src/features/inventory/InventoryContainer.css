@@ -1,0 +1,75 @@
+.inv-panel {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: rgba(11, 15, 23, 0.94);
+  border: 1.5px solid rgba(56, 189, 248, 0.28);
+  overflow: hidden;
+}
+
+.inv-panel.theme-amber {
+  border-color: rgba(250, 204, 21, 0.32);
+}
+
+.inv-panel.theme-gray {
+  border-color: rgba(148, 163, 184, 0.38);
+}
+
+.inv-panel.theme-blue {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.inv-strip {
+  background: linear-gradient(180deg, #1d242e 0%, #11161d 100%);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.inv-strip-title {
+  font: 700 0.68rem/1 monospace;
+  color: #94a3b8;
+  white-space: nowrap;
+  letter-spacing: 0.06em;
+}
+
+.inv-strip-slots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.inv-banner {
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  height: 22px;
+  font: 700 9.5px/1 monospace;
+  letter-spacing: 0.12em;
+}
+
+.inv-banner.theme-amber {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.06));
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  color: #fde68a;
+}
+
+.inv-banner.theme-gray {
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.18), rgba(148, 163, 184, 0.06));
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  color: #cbd5e1;
+}
+
+.inv-banner.theme-blue {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(56, 189, 248, 0.06));
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: #7dd3fc;
+}

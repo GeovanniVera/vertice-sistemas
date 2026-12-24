@@ -61,15 +61,18 @@ export function useGameHotkeys({
       }
 
       if (key === 'm') {
+        if (activePanel === 'BACKPACK') return;
         e.preventDefault();
         togglePanel('MAP');
       } else if (key === 'i' || key === 'b') {
         e.preventDefault();
         togglePanel('BACKPACK');
       } else if (key === 'c' || key === 't' || key === 'tab') {
+        if (activePanel === 'BACKPACK') return;
         e.preventDefault();
         togglePanel('ACCESSORIES');
       } else if (key === 'h') {
+        if (activePanel === 'BACKPACK') return;
         e.preventDefault();
         togglePanel('MANUAL');
       } else if (key === 'v' || key === 'x') {

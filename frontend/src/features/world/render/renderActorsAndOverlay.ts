@@ -13,6 +13,7 @@ import {
   WORKBENCH_NODE,
   WorldInteractionState,
 } from '../interactions';
+import type { CartUnit } from '../../../types/simulation';
 import type { ActiveOutletAnim, IncompleteDeskNode, PcGridNode, WorldAssets } from '../renderer';
 
 function drawPlayer(
@@ -27,7 +28,8 @@ function drawPlayer(
   gearMode: 'none' | 'xray' | 'builder' | 'electrician' | 'workshop',
   activeAnim: ActiveOutletAnim | null,
   assets: WorldAssets,
-  idleMs = 0
+  idleMs = 0,
+  pushingCart: CartUnit | null = null
 ): void {
   const rowByDir: Record<Direction, number> = { down: 0, left: 1, right: 2, up: 3 };
   const row = rowByDir[dir];
@@ -49,8 +51,11 @@ function drawPlayer(
   const kitCascoImg = assets.wallImgs.INGE_KIT_CASCO;
   const talleristaImg = assets.wallImgs.INGE_TALLERISTA;
   const dormirImg = assets.wallImgs.INGE_DORMIR;
+  const diablitoSheetImg = assets.wallImgs.INGE_DIABLITO;
 
-  if (!carrying && activeAnim && animImg && animImg.complete && animImg.naturalWidth > 0) {
+  if (pushingCart && diablitoSheetImg && diablitoSheetImg.complete && diablitoSheetImg.naturalWidth > 0) {
+    ctx.drawImage(diablitoSheetImg, col * SPRITE_W, row * SPRITE_H, SPRITE_W, SPRITE_H, dx, dy, drawW, drawH);
+  } else if (!carrying && activeAnim && animImg && animImg.complete && animImg.naturalWidth > 0) {
     const frameCount = activeAnim.type === 'jalar' ? 8 : 6;
     const progress = Math.min(0.999, (performance.now() - activeAnim.startTime) / activeAnim.durationMs);
     const animCol = Math.floor(progress * frameCount);
@@ -88,7 +93,23 @@ function drawPlayer(
   ctx.fillStyle = color;
   ctx.fillText(label, cx, dy - 3);
 
-  if (carrying) {
+  if (pushingCart) {
+    const cartCount = (pushingCart.serials?.length || 0) + (pushingCart.deviceIds?.length || 0);
+    const cajaImg = assets.wallImgs.CAJA_ARRIBA;
+    if (cartCount > 0 && cajaImg && cajaImg.complete && cajaImg.naturalWidth > 0) {
+      const bx = dir === 'left' ? dx + 2 : dir === 'right' ? dx + drawW - 19 : cx - 9;
+      const by = dir === 'up' ? cy - 16 : cy - 2;
+      ctx.drawImage(cajaImg, bx, by, 17, 17);
+    }
+    ctx.fillStyle = 'rgba(9,13,22,0.92)';
+    ctx.fillRect(cx - 22, dy - 26, 44, 11);
+    ctx.strokeStyle = pushingCart.color || '#38bdf8';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - 22, dy - 26, 44, 11);
+    ctx.fillStyle = pushingCart.color || '#38bdf8';
+    ctx.font = 'bold 8px monospace';
+    ctx.fillText(cartCount > 0 ? `📦 ${pushingCart.label}·${cartCount}` : `🛒 ${pushingCart.label}`, cx, dy - 18);
+  } else if (carrying) {
     ctx.fillStyle = '#b45309';
     ctx.fillRect(cx - 16, dy - 26, 32, 11);
     ctx.fillStyle = '#fef3c7';
@@ -127,10 +148,13 @@ export function renderActorsAndOverlay(
             : acc === 'casco-rayos-x' || acc === 'xray-glasses'
               ? 'xray'
               : 'none';
-    drawPlayer(ctx, rx, ry, 'down', 0, inv.playerName, '#34d399', inv.handsDeviceId, spriteMode, activeAnim, assets);
+    const pushedCart = inv.pushingCartId && state.carts ? state.carts[inv.pushingCartId] || null : null;
+    drawPlayer(ctx, rx, ry, 'down', 0, inv.playerName, '#34d399', inv.handsDeviceId, spriteMode, activeAnim, assets, 0, pushedCart);
   }
 
-  const myCarry = state.playerInventories[state.currentPlayerId]?.handsDeviceId || null;
+  const myInv = state.playerInventories[state.currentPlayerId];
+  const myCarry = myInv?.handsDeviceId || null;
+  const myPushedCart = myInv?.pushingCartId && state.carts ? state.carts[myInv.pushingCartId] || null : null;
   const mySpriteMode = state.workshopMode
     ? 'workshop'
     : state.electricianMode
@@ -152,7 +176,8 @@ export function renderActorsAndOverlay(
     mySpriteMode,
     activeAnim,
     assets,
-    idleMs
+    idleMs,
+    myPushedCart
   );
 
   const drawCableGuideLine = (anchorX: number, anchorY: number, color: string, dashed = false) => {

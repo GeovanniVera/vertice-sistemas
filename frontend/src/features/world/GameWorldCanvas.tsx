@@ -3,6 +3,7 @@ import {
   Alert,
   AssetTrace,
   BreakerBox,
+  CartUnit,
   DeviceState,
   Faceplate,
   PendingCable,
@@ -14,6 +15,7 @@ import {
   WorkbenchSlot,
   WorkbenchState,
   WorkstationDesk,
+  WorldState,
 } from '../../types/simulation';
 import { Cable, X } from 'lucide-react';
 import { HudPanel, useEscapeToClose, useGameHotkeys } from '../../hooks/useGameHotkeys';
@@ -21,8 +23,8 @@ import { GEAR_CATALOG, GearId } from '../hud/gearCatalog';
 import { GameHudOverlay } from '../hud/GameHudOverlay';
 import { ElevatorModal } from './ElevatorModal';
 import { BreakerBoxModal } from '../infrastructure/BreakerBoxModal';
-import { WarehouseModal } from '../infrastructure/WarehouseModal';
 import { WorkbenchModal } from '../infrastructure/WorkbenchModal';
+import { CartModal } from '../inventory/CartModal';
 import {
   computeCameraTransform,
   FocusMode,
@@ -66,10 +68,14 @@ interface GameWorldCanvasProps {
   upsUnits?: Record<string, UpsUnit>;
   desks?: Record<string, WorkstationDesk>;
   workbenches?: Record<string, WorkbenchSlot>;
+  carts?: Record<string, CartUnit>;
   storeOrders?: StoreOrder[];
   assetTraces: Record<string, AssetTrace>;
   playerInventories: Record<string, PlayerInventory>;
   workbench: WorkbenchState;
+  ewasteBin?: WorldState['ewasteBin'];
+  ewasteWorker?: WorldState['ewasteWorker'];
+  ewasteCollector?: WorldState['ewasteCollector'];
   currentPlayerId: string;
   pendingOutletAnim?: PendingOutletAnim | null;
   pendingCable?: PendingCable | null;
@@ -81,11 +87,10 @@ interface GameWorldCanvasProps {
   onClearUsb?: () => void;
   onOutletAnimComplete?: (slotId: string, type: OutletAnimType, extraPayload?: Record<string, unknown>) => void;
   onAction: (action: string, payload: Record<string, unknown>) => void;
-  onInspectDevice: (deviceId: string) => void;
   onOpenTerminal: (deviceId: string) => void;
+  onOpenWorkstation?: (deskId: string) => void;
   onOpenRack?: (floor: FloorId, rackId: string) => void;
   onOpenFaceplate?: (faceplateId: string) => void;
-  onOpenEmptyWall?: (tx: number, ty: number, floor: string) => void;
   hotkeysDisabled?: boolean;
   wsConnected?: boolean;
   tickCount?: number;
@@ -104,10 +109,14 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   upsUnits = {},
   desks = {},
   workbenches = {},
+  carts = {},
   storeOrders = [],
   assetTraces = {},
   playerInventories,
   workbench,
+  ewasteBin,
+  ewasteWorker,
+  ewasteCollector,
   currentPlayerId,
   pendingOutletAnim,
   pendingCable,
@@ -120,9 +129,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   onOutletAnimComplete,
   onAction,
   onOpenTerminal,
+  onOpenWorkstation,
   onOpenRack,
   onOpenFaceplate,
-  onOpenEmptyWall,
   hotkeysDisabled = false,
   wsConnected = true,
   tickCount = 0,
@@ -147,15 +156,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   const truckAnimRef = useRef<{ orderId: string; dockSlot: number; startTime: number; durationMs: number } | null>(null);
   const truckQueueRef = useRef<{ orderId: string; dockSlot: number; durationMs: number }[]>([]);
   const seenDockOrdersRef = useRef<Set<string>>(new Set());
-  const demoDockOrdersRef = useRef<import('../../types/simulation').StoreOrder[]>([]);
-  const demoShelfTracesRef = useRef<Record<string, import('../../types/simulation').AssetTrace>>({});
-  const demoWorkerRef = useRef<{
-    status: 'IDLE' | 'GOING_TO_DOCK' | 'RETURNING_TO_SHELF' | 'WALKING_HOME';
-    orderId?: string;
-    dockSlot: number;
-    targetShelfCode: string;
-    startedAt: number;
-  }>({ status: 'IDLE', dockSlot: -1, targetShelfCode: 'A2_G1', startedAt: 0 });
+  const prevTargetKeyRef = useRef<string>('');
 
   useEffect(() => {
     for (const order of storeOrders || []) {
@@ -198,6 +199,11 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   };
 
   const [activeFloor, setActiveFloor] = useState<FloorId>((myInv?.floor as FloorId) || 'P2');
+  useEffect(() => {
+    if (myInv?.floor && myInv.floor !== activeFloor) {
+      setActiveFloor(myInv.floor as FloorId);
+    }
+  }, [myInv?.floor]);
   const [activePanel, setActivePanel] = useState<HudPanel>('NONE');
   const [quickSlotItemId, setQuickSlotItemId] = useState<GearId>('xray-glasses');
   const equippedAccessory = myInv?.equippedAccessory ?? null;
@@ -219,6 +225,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   const [warehouseModalOpen, setWarehouseModalOpen] = useState(false);
   const [selectedShelfCode, setSelectedShelfCode] = useState<string | undefined>(undefined);
   const [workbenchModalOpen, setWorkbenchModalOpen] = useState(false);
+  const [cartModalId, setCartModalId] = useState<string | null>(null);
   const [electricianHint, setElectricianHint] = useState<string | null>(null);
   const [elevatorModalOpen, setElevatorModalOpen] = useState(false);
   const [elevatorDoorState, setElevatorDoorState] = useState<'closed' | 'opening' | 'open'>('closed');
@@ -231,6 +238,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       activeBreakerBoxId ||
       warehouseModalOpen ||
       workbenchModalOpen ||
+      cartModalId ||
       elevatorModalOpen
   );
   const modalOpenRef = useRef(anyModalOpen);
@@ -288,6 +296,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         activeBreakerBoxId ||
         warehouseModalOpen ||
         workbenchModalOpen ||
+        cartModalId ||
         elevatorModalOpen
     ),
   });
@@ -322,6 +331,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     upsUnits,
     desks,
     workbenches,
+    carts,
     storeOrders,
     assetTraces,
     playerInventories,
@@ -338,9 +348,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     onOutletAnimComplete,
     onAction,
     onOpenTerminal,
+    onOpenWorkstation,
     onOpenRack,
     onOpenFaceplate,
-    onOpenEmptyWall,
     onPlayStepAnim,
     onStartCable,
     onCancelCable,
@@ -350,9 +360,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     onOutletAnimComplete,
     onAction,
     onOpenTerminal,
+    onOpenWorkstation,
     onOpenRack,
     onOpenFaceplate,
-    onOpenEmptyWall,
     onPlayStepAnim,
     onStartCable,
     onCancelCable,
@@ -367,11 +377,18 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
     const p = posRef.current;
     const current = stateRef.current;
     const hit = findBestInteractable(p.x, p.y, p.dir, current.interactionState);
-    if (!hit) return;
+    if (!hit) {
+      const invNow = current.interactionState.playerInventories[current.interactionState.currentPlayerId];
+      if (invNow?.pushingCartId) {
+        setCartModalId(invNow.pushingCartId);
+      }
+      return;
+    }
 
     executeInteraction(hit, current.interactionState, {
       onAction: current.onAction,
       onOpenTerminal: current.onOpenTerminal,
+      onOpenWorkstation: current.onOpenWorkstation,
       onOpenRack: current.onOpenRack,
       onOpenFaceplate: current.onOpenFaceplate,
       onPlayStepAnim: current.onPlayStepAnim,
@@ -383,6 +400,7 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         setWarehouseModalOpen(true);
       },
       onOpenWorkbench: () => setWorkbenchModalOpen(true),
+      onOpenCart: (id) => setCartModalId(id),
       onOpenElevator: () => {
         setElevatorDoorState('opening');
         setTimeout(() => setElevatorDoorState('open'), 180);
@@ -428,6 +446,8 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         INGE_TALLERISTA: loadImg('/sprites/player/inge_tallerista_sheet.png'),
         INGE_CONSTRUCCION: loadImg('/sprites/player/inge_construccion_hoja_320x480.png'),
         INGE_KIT_CASCO: loadImg('/sprites/player/inge_kit_casco_hoja_320x480.png'),
+        INGE_DIABLITO: loadImg('/sprites/player/inge_diablito_sheet.png'),
+        DIABLITO_IMG: loadImg('/sprites/infrastructure/diablito_suelto.png'),
         UPS_SHEET: loadImg('/sprites/infrastructure/ups_hoja_896x128.png'),
         WAREHOUSE_IMG: loadImg('/maps/objects/warehouse-shelf.png'),
         WORKBENCH_IMG: loadImg('/maps/objects/workbench.png'),
@@ -470,6 +490,25 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       } else if (k === 'e') {
         e.preventDefault();
         triggerInteractRef.current();
+      } else if (k === 'r') {
+        e.preventDefault();
+        const current = stateRef.current;
+        const ws = current.interactionState;
+        const inv = ws.playerInventories[ws.currentPlayerId];
+        const p = posRef.current;
+        if (inv?.pushingCartId) {
+          current.onAction('DROP_CART', {
+            floor: ws.activeFloor,
+            tx: Math.floor(p.x),
+            ty: Math.floor(p.y),
+          });
+        } else {
+          current.onAction('GRAB_CART', {
+            floor: ws.activeFloor,
+            tx: Math.floor(p.x),
+            ty: Math.floor(p.y),
+          });
+        }
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -539,6 +578,8 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
             floor: worldState.activeFloor,
             x: (p.x / COLS) * 100,
             y: (p.y / getFloorRows(worldState.activeFloor)) * 100,
+            tx: Math.floor(p.x),
+            ty: Math.floor(p.y),
           });
         }
       } else {
@@ -546,7 +587,11 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       }
 
       const target = findBestInteractable(p.x, p.y, p.dir, worldState);
-      setNearbyTarget(target);
+      const targetKey = target ? `${target.kind}:${target.label}` : '';
+      if (targetKey !== prevTargetKeyRef.current) {
+        prevTargetKeyRef.current = targetKey;
+        setNearbyTarget(target);
+      }
 
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
@@ -580,108 +625,16 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
           }
         }
 
-        // Client-side demo Almacenista auto-pickup when >= 3 simulated dock orders accumulate and truck queue is clear
-        const dw = demoWorkerRef.current;
         const now = performance.now();
-        const queueBusy = Boolean(activeTruck) || truckQueueRef.current.length > 0;
-        if (dw.status === 'IDLE' && !queueBusy && demoDockOrdersRef.current.length >= 3) {
-          const next = demoDockOrdersRef.current[0];
-          const allTraces = { ...worldState.assetTraces, ...demoShelfTracesRef.current };
-          let freeCode = 'A2_G1';
-          for (let g = 1; g <= 15; g++) {
-            const code = `A2_G${g}`;
-            const count = Object.values(allTraces).filter((a) => a.status === 'EN_ALMACEN' && a.shelfCode === code).length;
-            if (count < 12) { freeCode = code; break; }
-          }
-          dw.status = 'GOING_TO_DOCK';
-          dw.orderId = next.orderId;
-          dw.dockSlot = next.dockSlot ?? 13;
-          dw.targetShelfCode = freeCode;
-          dw.startedAt = now;
-        } else if (dw.status === 'GOING_TO_DOCK' && now - dw.startedAt >= 4800) {
-          demoDockOrdersRef.current = demoDockOrdersRef.current.filter((o) => o.orderId !== dw.orderId);
-          dw.status = 'RETURNING_TO_SHELF';
-          dw.startedAt = now;
-        } else if (dw.status === 'RETURNING_TO_SHELF' && now - dw.startedAt >= 4800) {
-          const code = dw.targetShelfCode;
-          const allTraces = { ...worldState.assetTraces, ...demoShelfTracesRef.current };
-          const existingCount = Object.values(allTraces).filter((a) => a.status === 'EN_ALMACEN' && a.shelfCode === code).length;
-          const level = Math.min(4, Math.floor(existingCount / 3) + 1);
-          const slot = (existingCount % 3) + 1;
-          const serial = `DEMO-${dw.orderId || Date.now()}`;
-          demoShelfTracesRef.current[serial] = {
-            serial,
-            sku: 'demo-hw',
-            name: `Pedido ${dw.orderId} (Demo)`,
-            slot: 'part',
-            capacityValue: 1,
-            orderId: dw.orderId || 'DEMO',
-            status: 'EN_ALMACEN',
-            currentLocation: `Almacén B1 · ${code} (R${level}·C${slot})`,
-            shelfCode: code,
-            shelfLevel: level,
-            shelfSlot: slot,
-            history: [],
-          };
-          dw.status = 'WALKING_HOME';
-          dw.orderId = undefined;
-          dw.dockSlot = -1;
-          dw.startedAt = now;
-        } else if (dw.status === 'WALKING_HOME' && now - dw.startedAt >= 2400) {
-          if (demoDockOrdersRef.current.length > 0) {
-            const next = demoDockOrdersRef.current[0];
-            const allTraces = { ...worldState.assetTraces, ...demoShelfTracesRef.current };
-            let freeCode = 'A2_G1';
-            for (let g = 1; g <= 15; g++) {
-              const code = `A2_G${g}`;
-              const count = Object.values(allTraces).filter((a) => a.status === 'EN_ALMACEN' && a.shelfCode === code).length;
-              if (count < 12) { freeCode = code; break; }
-            }
-            dw.status = 'GOING_TO_DOCK';
-            dw.orderId = next.orderId;
-            dw.dockSlot = next.dockSlot ?? 13;
-            dw.targetShelfCode = freeCode;
-            dw.startedAt = now;
-          } else {
-            dw.status = 'IDLE';
-            dw.orderId = undefined;
-            dw.dockSlot = -1;
-          }
-        }
-
-        const phaseMs = dw.status === 'WALKING_HOME' ? 2400 : 4800;
-        const effectiveWorker =
-          worldState.warehouseWorker && worldState.warehouseWorker.status !== 'IDLE'
-            ? worldState.warehouseWorker
-            : dw.status !== 'IDLE'
-              ? {
-                  status: dw.status,
-                  homeX: 20,
-                  homeY: 18,
-                  tx: 20,
-                  ty: 18,
-                  carryingOrderId: dw.orderId,
-                  targetDockSlot: dw.dockSlot,
-                  targetShelfCode: dw.targetShelfCode,
-                  phaseProgress: Math.min(100, Math.round(((now - dw.startedAt) / phaseMs) * 100)),
-                }
-              : worldState.warehouseWorker;
-
         const queuedOrderIds = new Set(truckQueueRef.current.map((q) => q.orderId));
-        const visibleStoreOrders = (
-          demoDockOrdersRef.current.length > 0
-            ? [...(worldState.storeOrders || []), ...demoDockOrdersRef.current]
-            : worldState.storeOrders || []
-        ).filter((o) => !queuedOrderIds.has(o.orderId));
+        const visibleStoreOrders = (worldState.storeOrders || []).filter((o) => !queuedOrderIds.has(o.orderId));
 
         const effectiveState: WorldInteractionState = {
           ...worldState,
           storeOrders: visibleStoreOrders,
-          assetTraces:
-            Object.keys(demoShelfTracesRef.current).length > 0
-              ? { ...worldState.assetTraces, ...demoShelfTracesRef.current }
-              : worldState.assetTraces,
-          warehouseWorker: effectiveWorker,
+          ewasteBin,
+          ewasteWorker,
+          ewasteCollector,
         };
 
         renderWorldCanvas({
@@ -718,6 +671,8 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       floor: targetFloor,
       x: (1.5 / COLS) * 100,
       y: (elevSpawnY / getFloorRows(targetFloor)) * 100,
+      tx: 1,
+      ty: 10,
     });
     setElevatorModalOpen(false);
     setTimeout(() => setElevatorDoorState('closed'), 220);
@@ -755,6 +710,26 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         onSelectUsb={onSelectUsb}
         activeTicket={activeTicket}
         alerts={alerts}
+        pushingCart={myInv?.pushingCartId && carts ? carts[myInv.pushingCartId] || null : null}
+        nearbyCart={
+          !myInv?.pushingCartId && carts
+            ? Object.values(carts).find(
+                (c) =>
+                  c.floor === activeFloor &&
+                  !c.pushedByPlayerId &&
+                  Math.hypot(c.tx + 0.5 - posRef.current.x, c.ty + 0.5 - posRef.current.y) <= 3.0
+              ) || null
+            : null
+        }
+        onToggleCart={() => {
+          const p = posRef.current;
+          if (myInv?.pushingCartId) {
+            onAction('DROP_CART', { floor: activeFloor, tx: Math.floor(p.x), ty: Math.floor(p.y) });
+          } else {
+            onAction('GRAB_CART', { floor: activeFloor, tx: Math.floor(p.x), ty: Math.floor(p.y) });
+          }
+        }}
+        onAction={onAction}
       >
         <div className="gameboy-viewport" style={{ background: '#0d100f', width: '100%', height: '100%' }}>
           <canvas
@@ -868,64 +843,6 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
           </div>
         )}
 
-        {activeFloor === 'B1' && (
-          <button
-            className="btn-small mm-mono"
-            onClick={() => {
-              const allOrders = [...(storeOrders || []), ...demoDockOrdersRef.current];
-              const occupied = new Set(
-                allOrders
-                  .filter((o) => o.status === 'ENTREGADO_ANDEN')
-                  .map((o) => o.dockSlot ?? 13)
-              );
-              let slot = -1;
-              for (let s = 13; s >= 0; s--) {
-                if (!occupied.has(s)) {
-                  slot = s;
-                  break;
-                }
-              }
-              if (slot === -1) {
-                demoDockOrdersRef.current = [];
-                slot = 13;
-              }
-              const demoId = `DEMO-${String(slot + 1).padStart(2, '0')}`;
-              demoDockOrdersRef.current.push({
-                orderId: demoId,
-                status: 'ENTREGADO_ANDEN',
-                createdAtTick: 0,
-                deliverAtTick: 0,
-                totalMxn: 0,
-                dockSlot: slot,
-                deliveryLocation: `Andén B1 · Slot ${slot + 1}`,
-              });
-              const nextAnim = {
-                orderId: demoId,
-                dockSlot: slot,
-                durationMs: 14500,
-              };
-              if (!truckAnimRef.current) {
-                truckAnimRef.current = { ...nextAnim, startTime: performance.now() };
-              } else {
-                truckQueueRef.current.push(nextAnim);
-              }
-            }}
-            style={{
-              position: 'absolute',
-              top: 48,
-              right: 16,
-              zIndex: 12,
-              background: 'rgba(15, 23, 42, 0.92)',
-              border: '1px solid #f59e0b',
-              color: '#fde68a',
-              padding: '5px 10px',
-              fontSize: '0.75rem',
-            }}
-          >
-            🚚 Simular Entrega (Andén B1)
-          </button>
-        )}
-
         </div>
       </GameHudOverlay>
 
@@ -955,17 +872,21 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         <BreakerBoxModal
           box={breakerBoxes[activeBreakerBoxId]}
           inventory={myInv}
+          assetTraces={assetTraces}
           onAction={onAction}
           onClose={() => setActiveBreakerBoxId(null)}
         />
       )}
 
       {warehouseModalOpen && (
-        <WarehouseModal
-          orders={storeOrders}
+        <CartModal
+          cartId={Object.keys(carts)[0] || 'CART-01'}
+          carts={carts}
+          devices={devices}
           assetTraces={assetTraces}
           inventory={myInv}
-          initialShelfCode={selectedShelfCode}
+          shelfCode={selectedShelfCode || 'A2_G1'}
+          ewasteBin={ewasteBin}
           onAction={onAction}
           onClose={() => setWarehouseModalOpen(false)}
         />
@@ -977,8 +898,21 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
           devices={devices}
           assetTraces={assetTraces}
           inventory={myInv}
+          carts={carts}
           onAction={onAction}
           onClose={() => setWorkbenchModalOpen(false)}
+        />
+      )}
+
+      {cartModalId && carts[cartModalId] && (
+        <CartModal
+          cartId={cartModalId}
+          carts={carts}
+          devices={devices}
+          assetTraces={assetTraces}
+          inventory={myInv}
+          onAction={onAction}
+          onClose={() => setCartModalId(null)}
         />
       )}
 

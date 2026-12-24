@@ -186,6 +186,32 @@
   border-color: rgba(250, 204, 21, 0.32);
 }
 
+.vhud-drawer.cart {
+  border-color: rgba(148, 163, 184, 0.38);
+}
+
+.vhud-cart-top {
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.18), rgba(148, 163, 184, 0.06));
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  height: 22px;
+  font: 700 9.5px/1 monospace;
+  color: #cbd5e1;
+  letter-spacing: 0.12em;
+}
+
+.vhud-cart-matrix {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  min-height: 0;
+}
+
 .vhud-tab-statusbar {
   padding: 7px 14px;
   background: rgba(6, 9, 14, 0.92);
@@ -479,7 +505,7 @@
 
 .vhud-x-slot {
   border-radius: 8px;
-  border: 1px solid var(--vh-line);
+  border: 1px solid rgba(148, 163, 184, 0.28);
   background: #0b0f16;
   color: var(--vh-ink);
   padding: 6px 4px;
@@ -491,12 +517,18 @@
   gap: 4px;
   font: 500 9px/1.15 monospace;
   cursor: pointer;
+  min-width: 0;
+  min-height: 0;
 }
 
-.vhud-x-slot:hover,
+.vhud-x-slot:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
 .vhud-x-slot.cursor {
-  border-color: var(--vh-accent);
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+  border: 2px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.3), inset 0 0 16px rgba(56, 189, 248, 0.12);
 }
 
 .vhud-x-slot.equipped {
@@ -507,14 +539,50 @@
 
 .vhud-x-slot.empty {
   border-style: dashed;
-  border-color: rgba(148, 163, 184, 0.14);
-  color: #334155;
+  border-color: rgba(148, 163, 184, 0.18);
+  color: #475569;
   cursor: default;
 }
 
 .vhud-x-slot.empty.cursor {
-  border-color: rgba(56, 189, 248, 0.45);
-  box-shadow: none;
+  border-style: solid;
+  border: 2px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  color: #7dd3fc;
+}
+
+.inv-panel.large .vhud-x-slot {
+  padding: 10px 8px;
+  gap: 8px;
+  font-size: clamp(10.5px, 1vw, 13px);
+  font-weight: 600;
+}
+
+.inv-panel.large .vhud-x-slot img,
+.inv-panel.large .vhud-x-slot svg {
+  width: clamp(34px, 4vw, 60px) !important;
+  height: clamp(34px, 4vw, 60px) !important;
+  object-fit: contain;
+}
+
+.inv-panel.large .vhud-x-slot span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vhud-x-slot.empty.ready {
+  border-color: rgba(250, 204, 21, 0.45);
+  color: rgba(250, 204, 21, 0.7);
+  cursor: pointer;
+}
+
+.vhud-x-slot.empty.ready:hover {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.1);
+  color: #fef08a;
 }
 
 .vhud-android-nav {

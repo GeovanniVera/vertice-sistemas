@@ -62,6 +62,7 @@ interface DesktopOsModalProps {
   onExecuteCommand: (deviceId: string, command: string) => void;
   lastTermOutput: { deviceId: string; output: string; seq: number } | null;
   embeddedMonitorOnly?: boolean;
+  monitorAcConnected?: boolean;
   onOpenHardwareBios: () => void;
   onClose: () => void;
 }
@@ -99,6 +100,7 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
   onExecuteCommand,
   lastTermOutput,
   embeddedMonitorOnly = false,
+  monitorAcConnected = true,
   onClose,
 }) => {
   useEscapeToClose(() => {
@@ -183,7 +185,7 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
     }
   };
 
-  const [towerTab, setTowerTab] = useState<'front' | 'rear'>(() => {
+  const [towerTab, setTowerTab] = useState<'front' | 'rear' | 'both'>(() => {
     const hasDanglingEth0 =
       device.type === 'pc' &&
       Boolean(device.interfaces?.eth0?.cableAttached) &&
@@ -325,13 +327,9 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
     const connectedFp = findConnectedFp();
     if (connectedFp) {
       onAction('UNPLUG_PC_ETHERNET', { deviceId: device.deviceId, portId: iface.portId });
-      onStartCable?.({
-        fromKind: 'faceplate_port',
-        faceplateId: connectedFp.faceplateId,
-        portId: connectedFp.portId,
-        label: `${connectedFp.label}:${connectedFp.portId}`,
-        mode: 'disconnecting',
-      });
+      if (pendingCable?.fromKind === 'faceplate_port' && pendingCable.faceplateId === connectedFp.faceplateId) {
+        onClearCable?.();
+      }
     } else if (iface.cableAttached) {
       onAction('UNPLUG_PC_ETHERNET', { deviceId: device.deviceId, portId: iface.portId });
       if (pendingCable?.fromKind === 'pc' && pendingCable.deviceId === device.deviceId) {
@@ -472,7 +470,7 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
   };
 
   const renderMonitorContent = () => {
-    if (!hasPower) return <div className="vos-screen is-off" data-power-state="no-power" />;
+    if (!hasPower || !monitorAcConnected) return <div className="vos-screen is-off" data-power-state="no-power" />;
 
     const gpuDead = Boolean(device.components?.gpu && device.components.gpu.health <= 0);
     if (!isPoweredOn) {

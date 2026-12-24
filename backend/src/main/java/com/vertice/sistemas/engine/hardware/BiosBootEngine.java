@@ -38,11 +38,34 @@ public class BiosBootEngine {
             return "OK";
         }
 
-        // 1. Validate critical hardware: CPU, RAM, Disk
+        // 1. Validate critical hardware: Motherboard, CPU, RAM, Disk
+        if (dev.requireInternalCables) {
+            HardwareComponent mobo = dev.components.get("motherboard");
+            if (mobo == null || mobo.health <= 0) {
+                dev.bios.postStatus = "NO_MOTHERBOARD";
+                dev.bios.osRunning = false;
+                return "NO_MOTHERBOARD";
+            }
+            if (dev.internalCables == null || !dev.internalCables.contains("atx24")) {
+                dev.bios.postStatus = "POWER_OFF";
+                dev.bios.osRunning = false;
+                return "POWER_OFF";
+            }
+        }
         HardwareComponent cpu = dev.components.get("cpu");
-        HardwareComponent ram = dev.components.get("ram");
-        HardwareComponent disk = dev.components.get("disk");
-        if (cpu == null || cpu.health <= 0 || ram == null || ram.health <= 0 || disk == null || disk.health <= 0) {
+        if (cpu == null || cpu.health <= 0) {
+            dev.bios.postStatus = "NO_CPU";
+            dev.bios.osRunning = false;
+            return "NO_CPU";
+        }
+        boolean hasHealthyRam = dev.components.values().stream()
+                .anyMatch(c -> c != null && c.slot != null && c.slot.startsWith("ram") && c.health > 0);
+        if (!hasHealthyRam) {
+            dev.bios.postStatus = "NO_RAM";
+            dev.bios.osRunning = false;
+            return "NO_RAM";
+        }
+        if (!hasUsableBootDisk(dev)) {
             dev.bios.postStatus = "NO_DISK";
             dev.bios.osRunning = false;
             return "NO_DISK";
@@ -97,9 +120,8 @@ public class BiosBootEngine {
         if (dev.bios.usbInserted == null || dev.bios.usbInserted.isBlank()) {
             return "ERROR: No hay memoria USB con ISO conectada.";
         }
-        HardwareComponent disk = dev.components.get("disk");
-        if (disk == null || disk.health <= 0) {
-            return "ERROR: No hay disco saludable para instalar el sistema operativo (NO_DISK).";
+        if (!hasUsableBootDisk(dev)) {
+            return "ERROR: No hay disco saludable y conectado para instalar el sistema operativo (NO_DISK).";
         }
 
         String newMode = dev.bios.usbInserted.contains("server") ? "server" : "desktop";
@@ -151,5 +173,26 @@ public class BiosBootEngine {
 
         networkEngine.tick(state);
         return "OK";
+    }
+
+    private boolean hasUsableBootDisk(DeviceState dev) {
+        if (dev.components == null) return false;
+        HardwareComponent nvme = dev.components.get("ssd_nvme");
+        if (nvme != null && nvme.health > 0) return true;
+        HardwareComponent disk1 = dev.components.get("disk");
+        if (disk1 != null && disk1.health > 0) {
+            if (!dev.requireInternalCables
+                    || (dev.internalCables != null && dev.internalCables.contains("sata") && dev.internalCables.contains("pwrDisk"))) {
+                return true;
+            }
+        }
+        HardwareComponent disk2 = dev.components.get("disk2");
+        if (disk2 != null && disk2.health > 0) {
+            if (!dev.requireInternalCables
+                    || (dev.internalCables != null && dev.internalCables.contains("sata2") && dev.internalCables.contains("pwrDisk2"))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

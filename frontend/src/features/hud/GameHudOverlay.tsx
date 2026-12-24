@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Backpack, Hand, Tablet, Users } from 'lucide-react';
+import { Backpack, Hand, ShoppingCart, Tablet, Users } from 'lucide-react';
 import {
   Alert,
   AssetTrace,
   BreakerBox,
+  CartUnit,
   DeviceState,
   Faceplate,
   PendingCable,
@@ -14,7 +15,7 @@ import {
 } from '../../types/simulation';
 import { HudPanel } from '../../hooks/useGameHotkeys';
 import { GEAR_CATALOG, GearId } from './gearCatalog';
-import { BackpackDrawer } from './BackpackDrawer';
+import { PlayerInventoryModal } from '../inventory/PlayerInventoryModal';
 import { TabletAppId, TabletDrawer } from './TabletDrawer';
 import { GamePauseMenu } from './GamePauseMenu';
 import './GameHud.css';
@@ -49,6 +50,10 @@ interface GameHudOverlayProps {
   onSelectUsb?: (usb: PendingUsb | null) => void;
   activeTicket?: TicketState | null;
   alerts?: Alert[];
+  pushingCart?: CartUnit | null;
+  nearbyCart?: CartUnit | null;
+  onToggleCart?: () => void;
+  onAction: (action: string, payload: Record<string, unknown>) => void;
   children: React.ReactNode;
 }
 
@@ -78,7 +83,6 @@ export const GameHudOverlay: React.FC<GameHudOverlayProps> = React.memo(({
   activeFloor,
   quickSlotItemId,
   quickEquipActive,
-  onSelectQuickSlot,
   onToggleQuickEquip,
   inventory,
   devices,
@@ -89,9 +93,12 @@ export const GameHudOverlay: React.FC<GameHudOverlayProps> = React.memo(({
   assetTraces,
   pendingCable,
   pendingUsb,
-  onSelectUsb,
   activeTicket,
   alerts,
+  pushingCart = null,
+  nearbyCart = null,
+  onToggleCart,
+  onAction,
   children,
 }) => {
   const [tabletUnlocked, setTabletUnlocked] = useState(false);
@@ -126,7 +133,7 @@ export const GameHudOverlay: React.FC<GameHudOverlayProps> = React.memo(({
       </div>
 
       <div className="vhud-hint">
-        WASD / Flechas · Shift Correr · I Mochila · M Mapa · V {quickGear.name.split(' ')[0]} · T Tablet · Esc Menú
+        WASD / Flechas · Shift Correr · I Mochila · R Diablito · M Mapa · V {quickGear.name.split(' ')[0]} · T Tablet · Esc Menú
       </div>
 
       {/* Top Right Corner HUD */}
@@ -147,6 +154,24 @@ export const GameHudOverlay: React.FC<GameHudOverlayProps> = React.memo(({
 
       {/* Bottom Center Action Dock */}
       <nav className="vhud-dock" aria-label="Acciones rápidas">
+        <button
+          type="button"
+          className={`vhud-dock-btn${pushingCart ? ' active' : ''}`}
+          disabled={!pushingCart && !nearbyCart}
+          onClick={onToggleCart}
+          title={
+            pushingCart
+              ? `Soltar Diablito ${pushingCart.label} [R]`
+              : nearbyCart
+                ? `Tomar Diablito ${nearbyCart.label} [R]`
+                : 'Acércate a un Diablito para tomarlo [R]'
+          }
+          style={pushingCart ? { borderColor: pushingCart.color, color: pushingCart.color } : undefined}
+        >
+          <ShoppingCart size={14} />
+          <span>{pushingCart ? `Soltar ${pushingCart.label}` : nearbyCart ? `Tomar ${nearbyCart.label}` : 'Diablito'}</span>
+          <span className="vhud-kbd">R</span>
+        </button>
         <button
           type="button"
           className={`vhud-dock-btn${packOpen ? ' active' : ''}`}
@@ -204,16 +229,13 @@ export const GameHudOverlay: React.FC<GameHudOverlayProps> = React.memo(({
         onClose={() => setActivePanel('NONE')}
       />
 
-      <BackpackDrawer
+      <PlayerInventoryModal
         open={packOpen}
-        quickSlotItemId={quickSlotItemId}
-        quickEquipActive={quickEquipActive}
         inventory={inventory}
+        devices={devices}
         assetTraces={assetTraces}
-        pendingUsb={pendingUsb}
-        onSelectQuickSlot={onSelectQuickSlot}
-        onToggleQuickEquip={onToggleQuickEquip}
-        onSelectUsb={onSelectUsb}
+        onAction={onAction}
+        onClose={() => setActivePanel('NONE')}
       />
 
       <GamePauseMenu

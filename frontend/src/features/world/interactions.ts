@@ -1,6 +1,7 @@
 import {
   AssetTrace,
   BreakerBox,
+  CartUnit,
   DeviceState,
   Faceplate,
   PendingCable,
@@ -114,6 +115,7 @@ export type InteractTarget =
   | { kind: 'dock_slot'; orderId: string; dockSlot: number; label: string }
   | { kind: 'workbench'; label: string }
   | { kind: 'workbench_place'; tx: number; ty: number; warehouse: string; label: string }
+  | { kind: 'cart'; cartId: string; label: string }
   | { kind: 'elevator'; label: string }
   | { kind: 'loseta_place'; tx: number; ty: number; department: string; label: string };
 
@@ -125,9 +127,13 @@ export interface WorldInteractionState {
   upsUnits: Record<string, UpsUnit>;
   desks: Record<string, WorkstationDesk>;
   workbenches?: Record<string, WorkbenchSlot>;
+  carts?: Record<string, CartUnit>;
   storeOrders?: StoreOrder[];
   assetTraces: Record<string, AssetTrace>;
   warehouseWorker?: WorldState['warehouseWorker'];
+  ewasteBin?: WorldState['ewasteBin'];
+  ewasteWorker?: WorldState['ewasteWorker'];
+  ewasteCollector?: WorldState['ewasteCollector'];
   playerInventories: Record<string, PlayerInventory>;
   currentPlayerId: string;
   placementMode: boolean;
@@ -139,15 +145,16 @@ export interface WorldInteractionState {
 
 export function resolveSpawnPos(inv?: PlayerInventory): { x: number; y: number } {
   if (!inv) return { x: 19.5, y: 10.0 };
+  const floor = (inv.floor as FloorId) || 'B1';
+  const grid = FLOOR_GRIDS[floor] || FLOOR_GRIDS.B1;
   const sx = Math.max(1.5, Math.min(COLS - 1.5, (inv.x / 100) * COLS));
   const sy = Math.max(1.5, Math.min(ROWS - 1.5, (inv.y / 100) * ROWS));
   const col = Math.floor(sx);
   const row = Math.floor(sy);
-  const tile = FLOOR_GRIDS.B1[row]?.[col] ?? 1;
+  const tile = grid[row]?.[col] ?? 1;
   const blocked =
     tile === 1 ||
-    tile === 2 ||
-    (col === RACK_NODE.tx && row === RACK_NODE.ty) ||
+    (floor === 'B1' && col === RACK_NODE.tx && row === RACK_NODE.ty) ||
     PC_NODES.some((pc) => col === pc.tx && row === pc.ty);
   return blocked ? { x: 19.5, y: 10.0 } : { x: sx, y: sy };
 }
@@ -221,10 +228,11 @@ export function isTileBlocked(nx: number, ny: number, state: WorldInteractionSta
   const row = Math.floor(ny);
   const grid = FLOOR_GRIDS[state.activeFloor];
   const tile = grid[row]?.[col] ?? 1;
-  if (tile === 1 || tile === 2) return true;
+  if (tile === 1) return true;
   if (state.activeFloor === 'B1' && col === RACK_NODE.tx && row === RACK_NODE.ty) return true;
   if (state.activeFloor !== 'B1' && IDF_RACKS.some((ir) => col === ir.tx && row === ir.ty)) return true;
   if (state.activeFloor === 'B1' && col === WAREHOUSE_NODE.tx && row === WAREHOUSE_NODE.ty) return true;
+  if (state.activeFloor === 'B1' && WAREHOUSE_SHELVES.some((s) => col === s.tx && row === s.ty)) return true;
   const benches = Object.values(state.workbenches || {}).filter((b) => b.floor === state.activeFloor);
   if (benches.length > 0) {
     if (benches.some((b) => b.tx === col && b.ty === row)) return true;
@@ -252,24 +260,6 @@ export function findBestInteractable(
   const pcList = getPcNodesForFloor(state.devices, state.desks, state.activeFloor);
   const incompleteDesks = getIncompleteDesksForFloor(state.desks, state.activeFloor);
 
-  if (state.placementMode) {
-    const aimed = getAimedTile(px, py, dir);
-    const dept = isDepartmentFloor(state.activeFloor, aimed.tx, aimed.ty);
-    const validTile =
-      isGridStationSlot(state.activeFloor, aimed.tx, aimed.ty) &&
-      !pcList.some((pc) => pc.tx === aimed.tx && pc.ty === aimed.ty) &&
-      !incompleteDesks.some((dk) => dk.tx === aimed.tx && dk.ty === aimed.ty);
-    if (dept && validTile) {
-      return {
-        kind: 'loseta_place',
-        tx: aimed.tx,
-        ty: aimed.ty,
-        department: dept,
-        label: `[E] Colocar Mesa en ${dept} (${aimed.tx},${aimed.ty})`,
-      };
-    }
-  }
-
   let best: { target: InteractTarget; score: number } | null = null;
   const consider = (cx: number, cy: number, target: InteractTarget) => {
     const d = Math.hypot(px - cx, py - cy);
@@ -283,6 +273,24 @@ export function findBestInteractable(
       best = { target, score };
     }
   };
+
+  if (state.placementMode) {
+    const aimed = getAimedTile(px, py, dir);
+    const dept = isDepartmentFloor(state.activeFloor, aimed.tx, aimed.ty);
+    const validTile =
+      isGridStationSlot(state.activeFloor, aimed.tx, aimed.ty) &&
+      !pcList.some((pc) => pc.tx === aimed.tx && pc.ty === aimed.ty) &&
+      !incompleteDesks.some((dk) => dk.tx === aimed.tx && dk.ty === aimed.ty);
+    if (dept && validTile) {
+      consider(aimed.tx + 0.5, aimed.ty + 0.5, {
+        kind: 'loseta_place',
+        tx: aimed.tx,
+        ty: aimed.ty,
+        department: dept,
+        label: `[E] Colocar Mesa en ${dept} (${aimed.tx},${aimed.ty})`,
+      });
+    }
+  }
 
   for (const pc of pcList) {
     consider(pc.tx + 0.5, pc.ty + 0.5, {
@@ -362,9 +370,11 @@ export function findBestInteractable(
     const isInstalled = fp.status === 'INSTALLED';
     let label = '';
     if (isInstalled) {
-      label = state.showConduitLayer || state.pendingCable
-        ? `[E] Faceplate ${fp.label} (${occ}/6)`
-        : `[E] ${fp.label} (Requiere Lentes [1]+[V])`;
+      label = state.placementMode
+        ? `[E] Desmontar Faceplate ${fp.label} (${occ}/6)`
+        : state.showConduitLayer || state.pendingCable
+          ? `[E] Faceplate ${fp.label} (${occ}/6)`
+          : `[E] ${fp.label} (Requiere Lentes [1]+[V])`;
     } else if (!state.placementMode) {
       label = `[E] ${fp.label} (Requiere Casco Obra [2]+[V])`;
     } else if (fp.status === 'EMPTY_WALL') {
@@ -400,22 +410,11 @@ export function findBestInteractable(
     if (!dk.hasMonitor) missing.push('Monitor');
     if (!dk.hasPeripherals) missing.push('Periféricos');
 
-    let label = dk.deviceId
-      ? `[E] Entrar en ${dk.deviceId} (Falta: ${missing.join(', ')})`
-      : dk.hasMonitor
-        ? '[E] Desmontar Monitor'
-        : dk.hasPeripherals
-          ? '[E] Desmontar Periféricos'
-          : state.placementMode
-            ? '[E] Desmontar Mesa vacía'
-            : `[E] Estación (Falta: ${missing.join(', ')})`;
-    if (carryId && carryTrace?.slot === 'monitor' && !dk.hasMonitor) {
-      label = '[E] Colocar Monitor en mesa';
-    } else if (carryId && carryTrace?.slot !== 'monitor' && !dk.deviceId && state.devices[carryId]?.type === 'pc') {
-      label = `[E] Colocar ${carryId} en mesa`;
-    } else if (hasBagPeripherals && !dk.hasPeripherals) {
-      label = '[E] Colocar Teclado + Mouse';
-    }
+    const label = state.placementMode && !dk.deviceId && !dk.hasMonitor && !dk.hasPeripherals
+      ? '[E] Desmontar Mesa vacía'
+      : dk.deviceId
+        ? `[E] Abrir Estación ${dk.deviceId} (Falta: ${missing.join(', ')})`
+        : `[E] Abrir Mesa de Trabajo (Falta: ${missing.join(', ')})`;
 
     consider(dk.tx + 0.5, dk.ty + 0.5, {
       kind: 'desk',
@@ -435,6 +434,15 @@ export function findBestInteractable(
     });
   }
 
+  for (const cart of Object.values(state.carts || {})) {
+    if (cart.floor !== state.activeFloor || cart.pushedByPlayerId) continue;
+    consider(cart.tx + 0.5, cart.ty + 0.5, {
+      kind: 'cart',
+      cartId: cart.cartId,
+      label: `[E] Abrir Diablito ${cart.label} · [R] Tomar`,
+    });
+  }
+
   const elevY = 10.0;
   consider(0.5, elevY, {
     kind: 'elevator',
@@ -447,6 +455,7 @@ export function findBestInteractable(
 export interface InteractionHandlers {
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onOpenTerminal: (deviceId: string) => void;
+  onOpenWorkstation?: (deskId: string) => void;
   onOpenRack?: (floor: FloorId, rackId: string) => void;
   onOpenFaceplate?: (faceplateId: string) => void;
   onPlayStepAnim?: (faceplateId: string, type: 'cortar' | 'jalar' | 'instalar', extraPayload?: Record<string, unknown>) => void;
@@ -455,6 +464,7 @@ export interface InteractionHandlers {
   onOpenBreakerBox: (boxId: string) => void;
   onOpenWarehouse: (shelfCode?: string) => void;
   onOpenWorkbench: () => void;
+  onOpenCart?: (cartId: string) => void;
   onOpenElevator: () => void;
   onShowHint: (message: string) => void;
 }
@@ -464,6 +474,10 @@ export function executeInteraction(
   state: WorldInteractionState,
   handlers: InteractionHandlers
 ): void {
+  if (hit.kind === 'cart') {
+    handlers.onOpenCart?.(hit.cartId);
+    return;
+  }
   if (hit.kind === 'pc') {
     handlers.onOpenTerminal(hit.deviceId);
     return;
@@ -480,8 +494,8 @@ export function executeInteraction(
     const fp = state.faceplates?.[hit.faceplateId];
     const isInstalled = fp?.status === 'INSTALLED';
     if (isInstalled) {
-      if (!state.showConduitLayer && !state.pendingCable) {
-        handlers.onShowHint('Equipa [1] Lentes de Diagnóstico ([V]) para conectar cables Ethernet.');
+      if (!state.showConduitLayer && !state.pendingCable && !state.placementMode) {
+        handlers.onShowHint('Equipa [1] Lentes de Diagnóstico ([V]) para cables o [2] Casco de Obra para desmontar.');
         return;
       }
       handlers.onOpenFaceplate?.(hit.faceplateId);
@@ -492,6 +506,29 @@ export function executeInteraction(
       return;
     }
     if (!fp) return;
+    const invNow = state.playerInventories[state.currentPlayerId];
+    const hasFaceplate = Boolean(
+      (invNow?.handsDeviceId &&
+        (state.assetTraces?.[invNow.handsDeviceId]?.slot === 'furniture_faceplate' ||
+          state.assetTraces?.[invNow.handsDeviceId]?.sku === 'faceplate-6p')) ||
+        invNow?.bagSerials?.some((s) => {
+          const t = state.assetTraces?.[s];
+          return t?.slot === 'furniture_faceplate' || t?.sku === 'faceplate-6p';
+        })
+    );
+    const hasCat6 =
+      Boolean(
+        invNow?.bagSerials?.some((s) => {
+          const t = state.assetTraces?.[s];
+          return t?.slot === 'patchCable' || t?.sku === 'cable-cat6';
+        })
+      ) ||
+      Boolean(
+        invNow?.handsDeviceId &&
+          (state.assetTraces?.[invNow.handsDeviceId]?.slot === 'patchCable' ||
+            state.assetTraces?.[invNow.handsDeviceId]?.sku === 'cable-cat6')
+      );
+
     if (fp.status === 'EMPTY_WALL') {
       handlers.onPlayStepAnim?.(fp.faceplateId, 'cortar');
       return;
@@ -507,12 +544,31 @@ export function executeInteraction(
           handlers.onShowHint('Saca el cable en una pared de salida del IDF/MDF (o viceversa).');
           return;
         }
+        if (!hasCat6) {
+          handlers.onShowHint('Falta en inventario: Cable UTP Cat6 (Mochila o Manos).');
+          return;
+        }
         handlers.onAction('CONNECT_WALL_TRUNK', {
           fromFaceplateId: srcFp.faceplateId,
           toFaceplateId: fp.faceplateId,
         });
         handlers.onClearCable?.();
         handlers.onPlayStepAnim?.(fp.faceplateId, 'jalar', { skipAdvance: true });
+        return;
+      }
+      if (!hasCat6) {
+        handlers.onShowHint('Falta en inventario: Cable UTP Cat6 (Mochila o Manos) para tender el enlace.');
+        return;
+      }
+      const hasOpenCounterpart = Object.values(state.faceplates || {}).some(
+        (other) =>
+          other.faceplateId !== fp.faceplateId &&
+          other.role !== fp.role &&
+          (!other.floor || !fp.floor || other.floor === fp.floor) &&
+          other.status === 'CUT_OPEN'
+      );
+      if (!hasOpenCounterpart) {
+        handlers.onShowHint('Abre primero el muro de salida/entrada (IDF/MDF ↔ Departamento) antes de tender el cable.');
         return;
       }
       handlers.onStartCable?.({
@@ -522,8 +578,12 @@ export function executeInteraction(
       });
       return;
     }
-    // CABLE_PULLED or PUNCH_DOWN -> punch down & install directly
-    handlers.onPlayStepAnim?.(fp.faceplateId, 'instalar', { targetStatus: 'INSTALLED' });
+    // CABLE_PULLED or PUNCH_DOWN -> open punch-down minigame modal
+    if (!hasFaceplate) {
+      handlers.onShowHint('Falta en inventario: Faceplate RJ45 (Mochila o Manos).');
+      return;
+    }
+    handlers.onOpenFaceplate?.(fp.faceplateId);
     return;
   }
   if (hit.kind === 'breaker') {
@@ -536,27 +596,16 @@ export function executeInteraction(
   }
   if (hit.kind === 'desk') {
     const dk = state.desks?.[hit.deskId];
-    const invNow = state.playerInventories[state.currentPlayerId];
-    const carryId = invNow?.handsDeviceId || null;
-    const carryTrace = carryId ? state.assetTraces?.[carryId] : null;
-    const hasPeriphs = Boolean(
-      invNow?.bagSerials?.some((s) => state.assetTraces?.[s]?.slot === 'peripherals')
-    );
-
-    if (dk && carryId && carryTrace?.slot === 'monitor' && !dk.hasMonitor) {
-      handlers.onAction('PLACE_MONITOR_ON_DESK', { deskId: hit.deskId });
-    } else if (dk && carryId && carryTrace?.slot !== 'monitor' && !dk.deviceId && state.devices[carryId]?.type === 'pc') {
-      handlers.onAction('PLACE_PC_ON_DESK', { deskId: hit.deskId });
-    } else if (dk && hasPeriphs && !dk.hasPeripherals) {
-      handlers.onAction('PLACE_PERIPHERALS_ON_DESK', { deskId: hit.deskId });
-    } else if (dk && dk.deviceId) {
-      handlers.onOpenTerminal(dk.deviceId);
-    } else if (dk && dk.hasMonitor && !carryId) {
-      handlers.onAction('UNMOUNT_DESK_EXTRAS', { deskId: dk.deskId, part: 'monitor' });
-    } else if (dk && dk.hasPeripherals) {
-      handlers.onAction('UNMOUNT_DESK_EXTRAS', { deskId: dk.deskId, part: 'peripherals' });
-    } else if (state.placementMode && dk && !dk.deviceId && !dk.hasMonitor && !dk.hasPeripherals) {
+    if (state.placementMode && dk && !dk.deviceId && !dk.hasMonitor && !dk.hasPeripherals) {
       handlers.onAction('REMOVE_DESK', { deskId: dk.deskId });
+      return;
+    }
+    if (dk && handlers.onOpenWorkstation) {
+      handlers.onOpenWorkstation(hit.deskId);
+      return;
+    }
+    if (dk && dk.deviceId) {
+      handlers.onOpenTerminal(dk.deviceId);
     } else {
       const missing: string[] = [];
       if (!dk?.deviceId) missing.push('PC armada (Manos)');

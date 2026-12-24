@@ -3,6 +3,7 @@ import { AssetTrace, CatalogItem, Faceplate, LockInfo, PendingCable, PendingUsb,
 import { DeviceInspectorModal } from '../features/infrastructure/DeviceInspectorModal';
 import { GameWorldCanvas, OutletAnimType, PendingOutletAnim } from '../features/world/GameWorldCanvas';
 import { DesktopOsModal, NavResult } from '../features/os/DesktopOsModal';
+import { WorkstationModal } from '../features/os/WorkstationModal';
 import { RackWorkspace } from '../features/infrastructure/RackWorkspace';
 import { FaceplateModal } from '../features/infrastructure/FaceplateModal';
 import { LoginScreen, GameUser } from '../features/auth/LoginScreen';
@@ -35,6 +36,7 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [powerToast, setPowerToast] = useState<string | null>(null);
   const [osModalDeviceId, setOsModalDeviceId] = useState<string | null>(null);
+  const [workstationDeskId, setWorkstationDeskId] = useState<string | null>(null);
   const [inspectedDeviceId, setInspectedDeviceId] = useState<string | null>(null);
   const [rackModalOpen, setRackModalOpen] = useState(false);
   const [rackModalFloor, setRackModalFloor] = useState<'B1' | 'P1' | 'P2' | 'P3'>('B1');
@@ -289,10 +291,14 @@ export const App: React.FC = () => {
           upsUnits={worldState.upsUnits || EMPTY_UPS_UNITS}
           desks={worldState.desks || EMPTY_DESKS}
           workbenches={worldState.workbenches}
+          carts={worldState.carts}
           storeOrders={worldState.storeOrders || EMPTY_ORDERS}
           assetTraces={worldState.assetTraces || EMPTY_TRACES}
           playerInventories={worldState.playerInventories || EMPTY_INVENTORIES}
           workbench={worldState.workbench || EMPTY_WORKBENCH}
+          ewasteBin={worldState.ewasteBin}
+          ewasteWorker={worldState.ewasteWorker}
+          ewasteCollector={worldState.ewasteCollector}
           currentPlayerId={playerId}
           pendingOutletAnim={pendingOutletAnim}
           pendingCable={pendingCable}
@@ -325,21 +331,27 @@ export const App: React.FC = () => {
             });
           }}
           onAction={sendAction}
-          onInspectDevice={(devId) => {
-            const d = worldState.devices[devId];
-            setLoginStatus(null);
-            setNavResult(null);
-            setLastTermOutput(null);
-            if (d && d.osMode === 'firmware') setInspectedDeviceId(devId);
-            else setOsModalDeviceId(devId);
-          }}
           onOpenTerminal={(devId) => {
             const d = worldState.devices[devId];
             setLoginStatus(null);
             setNavResult(null);
             setLastTermOutput(null);
-            if (d && d.osMode === 'firmware') setInspectedDeviceId(devId);
-            else setOsModalDeviceId(devId);
+            const desk = Object.values(worldState.desks || {}).find((dk) => dk.deviceId === devId);
+            if (desk) {
+              setWorkstationDeskId(desk.deskId);
+            } else if (d && d.type === 'pc') {
+              setWorkstationDeskId(`VIRTUAL-${devId}`);
+            } else if (d && d.osMode === 'firmware') {
+              setInspectedDeviceId(devId);
+            } else {
+              setOsModalDeviceId(devId);
+            }
+          }}
+          onOpenWorkstation={(deskId) => {
+            setLoginStatus(null);
+            setNavResult(null);
+            setLastTermOutput(null);
+            setWorkstationDeskId(deskId);
           }}
           onOpenRack={(floor, rackId) => {
             setRackModalFloor(floor);
@@ -358,19 +370,84 @@ export const App: React.FC = () => {
             setEmptyWallTarget(null);
             setFaceplateModalId(fpId);
           }}
-          onOpenEmptyWall={(tx, ty, floor) => {
-            setFaceplateModalId(null);
-            setEmptyWallTarget({ tx, ty, floor });
-          }}
           hotkeysDisabled={
             rackModalOpen ||
             Boolean(osModalDeviceId) ||
+            Boolean(workstationDeskId) ||
             Boolean(inspectedDeviceId) ||
             Boolean(faceplateModalId) ||
             Boolean(emptyWallTarget)
           }
         />
       </main>
+
+      {workstationDeskId && (() => {
+        const desk = worldState.desks?.[workstationDeskId] ?? (() => {
+          if (!workstationDeskId.startsWith('VIRTUAL-')) return null;
+          const devId = workstationDeskId.slice('VIRTUAL-'.length);
+          const dev = worldState.devices[devId];
+          if (!dev) return null;
+          return {
+            deskId: workstationDeskId,
+            floor: dev.floor,
+            department: dev.department,
+            tx: dev.tx ?? 0,
+            ty: dev.ty ?? 0,
+            deviceId: devId,
+            hasMonitor: true,
+            hasPeripherals: true,
+            monitorAcConnected: true,
+            keyboardUsbPort: 'rear1',
+            mouseUsbPort: 'rear2',
+          } as WorkstationDesk;
+        })();
+        if (!desk) return null;
+        return (
+          <WorkstationModal
+            key={workstationDeskId}
+            playerId={playerId}
+            desk={desk}
+            worldState={worldState}
+            catalog={catalog}
+            navResult={navResult}
+            loginStatus={loginStatus}
+            pendingCable={pendingCable}
+            pendingUsb={pendingUsb}
+            sparePatchCables={(() => {
+              const myInv = worldState.playerInventories?.[playerId];
+              const bagCat6 = (myInv?.bagSerials || []).filter((s) => {
+                const t = worldState.assetTraces?.[s];
+                return t?.slot === 'patchCable' || t?.sku === 'cable-cat6';
+              }).length;
+              const handsCat6 =
+                myInv?.handsDeviceId &&
+                (worldState.assetTraces?.[myInv.handsDeviceId]?.slot === 'patchCable' ||
+                  worldState.assetTraces?.[myInv.handsDeviceId]?.sku === 'cable-cat6')
+                  ? 1
+                  : 0;
+              return bagCat6 + handsCat6;
+            })()}
+            lastTermOutput={lastTermOutput}
+            onStartCable={(c) => setPendingCable(c)}
+            onClearCable={() => setPendingCable(null)}
+            onSelectUsb={(u) => setPendingUsb(u)}
+            onClearUsb={() => setPendingUsb(null)}
+            onNavigate={sendNavigate}
+            onAction={sendAction}
+            onExecuteCommand={sendTerminalCommand}
+            onOpenHardwareBios={(devId) => {
+              setInspectedDeviceId(devId);
+              setWorkstationDeskId(null);
+            }}
+            onClose={() => {
+              setWorkstationDeskId(null);
+              setLoginStatus(null);
+              setNavResult(null);
+              setLastTermOutput(null);
+            }}
+          />
+        );
+      })()}
 
       {osModalDeviceId && worldState.devices[osModalDeviceId] && (
         <DesktopOsModal
@@ -382,7 +459,20 @@ export const App: React.FC = () => {
           loginStatus={loginStatus}
           pendingCable={pendingCable}
           pendingUsb={pendingUsb}
-          sparePatchCables={worldState.playerInventories?.[playerId]?.sparePatchCables ?? 0}
+          sparePatchCables={(() => {
+            const myInv = worldState.playerInventories?.[playerId];
+            const bagCat6 = (myInv?.bagSerials || []).filter((s) => {
+              const t = worldState.assetTraces?.[s];
+              return t?.slot === 'patchCable' || t?.sku === 'cable-cat6';
+            }).length;
+            const handsCat6 =
+              myInv?.handsDeviceId &&
+              (worldState.assetTraces?.[myInv.handsDeviceId]?.slot === 'patchCable' ||
+                worldState.assetTraces?.[myInv.handsDeviceId]?.sku === 'cable-cat6')
+                ? 1
+                : 0;
+            return bagCat6 + handsCat6;
+          })()}
           onStartCable={(c) => setPendingCable(c)}
           onClearCable={() => setPendingCable(null)}
           onSelectUsb={(u) => setPendingUsb(u)}
@@ -406,6 +496,7 @@ export const App: React.FC = () => {
 
       {inspectedDeviceId && worldState.devices[inspectedDeviceId] && (
         <DeviceInspectorModal
+          key={inspectedDeviceId}
           device={worldState.devices[inspectedDeviceId]}
           lockedByOther={Boolean(
             locks[inspectedDeviceId] && locks[inspectedDeviceId].playerId !== playerId
@@ -419,6 +510,7 @@ export const App: React.FC = () => {
         <RackWorkspace
           activeFloor={rackModalFloor}
           rackId={rackModalRackId}
+          currentPlayerId={playerId}
           racks={worldState.racks || {}}
           devices={worldState.devices}
           faceplates={worldState.faceplates || {}}
@@ -478,7 +570,20 @@ export const App: React.FC = () => {
             faceplates={worldState.faceplates || {}}
             devices={worldState.devices}
             pendingCable={pendingCable}
-            sparePatchCables={worldState.playerInventories?.[playerId]?.sparePatchCables ?? 0}
+            sparePatchCables={(() => {
+              const myInv = worldState.playerInventories?.[playerId];
+              const bagCat6 = (myInv?.bagSerials || []).filter((s) => {
+                const t = worldState.assetTraces?.[s];
+                return t?.slot === 'patchCable' || t?.sku === 'cable-cat6';
+              }).length;
+              const handsCat6 =
+                myInv?.handsDeviceId &&
+                (worldState.assetTraces?.[myInv.handsDeviceId]?.slot === 'patchCable' ||
+                  worldState.assetTraces?.[myInv.handsDeviceId]?.sku === 'cable-cat6')
+                  ? 1
+                  : 0;
+              return bagCat6 + handsCat6;
+            })()}
             onStartCable={(c) => setPendingCable(c)}
             onClearCable={() => setPendingCable(null)}
             onPlayStepAnim={(fpId, type: OutletAnimType, extraPayload?: Record<string, unknown>) => {

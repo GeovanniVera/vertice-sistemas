@@ -1,5 +1,6 @@
 package com.vertice.sistemas.engine.network;
 
+import com.vertice.sistemas.model.DeviceModel.ArpEntry;
 import com.vertice.sistemas.model.DeviceModel.DeviceState;
 import com.vertice.sistemas.model.DeviceModel.FirewallRule;
 import com.vertice.sistemas.model.DeviceModel.L1LinkPath;
@@ -13,6 +14,7 @@ import com.vertice.sistemas.model.port.DomainEventSink;
 import com.vertice.sistemas.model.port.L1TopologyQuery;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 /**
@@ -60,6 +62,7 @@ public class L2L3Engine {
         List<L1LinkPath> activeLinks = l1TopologyQuery.getActiveLinks(state);
         switchingEngine.recomputeStp(state, activeLinks);
         switchingEngine.pruneStaleMacEntries(state);
+        pruneStaleArpEntries(state);
     }
 
     /**
@@ -79,6 +82,7 @@ public class L2L3Engine {
         List<L1LinkPath> activeLinks = l1TopologyQuery.getActiveLinks(state);
         switchingEngine.recomputeStp(state, activeLinks);
         switchingEngine.pruneStaleMacEntries(state);
+        pruneStaleArpEntries(state);
 
         if (hasDuplicateMac(state, srcIface.mac)) {
             return new TraceResult(false, "MAC_CONFLICT",
@@ -140,6 +144,10 @@ public class L2L3Engine {
             if (hops.isEmpty()) {
                 return new TraceResult(false, "NO_LINK", "Enlace L1/L2 interrumpido o VLAN incompatible entre " + sourceDeviceId + " y " + dst.deviceId + ".", targetIp, List.of(sourceDeviceId), 0);
             }
+            if (dstIface != null) {
+                learnArp(src, targetIp, dstIface.mac, srcIface.portId, state.tickCount);
+                learnArp(dst, srcIface.ip, srcIface.mac, dstIface.portId, state.tickCount);
+            }
             return evaluateDestination(state, srcIface, targetIp, dst, hops, port);
         }
 
@@ -148,20 +156,38 @@ public class L2L3Engine {
             return new TraceResult(false, "NO_ROUTE", "Falta gateway en " + sourceDeviceId + " para alcanzar " + targetIp, targetIp, List.of(sourceDeviceId), 0);
         }
         DeviceState gw = findDeviceByIp(state, srcIface.gateway);
-        if (gw == null || !"router".equalsIgnoreCase(gw.type)
+        NetInterface gwInIface = findInterfaceByIp(gw, srcIface.gateway);
+        if (gw == null || gwInIface == null || !"router".equalsIgnoreCase(gw.type)
                 || !powerQuery.isDevicePowered(state, gw.deviceId)
                 || !sameSubnet(srcIface.ip, srcIface.gateway, srcIface.subnetMask)) {
             return new TraceResult(false, "NO_ROUTE", "Gateway " + srcIface.gateway + " inválido o inalcanzable desde " + sourceDeviceId, targetIp, List.of(sourceDeviceId), 0);
+        }
+        if ("LOGICAL_VLAN".equals(gwInIface.media) && gwInIface.vlanId > 0 && gwInIface.vlanId != srcVlan) {
+            return new TraceResult(false, "NO_ROUTE", "Subinterfaz " + gwInIface.portId + " del router en VLAN " + gwInIface.vlanId + " no coincide con VLAN " + srcVlan + ".", targetIp, List.of(sourceDeviceId), 0);
         }
         List<String> toGw = switchingEngine.findL2Path(state, activeLinks, sourceDeviceId, gw.deviceId, srcVlan, srcIface.mac);
         if (toGw.isEmpty()) {
             return new TraceResult(false, "NO_ROUTE", "Gateway " + srcIface.gateway + " inválido o inalcanzable desde " + sourceDeviceId, targetIp, List.of(sourceDeviceId), 0);
         }
         int dstVlan = resolveEffectiveVlan(state, activeLinks, dst.deviceId, dstIface);
+        NetInterface gwOutIface = findSubnetInterface(gw, targetIp, dstIface != null ? dstIface.subnetMask : null);
+        if (gwOutIface != null && "LOGICAL_VLAN".equals(gwOutIface.media) && gwOutIface.vlanId > 0 && gwOutIface.vlanId != dstVlan) {
+            return new TraceResult(false, "NO_ROUTE", "Subinterfaz " + gwOutIface.portId + " del router en VLAN " + gwOutIface.vlanId + " no coincide con VLAN " + dstVlan + ".", targetIp, toGw, 0);
+        }
         List<String> fromGw = switchingEngine.findL2Path(state, activeLinks, gw.deviceId, dst.deviceId, dstVlan, null);
         if (fromGw.isEmpty()) {
             return new TraceResult(false, "NO_LINK", "Enlace físico interrumpido entre " + sourceDeviceId + " y " + dst.deviceId + ".", targetIp, toGw, 0);
         }
+
+        // Dynamic ARP population across source -> router -> destination
+        learnArp(src, srcIface.gateway, gwInIface.mac, srcIface.portId, state.tickCount);
+        learnArp(gw, srcIface.ip, srcIface.mac, gwInIface.portId, state.tickCount);
+        if (dstIface != null) {
+            NetInterface outIf = gwOutIface != null ? gwOutIface : gwInIface;
+            learnArp(gw, targetIp, dstIface.mac, outIf.portId, state.tickCount);
+            learnArp(dst, outIf.ip != null ? outIf.ip : srcIface.gateway, outIf.mac, dstIface.portId, state.tickCount);
+        }
+
         List<String> combinedHops = new ArrayList<>(toGw);
         for (int i = 1; i < fromGw.size(); i++) {
             combinedHops.add(fromGw.get(i));
@@ -189,6 +215,48 @@ public class L2L3Engine {
         List<String> combined = new ArrayList<>(toGw);
         for (int i = 1; i < fromGw.size(); i++) combined.add(fromGw.get(i));
         return combined;
+    }
+
+    private void pruneStaleArpEntries(WorldState state) {
+        if (state == null || state.devices == null) return;
+        for (DeviceState dev : state.devices.values()) {
+            if (dev.arpTable == null || dev.arpTable.isEmpty()) continue;
+            if (!powerQuery.isDevicePowered(state, dev.deviceId)) {
+                dev.arpTable.clear();
+                continue;
+            }
+            dev.arpTable.entrySet().removeIf(entry -> {
+                ArpEntry arp = entry.getValue();
+                NetInterface iface = arp != null && dev.interfaces != null ? dev.interfaces.get(arp.iface) : null;
+                return iface == null || !iface.linkUp || !iface.adminUp;
+            });
+        }
+    }
+
+    private void learnArp(DeviceState dev, String ip, String mac, String ifaceId, long tick) {
+        if (dev == null || ip == null || ip.isBlank() || mac == null || mac.isBlank() || ifaceId == null) return;
+        if (dev.arpTable == null) {
+            dev.arpTable = new LinkedHashMap<>();
+        }
+        dev.arpTable.put(ip, new ArpEntry(ip, mac, ifaceId, tick));
+    }
+
+    NetInterface findSubnetInterface(DeviceState dev, String ip, String fallbackMask) {
+        if (dev == null || dev.interfaces == null || ip == null) return null;
+        NetInterface best = null;
+        int bestPrefix = -1;
+        for (NetInterface iface : dev.interfaces.values()) {
+            if (iface.ip == null || iface.ip.isBlank()) continue;
+            String mask = isIpv4(iface.subnetMask) ? iface.subnetMask : fallbackMask;
+            if (sameSubnet(iface.ip, ip, mask)) {
+                int prefix = isIpv4(mask) ? Long.bitCount(ipv4ToLong(mask)) : 24;
+                if (prefix > bestPrefix) {
+                    bestPrefix = prefix;
+                    best = iface;
+                }
+            }
+        }
+        return best;
     }
 
     /**

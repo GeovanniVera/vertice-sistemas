@@ -35,7 +35,7 @@ public class OsBiosActionHandler implements DomainActionHandler {
             "SERVER_BAY_ACTION", "SET_AC_RECOVERY", "INSTALL_OS",
             "CONNECT_CABLE", "DISCONNECT_CABLE",
             "UNPLUG_PC_ETHERNET", "PLUG_PC_CABLE_FROM_BAG", "RETURN_PENDING_CABLE_TO_BAG", "TOGGLE_SFP_MODULE",
-            "SET_SWITCHPORT_CONFIG", "CLEAR_MAC_TABLE",
+            "SET_SWITCHPORT_CONFIG", "CLEAR_MAC_TABLE", "CLEAR_ARP_TABLE",
             "RUN_BACKUP", "RESTORE_SNAPSHOT", "INJECT_FAULT"
     );
 
@@ -114,6 +114,7 @@ public class OsBiosActionHandler implements DomainActionHandler {
             case "TOGGLE_SFP_MODULE" -> handleToggleSfpModule(ctx);
             case "SET_SWITCHPORT_CONFIG" -> handleSetSwitchportConfig(ctx);
             case "CLEAR_MAC_TABLE" -> handleClearMacTable(ctx);
+            case "CLEAR_ARP_TABLE" -> handleClearArpTable(ctx);
             case "RUN_BACKUP" -> handleRunBackup(ctx);
             case "RESTORE_SNAPSHOT" -> handleRestoreSnapshot(ctx);
             case "INJECT_FAULT" -> injectFault(ctx.state(), ctx.str("faultType"));
@@ -950,6 +951,20 @@ public class OsBiosActionHandler implements DomainActionHandler {
             dev.macTable.clear();
         }
         return new ActionResult(true, "Tabla MAC de " + deviceId + " limpiada.", action);
+    }
+
+    private ActionResult handleClearArpTable(ActionContext ctx) {
+        WorldState state = ctx.state();
+        String action = ctx.action();
+        String deviceId = ctx.str("deviceId");
+        DeviceState dev = state.devices.get(deviceId);
+        if (dev == null) {
+            return new ActionResult(false, "Dispositivo no encontrado: " + deviceId, action);
+        }
+        if (dev.arpTable != null) {
+            dev.arpTable.clear();
+        }
+        return new ActionResult(true, "Tabla ARP de " + deviceId + " limpiada.", action);
     }
 
     private ActionResult handleRunBackup(ActionContext ctx) {

@@ -222,4 +222,88 @@ class L2L3EnginePureTest {
         assertTrue(res.success(), "Host untagged should inherit switch ACCESS VLAN 10");
         assertTrue(sw.macTable.containsKey("10:02:00:00:00:00:A1"));
     }
+
+    @Test
+    void slash27SubnetsRouteViaRouter06PopulateArpAndPruneOnLinkDown() {
+        L2L3Engine engine = createEngine(new ArrayList<>());
+        WorldState state = new WorldState();
+        state.tickCount = 42;
+
+        // PC-A: 10.0.10.2/27 gw 10.0.10.1 (VLAN 10)
+        DeviceState pcA = active("PC-A", "pc");
+        NetInterface ethA = accessPort("eth0", "02:00:00:00:00:10", "10.0.10.2", 1);
+        ethA.subnetMask = "255.255.255.224";
+        ethA.gateway = "10.0.10.1";
+        pcA.interfaces.put("eth0", ethA);
+
+        // PC-B: 10.0.10.34/27 gw 10.0.10.33 (VLAN 20)
+        DeviceState pcB = active("PC-B", "pc");
+        NetInterface ethB = accessPort("eth0", "02:00:00:00:00:20", "10.0.10.34", 1);
+        ethB.subnetMask = "255.255.255.224";
+        ethB.gateway = "10.0.10.33";
+        pcB.interfaces.put("eth0", ethB);
+
+        DeviceState sw = active("SW-CORE", "switch");
+        sw.interfaces.put("p1", accessPort("p1", "02:1A:00:00:00:01", null, 10));
+        sw.interfaces.put("p2", accessPort("p2", "02:1A:00:00:00:02", null, 20));
+        sw.interfaces.put("p1-gw", trunkPort("p1-gw", "02:1A:00:00:00:03", "10,20"));
+
+        DeviceState router = active("ROUTER-06", "router");
+        router.interfaces.put("eth0", trunkPort("eth0", "02:00:00:00:06:00", "10,20"));
+        NetInterface vlan10 = new NetInterface("vlan10", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:10", "10.0.10.1", null, null);
+        vlan10.subnetMask = "255.255.255.224";
+        vlan10.vlanId = 10;
+        vlan10.linkUp = true;
+        NetInterface vlan20 = new NetInterface("vlan20", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:20", "10.0.10.33", null, null);
+        vlan20.subnetMask = "255.255.255.224";
+        vlan20.vlanId = 20;
+        vlan20.linkUp = true;
+        router.interfaces.put("vlan10", vlan10);
+        router.interfaces.put("vlan20", vlan20);
+
+        state.devices.put(pcA.deviceId, pcA);
+        state.devices.put(pcB.deviceId, pcB);
+        state.devices.put(sw.deviceId, sw);
+        state.devices.put(router.deviceId, router);
+
+        state.l1Links.add(new L1LinkPath("l1", "PC-A", "eth0", "SW-CORE", "p1", "COPPER_RJ45", "LINK_UP", List.of("PC-A:eth0", "SW-CORE:p1"), null, ""));
+        state.l1Links.add(new L1LinkPath("l2", "PC-B", "eth0", "SW-CORE", "p2", "COPPER_RJ45", "LINK_UP", List.of("PC-B:eth0", "SW-CORE:p2"), null, ""));
+        state.l1Links.add(new L1LinkPath("l3", "SW-CORE", "p1-gw", "ROUTER-06", "eth0", "COPPER_RJ45", "LINK_UP", List.of("SW-CORE:p1-gw", "ROUTER-06:eth0"), null, ""));
+
+        TraceResult res = engine.tracePacket(state, "PC-A", "10.0.10.34", 0);
+        assertTrue(res.success(), "Cross-/27 routing via ROUTER-06 should succeed: " + res.message());
+
+        // ARP populated dynamically on source, router, and destination
+        assertEquals("02:00:00:00:06:10", pcA.arpTable.get("10.0.10.1").mac);
+        assertEquals(42L, pcA.arpTable.get("10.0.10.1").lastSeenTick);
+        assertEquals("02:00:00:00:00:10", router.arpTable.get("10.0.10.2").mac);
+        assertEquals("02:00:00:00:00:20", router.arpTable.get("10.0.10.34").mac);
+        assertEquals("02:00:00:00:06:20", pcB.arpTable.get("10.0.10.33").mac);
+
+        // Drop PC-A link -> recomputeStp prunes stale ARP entry on PC-A
+        ethA.linkUp = false;
+        engine.recomputeStp(state);
+        assertTrue(pcA.arpTable.isEmpty());
+    }
+
+    @Test
+    void findSubnetInterfacePrefersLongestPrefixMatch27Over24() {
+        L2L3Engine engine = createEngine(new ArrayList<>());
+        DeviceState router = active("ROUTER-06", "router");
+
+        NetInterface broad24 = new NetInterface("vlan10", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:10", "10.0.10.1", null, null);
+        broad24.subnetMask = "255.255.255.0";
+        broad24.vlanId = 10;
+
+        NetInterface specific27 = new NetInterface("vlan20", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:20", "10.0.10.33", null, null);
+        specific27.subnetMask = "255.255.255.224";
+        specific27.vlanId = 20;
+
+        router.interfaces.put("vlan10", broad24);
+        router.interfaces.put("vlan20", specific27);
+
+        NetInterface chosen = engine.findSubnetInterface(router, "10.0.10.34", "255.255.255.0");
+        assertNotNull(chosen);
+        assertEquals("vlan20", chosen.portId);
+    }
 }

@@ -121,6 +121,8 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
         selectedPort={selectedPort}
         registerPortRef={registerPortRef}
         onSelectPort={onSelectPort}
+        onAction={onAction}
+        onOpenConsole={onOpenConsole}
         onUnmount={() => onAction('UNMOUNT_DEVICE', { deviceId: dev.deviceId })}
       />
     );

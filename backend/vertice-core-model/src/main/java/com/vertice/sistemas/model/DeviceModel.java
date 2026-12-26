@@ -508,6 +508,8 @@ public class DeviceModel {
         public Map<String, ServiceState> services = new LinkedHashMap<>();
         public List<FirewallRule> firewallRules = new ArrayList<>();
         public Map<String, MacEntry> macTable = new LinkedHashMap<>();
+        public Map<String, ArpEntry> arpTable = new LinkedHashMap<>();
+        public List<RouteEntry> routingTable = new ArrayList<>();
         public Map<String, List<String>> logs = new LinkedHashMap<>();
         public Map<String, String> vfsFiles = new LinkedHashMap<>();
         public List<String> cronJobs = new ArrayList<>();
@@ -531,6 +533,8 @@ public class DeviceModel {
         public int accessVlan = 1;
         public String allowedVlans = "1";        // comma-separated VLAN IDs for TRUNK
         public String stpState = "FORWARDING";   // FORWARDING | BLOCKING
+        public int vlanId = 0;                   // explicit VLAN ID for LOGICAL_VLAN subinterfaces
+        public boolean adminUp = true;           // administrative interface state
 
         public NetInterface() {}
 
@@ -1003,6 +1007,38 @@ public class DeviceModel {
             this.portId = portId;
             this.vlanId = vlanId;
             this.lastSeenTick = lastSeenTick;
+        }
+    }
+
+    public static class ArpEntry {
+        public String ip;
+        public String mac;
+        public String iface;
+        public long lastSeenTick;
+
+        public ArpEntry() {}
+
+        public ArpEntry(String ip, String mac, String iface, long lastSeenTick) {
+            this.ip = ip;
+            this.mac = mac;
+            this.iface = iface;
+            this.lastSeenTick = lastSeenTick;
+        }
+    }
+
+    public static class RouteEntry {
+        public String networkCidr;
+        public String nextHop;
+        public String outIface;
+        public String type; // CONNECTED | STATIC
+
+        public RouteEntry() {}
+
+        public RouteEntry(String networkCidr, String nextHop, String outIface, String type) {
+            this.networkCidr = networkCidr;
+            this.nextHop = nextHop;
+            this.outIface = outIface;
+            this.type = type;
         }
     }
 

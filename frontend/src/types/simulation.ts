@@ -16,6 +16,22 @@ export interface NetInterface {
   accessVlan?: number;
   allowedVlans?: string;
   stpState?: 'FORWARDING' | 'BLOCKING';
+  vlanId?: number;
+  adminUp?: boolean;
+}
+
+export interface ArpEntry {
+  ip: string;
+  mac: string;
+  iface: string;
+  lastSeenTick: number;
+}
+
+export interface RouteEntry {
+  networkCidr: string;
+  nextHop: string;
+  outIface: string;
+  type: string;
 }
 
 export interface MacEntry {
@@ -95,6 +111,8 @@ export interface DeviceState {
   rackUnits?: number;
   osMode: 'server' | 'desktop' | 'firmware' | 'passive';
   macTable?: Record<string, MacEntry>;
+  arpTable?: Record<string, ArpEntry>;
+  routingTable?: RouteEntry[];
   hostname: string;
   powered: boolean;
   powerSwitch?: boolean;

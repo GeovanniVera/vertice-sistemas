@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { DeviceState, NetInterface } from '../../../types/simulation';
 import { RackChassisFrame } from '../../../components/hardware/RackChassisFrame';
 import { getDevicePowerPresentation, SelectedRackPort } from './rackHelpers';
 import { DevicePowerInlets, Rj45Jack, RockerPowerSwitch } from './PhysicalConnectors';
+import { RouterL3Panel } from './RouterL3Panel';
 import './RackRouterUnit.css';
 
 const PORT_ROLES = ['LAN', 'WAN', 'AUX', 'AUX'] as const;
@@ -13,6 +14,8 @@ interface RackRouterFrontProps {
   selectedPort: SelectedRackPort | null;
   registerPortRef: (deviceId: string, portId: string) => (el: HTMLButtonElement | null) => void;
   onSelectPort: (port: SelectedRackPort) => void;
+  onAction: (action: string, payload: Record<string, unknown>) => void;
+  onOpenConsole?: (deviceId: string) => void;
   onUnmount?: () => void;
 }
 
@@ -22,9 +25,10 @@ export const RackRouterFront: React.FC<RackRouterFrontProps> = ({
   selectedPort,
   registerPortRef,
   onSelectPort,
+  onAction,
+  onOpenConsole,
   onUnmount,
 }) => {
-  const [showConsole, setShowConsole] = useState(false);
   const pwr = getDevicePowerPresentation(dev);
   const isPowered = pwr.isOn;
   const sysLedCls = pwr.ledTone === 'green' ? ' ok' : pwr.ledTone === 'amber' ? ' ambar' : '';
@@ -48,17 +52,6 @@ export const RackRouterFront: React.FC<RackRouterFrontProps> = ({
     }
     return list;
   }, [dev.interfaces]);
-
-  const cliText = useMemo(() => {
-    if (!isPowered) return 'Sin respuesta: apagado.';
-    const rows = [
-      ...ethPorts.map((p) => `${p.portId.padEnd(10)} ${(p.linkUp ? 'up' : 'down').padEnd(7)} ${p.ip || 'sin asignar'}`),
-      ...Object.values(dev.interfaces || {})
-        .filter((i) => i.portId.startsWith('vlan'))
-        .map((p) => `${p.portId.padEnd(10)} ${(p.linkUp ? 'up' : 'down').padEnd(7)} ${p.ip || 'sin asignar'}`),
-    ];
-    return `${dev.deviceId}# show ip interface brief\nInterfaz   Estado  IP\n${rows.join('\n')}`;
-  }, [isPowered, ethPorts, dev.interfaces, dev.deviceId]);
 
   return (
     <div style={{ minWidth: 0 }}>
@@ -93,11 +86,11 @@ export const RackRouterFront: React.FC<RackRouterFrontProps> = ({
           <Rj45Jack
             size="md"
             isConsole
-            connected={showConsole}
-            selected={showConsole}
+            connected={false}
+            selected={false}
             cableColor="#2f8fe0"
-            onClick={() => setShowConsole((v) => !v)}
-            title="Consola Serial RJ45"
+            onClick={() => isPowered && onOpenConsole?.(dev.deviceId)}
+            title="Consola Serial RJ45 — Clic para abrir terminal CLI"
           />
 
           <div className="rtr-puertos">
@@ -127,7 +120,12 @@ export const RackRouterFront: React.FC<RackRouterFrontProps> = ({
         </div>
       </RackChassisFrame>
 
-      {showConsole && <div className="rtr-console-box">{cliText}</div>}
+      <RouterL3Panel
+        dev={dev}
+        isPowered={isPowered}
+        onAction={onAction}
+        onOpenConsole={onOpenConsole}
+      />
     </div>
   );
 };

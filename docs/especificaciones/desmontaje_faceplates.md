@@ -28,9 +28,9 @@
 ### Paso 2 — Retiro del cable UTP (`CABLE_PULLED` / `PUNCH_DOWN` → `CUT_OPEN`)
 - **Validación:**
   1. **Kit de construcción (`#2`)** equipado.
-  2. Ninguno de los dos extremos del enlace en estado `INSTALLED`.
+  2. Ninguno de los dos extremos del enlace en estado `INSTALLED` (no debe existir placa instalada en ninguno de los dos lados).
   3. Espacio disponible en **Mochila** o **Manos** para guardar el cable.
-- **Acción:** Al retirar el mazo UTP desde cualquiera de los dos extremos, se limpia el vínculo `trunkFaceplateId`/`trunkPortId` en ambos extremos, ambos pasan a `CUT_OPEN` y **se recupera 1 × Cable UTP Cat6** en la Mochila del jugador.
+- **Acción:** Frente al punto en el mapa, **`E`** abre el panel para instalar/ponchar el faceplate y **`F`** retira directamente el mazo UTP desde cualquiera de los dos extremos: limpia el vínculo `trunkFaceplateId`/`trunkPortId` en ambos extremos, ambos pasan a `CUT_OPEN` y **se recupera 1 × Cable UTP Cat6** en la Mochila del jugador.
 
 ### Paso 3 — Cierre de muro (`CUT_OPEN` → `EMPTY_WALL`)
 - **Validación:** **Kit de construcción (`#2`)** equipado y el punto sin cable tendido (`CUT_OPEN`).

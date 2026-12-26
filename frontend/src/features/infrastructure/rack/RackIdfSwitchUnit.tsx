@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Power, Unplug } from 'lucide-react';
 import { DeviceState, NetInterface } from '../../../types/simulation';
 import { RackChassisFrame } from '../../../components/hardware/RackChassisFrame';
 import { getDevicePowerPresentation, RearPatchInfo, SelectedRackPort } from './rackHelpers';
 import { DevicePowerInlets, Rj45Jack } from './PhysicalConnectors';
+import { SwitchL2Panel } from './SwitchL2Panel';
 import './RackSwCoreUnit.css';
 
 function getPortIndex(portId: string): number {
@@ -19,6 +20,7 @@ interface RackIdfSwitchFrontProps {
   registerPortRef: (deviceId: string, portId: string) => (el: HTMLButtonElement | null) => void;
   onSelectPort: (port: SelectedRackPort) => void;
   onAction: (action: string, payload: Record<string, unknown>) => void;
+  onOpenConsole?: (deviceId: string) => void;
 }
 
 export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
@@ -29,8 +31,8 @@ export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
   registerPortRef,
   onSelectPort,
   onAction,
+  onOpenConsole,
 }) => {
-  const [showConsole, setShowConsole] = useState(false);
   const pwr = getDevicePowerPresentation(dev);
   const isPowered = pwr.isOn;
   const sysLedCls = pwr.ledTone === 'green' ? ' ok' : pwr.ledTone === 'amber' ? ' x' : '';
@@ -78,13 +80,6 @@ export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
     ];
   }, [dev.interfaces]);
 
-  const macLines = useMemo(() => {
-    return copperPorts
-      .filter((p) => Boolean(p.connectedDeviceId))
-      .slice(0, 12)
-      .map((p) => `VLAN 10   ${p.mac || '02:00:00:01:00:00'}   ${p.portId} → ${p.connectedDeviceId}`);
-  }, [copperPorts]);
-
   return (
     <div style={{ minWidth: 0 }}>
       <RackChassisFrame
@@ -115,11 +110,11 @@ export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
             <Rj45Jack
             size="sm"
             isConsole
-            connected={showConsole}
-            selected={showConsole}
+            connected={false}
+            selected={false}
             cableColor="#2f8fe0"
-            onClick={() => setShowConsole((v) => !v)}
-            title="Consola Serial RJ45"
+            onClick={() => isPowered && onOpenConsole?.(dev.deviceId)}
+            title="Consola Serial RJ45 — Clic para abrir terminal CLI"
           />
         </div>
 
@@ -137,6 +132,11 @@ export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
               selectedPort?.deviceId === dev.deviceId && selectedPort?.portId === iface.portId;
             const directWall = rearPatchMap?.get(`${dev.deviceId}:${iface.portId}`);
             const hasCable = Boolean(iface.connectedDeviceId || directWall);
+            const stpBlocking = iface.stpState === 'BLOCKING';
+            const l2Summary =
+              iface.switchportMode === 'TRUNK'
+                ? `TRUNK [${iface.allowedVlans || '1'}]`
+                : `ACCESS VLAN ${iface.accessVlan ?? 1}`;
 
             return (
               <Rj45Jack
@@ -147,11 +147,11 @@ export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
                 selected={isSelected}
                 connected={hasCable}
                 cableColor={directWall ? '#ffb347' : undefined}
-                linkUp={Boolean(isPowered && (iface.linkUp || directWall))}
-                warn={Boolean((isPowered && hasCable && !iface.linkUp && !directWall) || directWall)}
+                linkUp={Boolean(isPowered && !stpBlocking && iface.linkUp)}
+                warn={Boolean((isPowered && stpBlocking) || (isPowered && hasCable && !iface.linkUp && !directWall) || directWall)}
                 label={String(idx)}
                 onClick={() => onSelectPort({ deviceId: dev.deviceId, portId: iface.portId })}
-                title={`${iface.portId}${
+                title={`${iface.portId} · ${l2Summary} · STP ${iface.stpState || 'FORWARDING'}${
                   iface.connectedDeviceId
                     ? ` → ${iface.connectedDeviceId}:${iface.connectedPortId}`
                     : directWall
@@ -170,7 +170,12 @@ export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
                 selectedPort?.deviceId === dev.deviceId && selectedPort?.portId === iface.portId;
               const hasMod = Boolean(iface.hasSfpModule);
               const hasFiber = Boolean(iface.connectedDeviceId);
-              const ledCls = !isPowered || !hasMod || !hasFiber ? '' : iface.linkUp ? 'ok' : 'x';
+              const stpBlocking = iface.stpState === 'BLOCKING';
+              const ledCls = !isPowered ? '' : hasFiber ? (hasMod && iface.linkUp && !stpBlocking ? 'ok' : 'x') : '';
+              const l2Summary =
+                iface.switchportMode === 'TRUNK'
+                  ? `TRUNK [${iface.allowedVlans || '1'}]`
+                  : `ACCESS VLAN ${iface.accessVlan ?? 1}`;
 
               return (
                 <button
@@ -179,7 +184,7 @@ export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
                   type="button"
                   className={`swc-p mm-mono${isSelected ? ' sel' : ''}`}
                   onClick={() => onSelectPort({ deviceId: dev.deviceId, portId: iface.portId })}
-                  title={`${iface.portId}${hasMod ? ' (SFP+ SX)' : ' (Sin módulo SFP+)'}${hasFiber ? ` → ${iface.connectedDeviceId}:${iface.connectedPortId}` : ''}`}
+                  title={`${iface.portId} · ${l2Summary} · STP ${iface.stpState || 'FORWARDING'}${hasMod ? ' (SFP+ SX)' : ' (Sin módulo SFP+)'}${hasFiber ? ` → ${iface.connectedDeviceId}:${iface.connectedPortId}` : ''}`}
                 >
                   <i className={`swc-led ${ledCls}`} />
                   <span
@@ -221,13 +226,12 @@ export const RackIdfSwitchFront: React.FC<RackIdfSwitchFrontProps> = ({
         </div>
       </RackChassisFrame>
 
-      {showConsole && (
-        <div className="swc-console-box">
-          {isPowered
-            ? `${dev.deviceId}# show mac address-table\n${macLines.length > 0 ? macLines.join('\n') : '(vacía)'}`
-            : 'Sin respuesta: apagado.'}
-        </div>
-      )}
+      <SwitchL2Panel
+        dev={dev}
+        isPowered={isPowered}
+        onAction={onAction}
+        onOpenConsole={onOpenConsole}
+      />
     </div>
   );
 };

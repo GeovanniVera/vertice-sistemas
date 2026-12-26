@@ -257,11 +257,11 @@ export function getDevicePowerPresentation(dev: DeviceState): DevicePowerPresent
   };
 }
 
-export type PortLinkVisualState = 'DISCONNECTED' | 'CONNECTED_DOWN' | 'LINK_UP';
+export type PortLinkVisualState = 'DISCONNECTED' | 'CONNECTED_DOWN' | 'LINK_UP' | 'STP_BLOCKING';
 
 export interface PortLinkPresentation {
   state: PortLinkVisualState;
-  label: 'CABLE DESCONECTADO' | 'SIN ENLACE' | 'LINK UP';
+  label: 'CABLE DESCONECTADO' | 'SIN ENLACE' | 'LINK UP' | 'STP BLOCKING';
   color: string;
   connected: boolean;
   linkUp: boolean;
@@ -286,6 +286,17 @@ export function getPortLinkPresentation(
       connected: false,
       linkUp: false,
       warn: false,
+    };
+  }
+
+  if (deviceIsOn && iface.linkUp && iface.stpState === 'BLOCKING') {
+    return {
+      state: 'STP_BLOCKING',
+      label: 'STP BLOCKING',
+      color: '#f59e0b',
+      connected: true,
+      linkUp: false,
+      warn: true,
     };
   }
 

@@ -49,6 +49,7 @@ interface RackPatchPanelFrontProps {
   rearPatchMap?: Map<string, RearPatchInfo>;
   registerPortRef: (deviceId: string, portId: string) => (el: HTMLButtonElement | null) => void;
   onSelectPort: (port: SelectedRackPort) => void;
+  onUnmount?: () => void;
 }
 
 export const RackPatchPanelFront: React.FC<RackPatchPanelFrontProps> = ({
@@ -58,6 +59,7 @@ export const RackPatchPanelFront: React.FC<RackPatchPanelFrontProps> = ({
   rearPatchMap,
   registerPortRef,
   onSelectPort,
+  onUnmount,
 }) => {
   const frontPorts = useMemo(() => {
     return Object.values(dev.interfaces || {})
@@ -77,6 +79,7 @@ export const RackPatchPanelFront: React.FC<RackPatchPanelFrontProps> = ({
       label={`${dev.deviceId} · Patch Panel Cat6 (${frontPorts.length}P)`}
       uLabel={unitLabel}
       specs="Pasivo · 0 W (Sin LEDs frontales)"
+      onUnmount={onUnmount}
     >
       <div className="pp-front-wrap">
         {rows.map((rowPorts, rIdx) => (

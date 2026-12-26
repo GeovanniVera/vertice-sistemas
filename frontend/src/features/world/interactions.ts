@@ -13,6 +13,7 @@ import {
   WorldState,
 } from '../../types/simulation';
 import floorPlanData from '../../data/floor_plan_39x34.json';
+import { hasPlayerAsset, isFaceplateTrace, isPatchCableTrace } from '../inventory/inventorySelectors';
 
 export type Direction = 'down' | 'left' | 'right' | 'up';
 export type FloorId = 'B1' | 'P1' | 'P2' | 'P3';
@@ -393,7 +394,7 @@ export function findBestInteractable(
         label = `[E] Paso 2/3 · Meter mazo UTP en ${fp.label}`;
       }
     } else {
-      label = `[E] Paso 3/3 · Ponchar Faceplate ${fp.label}`;
+      label = `[E] Paso 3/3 · Ponchar Faceplate ${fp.label}  |  [F] Retirar cable UTP`;
     }
     consider(fp.tx + 0.5, fp.ty + 0.5, {
       kind: 'faceplate',
@@ -512,27 +513,8 @@ export function executeInteraction(
     }
     if (!fp) return;
     const invNow = state.playerInventories[state.currentPlayerId];
-    const hasFaceplate = Boolean(
-      (invNow?.handsDeviceId &&
-        (state.assetTraces?.[invNow.handsDeviceId]?.slot === 'furniture_faceplate' ||
-          state.assetTraces?.[invNow.handsDeviceId]?.sku === 'faceplate-6p')) ||
-        invNow?.bagSerials?.some((s) => {
-          const t = state.assetTraces?.[s];
-          return t?.slot === 'furniture_faceplate' || t?.sku === 'faceplate-6p';
-        })
-    );
-    const hasCat6 =
-      Boolean(
-        invNow?.bagSerials?.some((s) => {
-          const t = state.assetTraces?.[s];
-          return t?.slot === 'patchCable' || t?.sku === 'cable-cat6';
-        })
-      ) ||
-      Boolean(
-        invNow?.handsDeviceId &&
-          (state.assetTraces?.[invNow.handsDeviceId]?.slot === 'patchCable' ||
-            state.assetTraces?.[invNow.handsDeviceId]?.sku === 'cable-cat6')
-      );
+    const hasFaceplate = hasPlayerAsset(invNow, state.assetTraces, isFaceplateTrace);
+    const hasCat6 = hasPlayerAsset(invNow, state.assetTraces, isPatchCableTrace);
 
     if (fp.status === 'EMPTY_WALL') {
       handlers.onPlayStepAnim?.(fp.faceplateId, 'cortar');
@@ -583,7 +565,7 @@ export function executeInteraction(
       });
       return;
     }
-    // CABLE_PULLED or PUNCH_DOWN -> open punch-down minigame modal
+    // CABLE_PULLED or PUNCH_DOWN -> open punch-down modal (requires Faceplate in inventory)
     if (!hasFaceplate) {
       handlers.onShowHint('Falta en inventario: Faceplate RJ45 (Mochila o Manos).');
       return;
@@ -654,4 +636,33 @@ export function executeInteraction(
     department: hit.department,
     floor: state.activeFloor,
   });
+}
+
+export function executeSecondaryInteraction(
+  hit: InteractTarget,
+  state: WorldInteractionState,
+  handlers: Pick<InteractionHandlers, 'onAction' | 'onShowHint'>
+): void {
+  if (hit.kind !== 'faceplate') return;
+  const fp = state.faceplates?.[hit.faceplateId];
+  if (!fp) return;
+  if (!state.placementMode) {
+    handlers.onShowHint('Equipa [2] Kit de Construcción ([V]) para retirar el cable UTP.');
+    return;
+  }
+  if (fp.status !== 'CABLE_PULLED' && fp.status !== 'PUNCH_DOWN') {
+    return;
+  }
+  const allFps = Object.values(state.faceplates || {});
+  const peerInstalled = allFps.find((other) => {
+    if (other.faceplateId === fp.faceplateId || other.status !== 'INSTALLED') return false;
+    const fpPointsToOther = Object.values(fp.ports || {}).some((pt) => pt.trunkFaceplateId === other.faceplateId);
+    const otherPointsToFp = Object.values(other.ports || {}).some((pt) => pt.trunkFaceplateId === fp.faceplateId);
+    return fpPointsToOther || otherPointsToFp;
+  });
+  if (peerInstalled) {
+    handlers.onShowHint(`Desmonta primero la placa Faceplate de ${peerInstalled.label} antes de retirar el cable UTP.`);
+    return;
+  }
+  handlers.onAction('UNPULL_WALL_TRUNK', { faceplateId: fp.faceplateId });
 }

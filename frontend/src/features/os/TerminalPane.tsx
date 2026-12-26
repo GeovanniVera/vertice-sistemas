@@ -40,6 +40,8 @@ const KNOWN_COMMANDS = [
   'whoami',
   'man',
   'clear',
+  'show',
+  'switchport',
 ];
 
 function longestCommonPrefix(items: string[]): string {
@@ -75,8 +77,13 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   onExitSshRef.current = onExitSsh;
   execRef.current = onExecuteCommand;
 
-  const formatPrompt = (devId: string) =>
-    `\x1b[32msysadmin@${devId.toLowerCase()}\x1b[0m:\x1b[34m~\x1b[0m$ `;
+  const formatPrompt = (devId: string) => {
+    const upper = devId.toUpperCase();
+    if (upper.startsWith('SW-') || upper.startsWith('IDF-')) {
+      return `\x1b[36m${upper}#\x1b[0m `;
+    }
+    return `\x1b[32msysadmin@${devId.toLowerCase()}\x1b[0m:\x1b[34m~\x1b[0m$ `;
+  };
 
   const writePrompt = (term: Terminal, devId: string) => {
     term.write(`\r\n${formatPrompt(devId)}`);
@@ -104,8 +111,15 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     term.open(containerRef.current);
     fitAddon.fit();
 
-    term.writeln('\x1b[36mVértice Sistemas — Consola SysAdmin OS (lista cerrada)\x1b[0m');
-    term.writeln("Escribe 'help' o usa Tab para autocompletar: ip, ss, systemctl, nslookup, traceroute, ssh");
+    const upperTarget = targetRef.current.toUpperCase();
+    const isSwitchTarget = upperTarget.startsWith('SW-') || upperTarget.startsWith('IDF-');
+    if (isSwitchTarget) {
+      term.writeln(`\x1b[36mConsola CLI de Switch — ${upperTarget}\x1b[0m`);
+      term.writeln("Escribe 'help' para ver comandos L2: show mac address-table, show interfaces status, show spanning-tree, switchport");
+    } else {
+      term.writeln('\x1b[36mVértice Sistemas — Consola SysAdmin OS (lista cerrada)\x1b[0m');
+      term.writeln("Escribe 'help' o usa Tab para autocompletar: ip, ss, systemctl, nslookup, traceroute, ssh");
+    }
     writePrompt(term, targetRef.current);
 
     term.onData((data) => {
@@ -200,7 +214,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!lastOutput || !termRef.current) return;
+    if (!lastOutput || !termRef.current || lastOutput.deviceId !== targetDeviceId) return;
     const term = termRef.current;
     if (lastOutput.output) {
       const normalized = lastOutput.output.replace(/\r?\n/g, '\r\n');

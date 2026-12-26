@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Cable, Unplug } from 'lucide-react';
 import { DeviceState, NetInterface } from '../../../types/simulation';
 import { getDevicePowerPresentation, getPortLinkPresentation, RearPatchInfo, SelectedRackPort } from './rackHelpers';
@@ -25,6 +25,17 @@ export const RackPortInspector: React.FC<RackPortInspectorProps> = ({
   rearPatchMap,
   onAction,
 }) => {
+  const [swMode, setSwMode] = useState<'ACCESS' | 'TRUNK'>('ACCESS');
+  const [swVlan, setSwVlan] = useState<string>('1');
+  const [swAllowed, setSwAllowed] = useState<string>('1');
+
+  useEffect(() => {
+    if (!inspectedIface) return;
+    setSwMode(inspectedIface.switchportMode === 'TRUNK' ? 'TRUNK' : 'ACCESS');
+    setSwVlan(String(inspectedIface.accessVlan ?? 1));
+    setSwAllowed(inspectedIface.allowedVlans || '1');
+  }, [selectedPort?.deviceId, selectedPort?.portId, inspectedIface?.switchportMode, inspectedIface?.accessVlan, inspectedIface?.allowedVlans]);
+
   const idcId = selectedPort ? selectedPort.portId.replace(/^pp/, 'idc') : '';
   const rearInfo =
     selectedPort && inspectedDev?.type === 'patch_panel'
@@ -116,6 +127,104 @@ export const RackPortInspector: React.FC<RackPortInspectorProps> = ({
               </div>
             )}
           </div>
+
+          {inspectedDev.type === 'switch' && (
+            <div
+              style={{
+                padding: 12,
+                background: '#13171d',
+                border: '1px solid #262e36',
+                borderRadius: 8,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="mm-mono" style={{ fontSize: '0.74rem', color: '#cbd5e1', fontWeight: 700 }}>
+                  CAPA 2 · SWITCHPORT & STP
+                </span>
+                <span
+                  className="mm-mono"
+                  style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    color: inspectedIface.stpState === 'BLOCKING' ? '#f59e0b' : '#4ade80',
+                  }}
+                >
+                  {inspectedIface.stpState || 'FORWARDING'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn-small mm-mono"
+                  style={{
+                    flex: 1,
+                    fontSize: '0.7rem',
+                    borderColor: swMode === 'ACCESS' ? '#38bdf8' : undefined,
+                    color: swMode === 'ACCESS' ? '#38bdf8' : undefined,
+                  }}
+                  onClick={() => setSwMode('ACCESS')}
+                >
+                  ACCESS
+                </button>
+                <button
+                  type="button"
+                  className="btn-small mm-mono"
+                  style={{
+                    flex: 1,
+                    fontSize: '0.7rem',
+                    borderColor: swMode === 'TRUNK' ? '#38bdf8' : undefined,
+                    color: swMode === 'TRUNK' ? '#38bdf8' : undefined,
+                  }}
+                  onClick={() => setSwMode('TRUNK')}
+                >
+                  TRUNK
+                </button>
+              </div>
+              {swMode === 'ACCESS' ? (
+                <label className="mm-mono" style={{ fontSize: '0.7rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  VLAN Access:
+                  <input
+                    type="number"
+                    min={1}
+                    max={4094}
+                    value={swVlan}
+                    onChange={(e) => setSwVlan(e.target.value)}
+                    style={{ width: 72, background: '#0b0e13', color: '#f8fafc', border: '1px solid #334155', borderRadius: 4, padding: '3px 6px' }}
+                  />
+                </label>
+              ) : (
+                <label className="mm-mono" style={{ fontSize: '0.7rem', color: '#94a3b8', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  VLANs permitidas (coma):
+                  <input
+                    type="text"
+                    value={swAllowed}
+                    onChange={(e) => setSwAllowed(e.target.value)}
+                    placeholder="1,10,50"
+                    style={{ background: '#0b0e13', color: '#f8fafc', border: '1px solid #334155', borderRadius: 4, padding: '3px 6px' }}
+                  />
+                </label>
+              )}
+              <button
+                type="button"
+                className="btn-small mm-mono"
+                style={{ fontSize: '0.72rem', borderColor: '#38bdf8', color: '#38bdf8' }}
+                onClick={() =>
+                  onAction('SET_SWITCHPORT_CONFIG', {
+                    deviceId: selectedPort.deviceId,
+                    portId: selectedPort.portId,
+                    switchportMode: swMode,
+                    accessVlan: Number.parseInt(swVlan, 10) || 1,
+                    allowedVlans: swAllowed,
+                  })
+                }
+              >
+                Aplicar L2
+              </button>
+            </div>
+          )}
 
           <div
             style={{

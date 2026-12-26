@@ -12,6 +12,17 @@ export interface NetInterface {
   connectedPortId: string | null;
   linkUp: boolean;
   cableAttached?: boolean;
+  switchportMode?: 'ACCESS' | 'TRUNK';
+  accessVlan?: number;
+  allowedVlans?: string;
+  stpState?: 'FORWARDING' | 'BLOCKING';
+}
+
+export interface MacEntry {
+  mac: string;
+  portId: string;
+  vlanId: number;
+  lastSeenTick: number;
 }
 
 export interface ServiceState {
@@ -83,6 +94,7 @@ export interface DeviceState {
   rackId?: string | null;
   rackUnits?: number;
   osMode: 'server' | 'desktop' | 'firmware' | 'passive';
+  macTable?: Record<string, MacEntry>;
   hostname: string;
   powered: boolean;
   powerSwitch?: boolean;
@@ -261,7 +273,20 @@ export interface PlayerInventory {
   cartDeviceIds?: string[];
   equippedAccessory?: string | null;
   accessories?: string[];
+  activePrivileges?: KitPrivilege[];
 }
+
+export type KitPrivilege =
+  | 'VIEW_CONDUITS'
+  | 'VIEW_CONSTRUCTION_GRID'
+  | 'VIEW_ELECTRICAL'
+  | 'CABLE_CONNECT'
+  | 'CABLE_DISCONNECT'
+  | 'FACEPLATE_BUILD'
+  | 'FACEPLATE_DISMANTLE'
+  | 'FURNITURE_BUILD_DISMANTLE'
+  | 'BREAKER_OPERATE'
+  | 'WORKBENCH_REPAIR';
 
 export interface WorkbenchState {
   assemblySlotDeviceId: string | null;

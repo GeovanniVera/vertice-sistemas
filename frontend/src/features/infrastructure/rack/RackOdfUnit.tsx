@@ -19,6 +19,7 @@ interface RackOdfFrontProps {
   allDevices?: DeviceState[];
   registerPortRef: (deviceId: string, portId: string) => (el: HTMLButtonElement | null) => void;
   onSelectPort: (port: SelectedRackPort) => void;
+  onUnmount?: () => void;
 }
 
 export const RackOdfFront: React.FC<RackOdfFrontProps> = ({
@@ -29,6 +30,7 @@ export const RackOdfFront: React.FC<RackOdfFrontProps> = ({
   allDevices = [],
   registerPortRef,
   onSelectPort,
+  onUnmount,
 }) => {
   const lcPorts = useMemo(() => {
     const list = Object.values(dev.interfaces || {})
@@ -44,6 +46,7 @@ export const RackOdfFront: React.FC<RackOdfFrontProps> = ({
       label={`${dev.deviceId} · Bandeja de Fibra Óptica (${lcPorts.length} LC)`}
       uLabel={unitLabel}
       specs="OM3 Multimodo · Pasivo 0 W"
+      onUnmount={onUnmount}
     >
       <div className="odf-front-wrap">
         <div className="odf-front-body">

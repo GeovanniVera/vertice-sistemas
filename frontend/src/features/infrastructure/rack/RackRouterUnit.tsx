@@ -13,6 +13,7 @@ interface RackRouterFrontProps {
   selectedPort: SelectedRackPort | null;
   registerPortRef: (deviceId: string, portId: string) => (el: HTMLButtonElement | null) => void;
   onSelectPort: (port: SelectedRackPort) => void;
+  onUnmount?: () => void;
 }
 
 export const RackRouterFront: React.FC<RackRouterFrontProps> = ({
@@ -21,6 +22,7 @@ export const RackRouterFront: React.FC<RackRouterFrontProps> = ({
   selectedPort,
   registerPortRef,
   onSelectPort,
+  onUnmount,
 }) => {
   const [showConsole, setShowConsole] = useState(false);
   const pwr = getDevicePowerPresentation(dev);
@@ -74,6 +76,7 @@ export const RackRouterFront: React.FC<RackRouterFrontProps> = ({
             {pwr.label}
           </span>
         }
+        onUnmount={onUnmount}
       >
         <div className="rtr-chasis" style={{ background: 'transparent', border: 0, padding: '2px 0', minHeight: 0 }}>
           <div className="rtr-leds mm-mono">

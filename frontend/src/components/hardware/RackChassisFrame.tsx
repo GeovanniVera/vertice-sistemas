@@ -1,4 +1,5 @@
 import React from 'react';
+import { Unplug } from 'lucide-react';
 import './RackChassisFrame.css';
 
 export interface RackChassisFrameProps {
@@ -8,6 +9,8 @@ export interface RackChassisFrameProps {
   uLabel?: string;
   specs?: string;
   statusBadge?: React.ReactNode;
+  onUnmount?: () => void;
+  unmountTitle?: string;
   variant?: 'default' | 'pcb-green';
   className?: string;
   style?: React.CSSProperties;
@@ -39,6 +42,8 @@ export const RackChassisFrame: React.FC<RackChassisFrameProps> = ({
   uLabel,
   specs,
   statusBadge,
+  onUnmount,
+  unmountTitle,
   variant = 'default',
   className,
   style,
@@ -65,6 +70,17 @@ export const RackChassisFrame: React.FC<RackChassisFrameProps> = ({
           <div className="rcf-head-right">
             {specs && <span className="rcf-specs">{specs}</span>}
             {statusBadge}
+            {onUnmount && (
+              <button
+                type="button"
+                className="btn-warn mm-mono"
+                style={{ padding: '2px 6px', fontSize: '9px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                onClick={onUnmount}
+                title={unmountTitle || 'Desmontar del Rack'}
+              >
+                <Unplug size={10} />
+              </button>
+            )}
           </div>
         </div>
         <div className="rcf-content">{children}</div>

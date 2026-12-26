@@ -182,6 +182,7 @@ export const RackServerFront: React.FC<RackServerFrontProps> = ({
             {pwr.label}
           </span>
         }
+        onUnmount={() => onAction('UNMOUNT_DEVICE', { deviceId: dev.deviceId })}
       >
         <div className="srv-chasis" style={{ background: 'transparent', border: 0, padding: '2px 0', minHeight: 0 }}>
         <div className="srv-bahias" style={{ gridTemplateColumns: `repeat(${cfg.cols}, minmax(0, 1fr))` }}>

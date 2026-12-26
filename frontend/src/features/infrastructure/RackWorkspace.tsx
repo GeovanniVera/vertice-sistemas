@@ -14,6 +14,7 @@ import {
   WorldState,
 } from '../../types/simulation';
 import { DesktopOsModal, NavResult } from '../os/DesktopOsModal';
+import { TerminalPane } from '../os/TerminalPane';
 import {
   buildAvailableRearTargets,
   buildRearPatchMap,
@@ -105,6 +106,7 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
 
   const rackContainerRef = useRef<HTMLDivElement | null>(null);
   const portRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [consoleDeviceId, setConsoleDeviceId] = useState<string | null>(null);
 
   const isMdf = activeFloor === 'B1';
   const allDevices = useMemo(() => Object.values(devices || {}), [devices]);
@@ -243,12 +245,20 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        if (consoleDeviceId) {
+          setConsoleDeviceId(null);
+          return;
+        }
+        if (inspectedUpsId) {
+          setInspectedUpsId(null);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  }, [onClose, consoleDeviceId, inspectedUpsId]);
 
   const handleRackPortClick = (port: SelectedRackPort) => {
     const targetDev = devices[port.deviceId];
@@ -338,13 +348,19 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
         const rA = elA.getBoundingClientRect();
         const rB = elB.getBoundingClientRect();
         const fiber = isFiberPort(iface);
-        const color = fiber
-          ? iface.linkUp
-            ? '#facc15'
-            : '#f97316'
-          : iface.linkUp
-            ? '#4ade80'
-            : '#f97316';
+        const remoteDev = devices[iface.connectedDeviceId];
+        const remoteIface = remoteDev?.interfaces?.[iface.connectedPortId];
+        const stpBlocking = iface.stpState === 'BLOCKING' || remoteIface?.stpState === 'BLOCKING';
+        const linkActive = iface.linkUp && !stpBlocking;
+        const color = stpBlocking
+          ? '#f59e0b'
+          : fiber
+            ? linkActive
+              ? '#facc15'
+              : '#f97316'
+            : linkActive
+              ? '#4ade80'
+              : '#f97316';
 
         lines.push({
           key: pairKey,
@@ -353,7 +369,7 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
           x2: rB.left - containerRect.left + rB.width / 2,
           y2: rB.top - containerRect.top + rB.height / 2,
           color,
-          dashed: !iface.linkUp,
+          dashed: !linkActive,
           label: `${aKey} ↔ ${bKey}`,
         });
       }
@@ -716,6 +732,7 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
                     onClearUsb={onClearUsb}
                     registerPortRef={registerPortRef}
                     onSelectPort={handleRackPortClick}
+                    onOpenConsole={setConsoleDeviceId}
                     onAction={onAction}
                     onSelectDevice={onSelectDevice}
                     onInspectHardware={onInspectHardware}
@@ -841,6 +858,62 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
               onAction={onAction}
               onClose={() => setInspectedUpsId(null)}
             />
+          </div>
+        </div>
+      )}
+
+      {consoleDeviceId && onExecuteCommand && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 985 }}
+          onClick={() => setConsoleDeviceId(null)}
+        >
+          <div
+            style={{
+              width: 'min(860px, 94vw)',
+              height: 'min(520px, 82vh)',
+              background: '#0a0d12',
+              border: '1px solid #1e293b',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="mm-mono"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '10px 14px',
+                background: '#11161d',
+                borderBottom: '1px solid #1e293b',
+                fontSize: '0.8rem',
+                color: '#e2e8f0',
+              }}
+            >
+              <span>
+                CONSOLA CLI (CABLE DIRECTO) · <strong>{consoleDeviceId}#</strong>
+              </span>
+              <button
+                type="button"
+                className="btn-small mm-mono"
+                style={{ width: 'auto', padding: '4px 10px' }}
+                onClick={() => setConsoleDeviceId(null)}
+              >
+                Cerrar [Esc]
+              </button>
+            </div>
+            <div style={{ flex: 1, minHeight: 0, padding: 10 }}>
+              <TerminalPane
+                key={consoleDeviceId}
+                targetDeviceId={consoleDeviceId}
+                onExecuteCommand={onExecuteCommand}
+                lastOutput={lastTermOutput ?? null}
+              />
+            </div>
           </div>
         </div>
       )}

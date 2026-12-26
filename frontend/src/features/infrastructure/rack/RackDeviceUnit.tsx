@@ -26,6 +26,7 @@ interface RackDeviceUnitProps {
   onAction: (action: string, payload: Record<string, unknown>) => void;
   onSelectDevice: (deviceId: string) => void;
   onInspectHardware?: (deviceId: string) => void;
+  onOpenConsole?: (deviceId: string) => void;
 }
 
 /**
@@ -46,6 +47,7 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
   onAction,
   onSelectDevice,
   onInspectHardware,
+  onOpenConsole,
 }) => {
   const frontPorts = Object.values(dev.interfaces || {}).filter(isFrontPhysicalPort);
   const vlanPorts = Object.values(dev.interfaces || {}).filter(
@@ -61,6 +63,7 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
         rearPatchMap={rearPatchMap}
         registerPortRef={registerPortRef}
         onSelectPort={onSelectPort}
+        onUnmount={() => onAction('UNMOUNT_DEVICE', { deviceId: dev.deviceId })}
       />
     );
   }
@@ -76,6 +79,7 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
         allDevices={allDevices}
         registerPortRef={registerPortRef}
         onSelectPort={onSelectPort}
+        onUnmount={() => onAction('UNMOUNT_DEVICE', { deviceId: dev.deviceId })}
       />
     );
   }
@@ -89,6 +93,7 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
         selectedPort={selectedPort}
         registerPortRef={registerPortRef}
         onSelectPort={onSelectPort}
+        onUnmount={() => onAction('UNMOUNT_DEVICE', { deviceId: dev.deviceId })}
       />
     );
   }
@@ -116,6 +121,7 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
         selectedPort={selectedPort}
         registerPortRef={registerPortRef}
         onSelectPort={onSelectPort}
+        onUnmount={() => onAction('UNMOUNT_DEVICE', { deviceId: dev.deviceId })}
       />
     );
   }
@@ -129,6 +135,9 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
         rearPatchMap={rearPatchMap}
         registerPortRef={registerPortRef}
         onSelectPort={onSelectPort}
+        onAction={onAction}
+        onOpenConsole={onOpenConsole}
+        onUnmount={() => onAction('UNMOUNT_DEVICE', { deviceId: dev.deviceId })}
       />
     );
   }
@@ -142,6 +151,7 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
         registerPortRef={registerPortRef}
         onSelectPort={onSelectPort}
         onAction={onAction}
+        onOpenConsole={onOpenConsole}
       />
     );
   }
@@ -259,49 +269,6 @@ export const RackDeviceUnit: React.FC<RackDeviceUnitProps> = ({
                     dev={dev}
                     iface={iface}
                     isRj45Jack={true}
-                    selectedPort={selectedPort}
-                    registerPortRef={registerPortRef}
-                    onSelectPort={onSelectPort}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        ) : isSwitch ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, flex: 1, minWidth: 0 }}>
-              {rj45Ports.map((iface) => (
-                <RackPortButton
-                  key={iface.portId}
-                  dev={dev}
-                  iface={iface}
-                  selectedPort={selectedPort}
-                  registerPortRef={registerPortRef}
-                  onSelectPort={onSelectPort}
-                />
-              ))}
-            </div>
-            {fiberPorts.length > 0 && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 8px',
-                  borderRadius: 6,
-                  border: '1px solid rgba(234, 179, 8, 0.55)',
-                  background: 'rgba(234, 179, 8, 0.08)',
-                  flexShrink: 0,
-                }}
-              >
-                <span className="mm-mono" style={{ fontSize: '0.62rem', fontWeight: 700, color: '#facc15' }}>
-                  SFP+
-                </span>
-                {fiberPorts.map((iface) => (
-                  <RackPortButton
-                    key={iface.portId}
-                    dev={dev}
-                    iface={iface}
                     selectedPort={selectedPort}
                     registerPortRef={registerPortRef}
                     onSelectPort={onSelectPort}

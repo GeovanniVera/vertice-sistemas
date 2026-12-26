@@ -20,6 +20,7 @@ import {
 import { Cable, X } from 'lucide-react';
 import { HudPanel, useEscapeToClose, useGameHotkeys } from '../../hooks/useGameHotkeys';
 import { GEAR_CATALOG, GearId } from '../hud/gearCatalog';
+import { hasKitPrivilege } from './kitPrivileges';
 import { GameHudOverlay } from '../hud/GameHudOverlay';
 import { ElevatorModal } from './ElevatorModal';
 import { BreakerBoxModal } from '../infrastructure/BreakerBoxModal';
@@ -36,6 +37,7 @@ import {
   COLS,
   Direction,
   executeInteraction,
+  executeSecondaryInteraction,
   findBestInteractable,
   FloorId,
   getFloorRows,
@@ -213,11 +215,17 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
         (quickSlotItemId === 'xray-glasses' && equippedAccessory === 'casco-rayos-x'))
   );
   const xrayMode =
-    (quickSlotItemId === 'xray-glasses' && quickEquipActive) ||
-    equippedAccessory === 'casco-rayos-x';
-  const builderMode = quickSlotItemId === 'builder-kit' && quickEquipActive;
-  const electricianMode = quickSlotItemId === 'electrician-kit' && quickEquipActive;
-  const workshopMode = quickSlotItemId === 'workshop-kit' && quickEquipActive;
+    hasKitPrivilege(myInv, 'VIEW_CONDUITS') ||
+    (quickSlotItemId === 'xray-glasses' && quickEquipActive);
+  const builderMode =
+    hasKitPrivilege(myInv, 'VIEW_CONSTRUCTION_GRID') ||
+    (quickSlotItemId === 'builder-kit' && quickEquipActive);
+  const electricianMode =
+    hasKitPrivilege(myInv, 'VIEW_ELECTRICAL') ||
+    (quickSlotItemId === 'electrician-kit' && quickEquipActive);
+  const workshopMode =
+    hasKitPrivilege(myInv, 'WORKBENCH_REPAIR') ||
+    (quickSlotItemId === 'workshop-kit' && quickEquipActive);
   const placementMode = builderMode;
   const showConduitLayer = xrayMode;
 
@@ -413,6 +421,19 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
   const triggerInteractRef = useRef(triggerInteract);
   triggerInteractRef.current = triggerInteract;
 
+  const triggerSecondaryInteract = () => {
+    const p = posRef.current;
+    const current = stateRef.current;
+    const hit = findBestInteractable(p.x, p.y, p.dir, current.interactionState);
+    if (!hit) return;
+    executeSecondaryInteraction(hit, current.interactionState, {
+      onAction: current.onAction,
+      onShowHint: showHint,
+    });
+  };
+  const triggerSecondaryInteractRef = useRef(triggerSecondaryInteract);
+  triggerSecondaryInteractRef.current = triggerSecondaryInteract;
+
   useEffect(() => {
     const loadImg = (src: string) => {
       const i = new Image();
@@ -490,6 +511,9 @@ export const GameWorldCanvas: React.FC<GameWorldCanvasProps> = React.memo(({
       } else if (k === 'e') {
         e.preventDefault();
         triggerInteractRef.current();
+      } else if (k === 'f') {
+        e.preventDefault();
+        triggerSecondaryInteractRef.current();
       } else if (k === 'r') {
         e.preventDefault();
         const current = stateRef.current;

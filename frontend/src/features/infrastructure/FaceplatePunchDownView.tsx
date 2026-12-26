@@ -46,6 +46,7 @@ export const FaceplatePunchDownView: React.FC<FaceplatePunchDownViewProps> = ({
   faceplates,
   onInstall,
   onUninstall,
+  onUnpullCable,
   onClose,
 }) => {
   const isDismantle = mode === 'dismantle';

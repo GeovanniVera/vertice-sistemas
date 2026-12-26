@@ -366,29 +366,34 @@ export function findBestInteractable(
 
   for (const fp of Object.values(state.faceplates || {})) {
     if (fp.floor && fp.floor !== state.activeFloor) continue;
-    const occ = Object.values(fp.ports || {}).filter((p) => Boolean(p.deviceId)).length;
+    const ports = Object.values(fp.ports || {});
+    const occ = ports.filter((p) => Boolean(p.deviceId)).length;
+    const hasCables = ports.some((p) => Boolean(p.deviceId) || Boolean(p.cableAttached));
     const isInstalled = fp.status === 'INSTALLED';
     let label = '';
     if (isInstalled) {
+      const fpStd = (fp.wiringStandard || 'T568B').toUpperCase();
       label = state.placementMode
-        ? `[E] Desmontar Faceplate ${fp.label} (${occ}/6)`
+        ? hasCables
+          ? `[E] Desmontar (1/2) · Desconectar cables ${fp.label} (${occ}/6)`
+          : `[E] Desmontar (2/2) · Retirar Faceplate ${fp.label} · ${fpStd}`
         : state.showConduitLayer || state.pendingCable
-          ? `[E] Faceplate ${fp.label} (${occ}/6)`
+          ? `[E] Faceplate ${fp.label} · ${fpStd} (${occ}/6)`
           : `[E] ${fp.label} (Requiere Lentes [1]+[V])`;
     } else if (!state.placementMode) {
       label = `[E] ${fp.label} (Requiere Casco Obra [2]+[V])`;
     } else if (fp.status === 'EMPTY_WALL') {
-      label = `[E] Abrir muro ${fp.label}`;
+      label = `[E] Paso 1/3 · Abrir muro ${fp.label}`;
     } else if (fp.status === 'CUT_OPEN') {
       if (state.pendingCable?.fromKind === 'wall_trunk') {
         label = state.pendingCable.faceplateId === fp.faceplateId
-          ? `[E] Soltar mazo UTP (${fp.label})`
-          : `[E] Sacar mazo UTP en ${fp.label}`;
+          ? `[E] Paso 2/3 · Soltar mazo UTP (${fp.label})`
+          : `[E] Paso 2/3 · Sacar mazo UTP en ${fp.label}`;
       } else {
-        label = `[E] Meter mazo UTP en ${fp.label}`;
+        label = `[E] Paso 2/3 · Meter mazo UTP en ${fp.label}`;
       }
     } else {
-      label = `[E] Ponchar Faceplate ${fp.label}`;
+      label = `[E] Paso 3/3 · Ponchar Faceplate ${fp.label}`;
     }
     consider(fp.tx + 0.5, fp.ty + 0.5, {
       kind: 'faceplate',

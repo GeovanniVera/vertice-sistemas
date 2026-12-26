@@ -36,8 +36,12 @@
 
 ### Paso 3 — Minijuego de ponchado y fijación (`CABLE_PULLED` / `PUNCH_DOWN` → `INSTALLED`)
 - **Validación:** Requiere **Kit de construcción** (`#2`) y **1 × Faceplate RJ45** en Mochila o Manos.
-- **Acción:** Al presionar `E`, se abre la vista completa de ponchado (**T568B** / **T568A**) donde el jugador coloca los 8 hilos UTP en los pines `P1..P8` del jack IDC y presiona **Ponchar (Herramienta)**.
-- **Validación backend y enlace:** El servidor valida el orden de los 8 pines según el estándar elegido, guarda `wiringStandard` en el faceplate y verifica en `NetworkEngine` que **ambos extremos del enlace compartan el mismo estándar** (`T568B` ↔ `T568B` o `T568A` ↔ `T568A`) para levantar el enlace físico.
+- **Acción:** Al presionar `E`, se abre la vista unificada de ponchado (**T568B** / **T568A**) con panel simétrico:
+  - **Orden fijo de hilos:** Los 8 hilos del cable UTP se muestran en el panel izquierdo en orden fijo distinto a `T568B`/`T568A`.
+  - **Interacción:** Se puede operar con mouse (1er clic hilo izq → 2do clic pin `P1..P8` der → 3er clic pin para soltar) o teclado (`↑`/`↓`/`←`/`→` o `WASD`, `E`/`Enter`/`Espacio`, acceso directo `1–8`, `Tab` para ir al botón, `G` para abrir la Guía como drawer lateral derecho que empuja la pantalla, `R` para reiniciar).
+  - **Contexto de enlace:** El encabezado derecho muestra el faceplate par del Rack/Departamento y su estándar.
+  - Al completar los 8 pines y presionar **Ponchar (Herramienta)**, si es válido se habilita **Instalar Faceplate**.
+- **Validación backend y enlace:** El servidor valida el orden de los 8 pines según el estándar elegido, guarda `wiringStandard` en el faceplate (visible dentro de la interfaz del faceplate y en el prompt `[E]`) y verifica en `NetworkEngine` que **ambos extremos del enlace compartan el mismo estándar** (`T568B` ↔ `T568B` o `T568A` ↔ `T568A`) para levantar el enlace físico.
 - **Confirmación y cierre:** Si el ponchado es correcto, se reproduce la animación de fijación (`instalar`), se descuenta 1 × Faceplate del inventario y el faceplate queda instalado y funcional en el mapa.
 
 ---

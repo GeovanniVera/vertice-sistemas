@@ -570,6 +570,7 @@ export const App: React.FC = () => {
             faceplates={worldState.faceplates || {}}
             devices={worldState.devices}
             pendingCable={pendingCable}
+            disconnectOnly={worldState.playerInventories?.[playerId]?.equippedAccessory === 'builder-kit'}
             sparePatchCables={(() => {
               const myInv = worldState.playerInventories?.[playerId];
               const bagCat6 = (myInv?.bagSerials || []).filter((s) => {

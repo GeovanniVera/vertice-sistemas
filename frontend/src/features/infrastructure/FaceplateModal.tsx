@@ -12,6 +12,7 @@ interface FaceplateModalProps {
   devices: Record<string, DeviceState>;
   pendingCable: PendingCable | null;
   sparePatchCables?: number;
+  disconnectOnly?: boolean;
   onStartCable: (cable: PendingCable) => void;
   onClearCable: () => void;
   onPlayStepAnim: (faceplateId: string, type: OutletAnimType, extraPayload?: Record<string, unknown>) => void;
@@ -33,6 +34,7 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
   devices,
   pendingCable,
   sparePatchCables = 0,
+  disconnectOnly = false,
   onStartCable,
   onClearCable,
   onPlayStepAnim,
@@ -77,6 +79,8 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
       }
   );
   const occupiedCount = portsList.filter((p) => Boolean(p.deviceId)).length;
+  const hasCables = portsList.some((p) => Boolean(p.deviceId) || Boolean(p.cableAttached));
+  const [openedWithCables] = useState<boolean>(() => hasCables);
 
   const initialPortIdx = (() => {
     if (
@@ -136,6 +140,9 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
         portId: port.portId,
       });
       if (isHighlighted) onClearCable();
+      return;
+    }
+    if (disconnectOnly) {
       return;
     }
     if (faceplate.role === 'rack') {
@@ -219,6 +226,7 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
     return (
       <FaceplatePunchDownView
         faceplate={faceplate}
+        faceplates={faceplates}
         onInstall={(wiringStandard, pins) => {
           onClose();
           onPlayStepAnim(faceplate.faceplateId, 'instalar', {
@@ -236,6 +244,23 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
     );
   }
 
+  if (faceplate.status === 'INSTALLED' && disconnectOnly && !openedWithCables) {
+    return (
+      <FaceplatePunchDownView
+        mode="dismantle"
+        faceplate={faceplate}
+        faceplates={faceplates}
+        onInstall={() => {}}
+        onUninstall={() => {
+          onAction('REMOVE_FACEPLATE', { faceplateId: faceplate.faceplateId });
+          onClose();
+        }}
+        onUnpullCable={() => {}}
+        onClose={onClose}
+      />
+    );
+  }
+
   if (faceplate.status === 'INSTALLED') {
     return (
       <div className="modal-backdrop" onClick={onClose}>
@@ -248,7 +273,15 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
               <span className="fp-count">{occupiedCount}/6</span>
             </b>
             <small>
-              {faceplate.role === 'rack' ? 'Salida de pared hacia Rack' : 'Zona Departamento'} · Faceplate 6 Puertos Instalado
+              {faceplate.role === 'rack' ? 'Salida de pared hacia Rack' : 'Zona Departamento'} · Estándar:{' '}
+              <strong
+                style={{
+                  color:
+                    (faceplate.wiringStandard || 'T568B').toUpperCase() === 'T568A' ? '#38bdf8' : '#f4be54',
+                }}
+              >
+                {(faceplate.wiringStandard || 'T568B').toUpperCase()}
+              </strong>
             </small>
           </div>
 
@@ -363,17 +396,22 @@ export const FaceplateModal: React.FC<FaceplateModalProps> = ({
               Cable ponchado en mano ({pendingCable.label}): haz clic en un puerto libre para conectarlo.
             </div>
           )}
-          {occupiedCount === 0 && portsList.every((p) => !p.cableAttached) && (
-            <button
-              className="btn-secondary mm-mono"
-              style={{ marginTop: 10, width: '100%', fontSize: '0.7rem', padding: '6px 10px', borderColor: '#ef444466', color: '#fca5a5' }}
-              onClick={() => {
-                onAction('REMOVE_FACEPLATE', { faceplateId: faceplate.faceplateId });
-                onClose();
+          {disconnectOnly && (
+            <div
+              className="mm-mono"
+              style={{
+                marginTop: 8,
+                padding: '6px 10px',
+                borderRadius: 6,
+                background: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(245, 158, 11, 0.4)',
+                color: '#fcd34d',
+                fontSize: '0.7rem',
+                textAlign: 'center',
               }}
             >
-              Paso 1 Desmontaje: Retirar Faceplate (Recuperar placa)
-            </button>
+              Kit de construcción: desconecta los cables conectados y cierra para desmontar con [E].
+            </div>
           )}
         </div>
       </div>

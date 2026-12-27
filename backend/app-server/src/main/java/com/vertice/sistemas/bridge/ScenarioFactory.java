@@ -69,7 +69,9 @@ public class ScenarioFactory {
 
         DeviceState router06 = makeDevice("ROUTER-06", "ROUTER-06 (Gateway)", "router", "B1", "MDF", "firmware", "router-06", 2048);
         router06.interfaces.put("eth0", new NetInterface("eth0", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:00", "10.0.100.1", null, null));
-        router06.interfaces.put("eth1", new NetInterface("eth1", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:01", null, null, null));
+        NetInterface r06Eth1 = new NetInterface("eth1", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:01", "172.16.0.1", null, null);
+        r06Eth1.subnetMask = "255.255.255.252";
+        router06.interfaces.put("eth1", r06Eth1);
         router06.interfaces.put("eth2", new NetInterface("eth2", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:02", null, null, null));
         router06.interfaces.put("eth3", new NetInterface("eth3", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:03", null, null, null));
         router06.interfaces.put("vlan10", new NetInterface("vlan10", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:10", "10.0.10.1", null, null));
@@ -131,8 +133,12 @@ public class ScenarioFactory {
         state.devices.put(srvBackup.deviceId, srvBackup);
 
         DeviceState fw01 = makeDevice("FW-01", "FW-01 (Firewall Perimetral)", "firewall", "B1", "MDF", "firmware", "fw-01", 2048);
-        fw01.interfaces.put("wan0", new NetInterface("wan0", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:00", null, null, null));
-        fw01.interfaces.put("lan0", new NetInterface("lan0", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:01", null, null, null));
+        NetInterface fwWan0 = new NetInterface("wan0", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:00", "203.0.113.2", null, null);
+        fwWan0.subnetMask = "255.255.255.252";
+        NetInterface fwLan0 = new NetInterface("lan0", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:01", "172.16.0.2", "172.16.0.1", null);
+        fwLan0.subnetMask = "255.255.255.252";
+        fw01.interfaces.put("wan0", fwWan0);
+        fw01.interfaces.put("lan0", fwLan0);
         fw01.interfaces.put("opt1", new NetInterface("opt1", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:02", null, null, null));
         fw01.interfaces.put("opt2", new NetInterface("opt2", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:03", null, null, null));
         mountInRack(rackB1, fw01, 9);

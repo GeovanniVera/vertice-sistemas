@@ -81,7 +81,13 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   const formatPrompt = (devId: string) => {
     const upper = devId.toUpperCase();
-    if (upper.startsWith('SW-') || upper.startsWith('IDF-') || upper.startsWith('ROUTER-') || upper.startsWith('RTR-')) {
+    if (
+      upper.startsWith('SW-') ||
+      upper.startsWith('IDF-') ||
+      upper.startsWith('ROUTER-') ||
+      upper.startsWith('RTR-') ||
+      upper.startsWith('FW-')
+    ) {
       return `\x1b[36m${upper}#\x1b[0m `;
     }
     return `\x1b[32msysadmin@${devId.toLowerCase()}\x1b[0m:\x1b[34m~\x1b[0m$ `;
@@ -116,12 +122,16 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     const upperTarget = targetRef.current.toUpperCase();
     const isSwitchTarget = upperTarget.startsWith('SW-') || upperTarget.startsWith('IDF-');
     const isRouterTarget = upperTarget.startsWith('ROUTER-') || upperTarget.startsWith('RTR-');
+    const isFirewallTarget = upperTarget.startsWith('FW-');
     if (isSwitchTarget) {
       term.writeln(`\x1b[36mConsola CLI de Switch — ${upperTarget}\x1b[0m`);
       term.writeln("Escribe 'help' para ver comandos L2: show mac address-table, show interfaces status, show spanning-tree, switchport");
     } else if (isRouterTarget) {
       term.writeln(`\x1b[36mConsola CLI de Router — ${upperTarget}\x1b[0m`);
       term.writeln("Escribe 'help' para ver comandos L3: show ip interface brief, show ip route, show arp, ip route, interface");
+    } else if (isFirewallTarget) {
+      term.writeln(`\x1b[36mConsola CLI de Firewall — ${upperTarget}\x1b[0m`);
+      term.writeln("Escribe 'help' para ver comandos L4: show interfaces, show firewall rules, firewall allow|deny, show nat, nat add|del, show dhcp leases");
     } else {
       term.writeln('\x1b[36mVértice Sistemas — Consola SysAdmin OS (lista cerrada)\x1b[0m');
       term.writeln("Escribe 'help' o usa Tab para autocompletar: ip, ss, systemctl, nslookup, traceroute, ssh");

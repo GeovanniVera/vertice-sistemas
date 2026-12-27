@@ -2,10 +2,15 @@ package com.vertice.sistemas.engine.network;
 
 import com.vertice.sistemas.model.DeviceModel.ArpEntry;
 import com.vertice.sistemas.model.DeviceModel.DeviceState;
+import com.vertice.sistemas.model.DeviceModel.DhcpPool;
+import com.vertice.sistemas.model.DeviceModel.DnsRecord;
 import com.vertice.sistemas.model.DeviceModel.FirewallRule;
 import com.vertice.sistemas.model.DeviceModel.L1LinkPath;
+import com.vertice.sistemas.model.DeviceModel.NatRule;
 import com.vertice.sistemas.model.DeviceModel.NetInterface;
+import com.vertice.sistemas.model.DeviceModel.RouteEntry;
 import com.vertice.sistemas.model.DeviceModel.ServiceState;
+import com.vertice.sistemas.model.DeviceModel.SessionEntry;
 import com.vertice.sistemas.model.DeviceModel.TraceResult;
 import com.vertice.sistemas.model.DeviceModel.WorldState;
 import com.vertice.sistemas.model.port.DeviceLogSink;
@@ -14,8 +19,10 @@ import com.vertice.sistemas.model.port.DomainEventSink;
 import com.vertice.sistemas.model.port.L1TopologyQuery;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Pure L2/L3/DNS/Firewall engine: delegates L1 physical link queries to L1TopologyQuery,
@@ -63,6 +70,7 @@ public class L2L3Engine {
         switchingEngine.recomputeStp(state, activeLinks);
         switchingEngine.pruneStaleMacEntries(state);
         pruneStaleArpEntries(state);
+        pruneStaleSessions(state);
     }
 
     /**
@@ -113,6 +121,11 @@ public class L2L3Engine {
                         "Enlace físico interrumpido hacia el servidor DNS " + srcIface.dnsServer + " desde " + sourceDeviceId,
                         null, List.of(sourceDeviceId), 0);
             }
+            if (!isDnsServiceAvailable(dnsDev)) {
+                return new TraceResult(false, "DNS_FAIL",
+                        "Servicio DNS (53/udp) detenido en " + dnsDev.deviceId,
+                        null, List.of(sourceDeviceId), 0);
+            }
             String resolved = resolveDns(state, targetHostOrIp);
             if (resolved == null) {
                 return new TraceResult(false, "DNS_FAIL", "No se pudo resolver el dominio: " + targetHostOrIp, null, List.of(sourceDeviceId), 0);
@@ -148,7 +161,7 @@ public class L2L3Engine {
                 learnArp(src, targetIp, dstIface.mac, srcIface.portId, state.tickCount);
                 learnArp(dst, srcIface.ip, srcIface.mac, dstIface.portId, state.tickCount);
             }
-            return evaluateDestination(state, srcIface, targetIp, dst, hops, port);
+            return evaluateDestination(state, srcIface.ip, targetIp, dst, hops, port);
         }
 
         // Cross-subnet routing requires valid router gateway on source subnet
@@ -176,6 +189,9 @@ public class L2L3Engine {
         }
         List<String> fromGw = switchingEngine.findL2Path(state, activeLinks, gw.deviceId, dst.deviceId, dstVlan, null);
         if (fromGw.isEmpty()) {
+            fromGw = resolveViaNextHopRoute(state, activeLinks, gw, targetIp, dst.deviceId, dstVlan);
+        }
+        if (fromGw.isEmpty()) {
             return new TraceResult(false, "NO_LINK", "Enlace físico interrumpido entre " + sourceDeviceId + " y " + dst.deviceId + ".", targetIp, toGw, 0);
         }
 
@@ -192,7 +208,12 @@ public class L2L3Engine {
         for (int i = 1; i < fromGw.size(); i++) {
             combinedHops.add(fromGw.get(i));
         }
-        return evaluateDestination(state, srcIface, targetIp, dst, combinedHops, port);
+
+        TransitOutcome transit = evaluateTransitFirewalls(state, combinedHops, srcIface.ip, targetIp, port);
+        if (transit.blocked() != null) {
+            return transit.blocked();
+        }
+        return evaluateDestination(state, transit.effectiveSrcIp(), targetIp, dst, combinedHops, port);
     }
 
     private List<String> resolveL2L3Hops(WorldState state, List<L1LinkPath> activeLinks,
@@ -295,33 +316,48 @@ public class L2L3Engine {
         return iface.accessVlan > 0 ? iface.accessVlan : 1;
     }
 
-    private TraceResult evaluateDestination(WorldState state, NetInterface srcIface, String targetIp,
+    private TraceResult evaluateDestination(WorldState state, String effectiveSrcIp, String targetIp,
                                             DeviceState dst, List<String> hops, int port) {
         if (port > 0) {
             ServiceState ufw = dst.services.get("ufw");
             if (ufw != null && ufw.active) {
-                String verdict = evaluateFirewall(dst.firewallRules, srcIface.ip, port, "tcp");
+                String verdict = evaluateFirewall(dst.firewallRules, effectiveSrcIp, targetIp, port, "tcp");
                 if ("DENY".equals(verdict)) {
                     deviceLogSink.appendLog(dst, "firewall.log", String.format(
                             "[tick=%d] [BLOCK] IN=eth0 SRC=%s DST=%s PROTO=TCP DPT=%d (ufw)",
-                            state.tickCount, srcIface.ip, targetIp, port));
+                            state.tickCount, effectiveSrcIp, targetIp, port));
                     return new TraceResult(false, "FIREWALL_BLOCK",
                             "Conexión bloqueada por firewall (ufw) en " + dst.deviceId + " puerto " + port + "/tcp.",
                             targetIp, hops, hops.size() * 2);
                 } else {
                     deviceLogSink.appendLog(dst, "firewall.log", String.format(
                             "[tick=%d] [ALLOW] IN=eth0 SRC=%s DST=%s PROTO=TCP DPT=%d",
-                            state.tickCount, srcIface.ip, targetIp, port));
+                            state.tickCount, effectiveSrcIp, targetIp, port));
                 }
             }
 
-            boolean portListening = dst.services.values().stream()
-                    .anyMatch(s -> s.active && s.port == port);
-            if (!portListening) {
+            ServiceState listeningSvc = dst.services.values().stream()
+                    .filter(s -> s.active && s.port == port)
+                    .findFirst()
+                    .orElse(null);
+            if (listeningSvc == null) {
                 return new TraceResult(false, "PORT_CLOSED",
                         "Puerto " + port + "/tcp cerrado en " + dst.deviceId + " (servicio detenido).",
                         targetIp, hops, hops.size() * 2);
             }
+            if (port == 443) {
+                if (!listeningSvc.tlsEnabled) {
+                    return new TraceResult(false, "TLS_HANDSHAKE_FAIL",
+                            "Error TLS/Capa 6 en " + dst.deviceId + ": el servicio '" + listeningSvc.name + "' en puerto 443 no tiene TLS habilitado.",
+                            targetIp, hops, hops.size() * 2);
+                }
+                if (!listeningSvc.certValid) {
+                    return new TraceResult(false, "CERT_INVALID",
+                            "Error TLS/Capa 6 en " + dst.deviceId + ": certificado inválido o no confiable en '" + listeningSvc.name + "'.",
+                            targetIp, hops, hops.size() * 2);
+                }
+            }
+            recordActiveSessions(state, effectiveSrcIp, targetIp, port, dst, hops);
         }
         return new TraceResult(true, "OK", "Conectividad verificada hacia " + targetIp + (port > 0 ? ":" + port : ""), targetIp, hops, hops.size() * 2);
     }
@@ -340,7 +376,9 @@ public class L2L3Engine {
     }
 
     public TraceResult navigateUrl(WorldState state, String sourceDeviceId, String url) {
-        String rawUrl = (url == null ? "" : url).replaceFirst("^https?://", "").split("/")[0].trim().toLowerCase();
+        String trimmedUrl = url == null ? "" : url.trim();
+        boolean isHttps = trimmedUrl.toLowerCase().startsWith("https://");
+        String rawUrl = trimmedUrl.replaceFirst("^(?i)https?://", "").split("/")[0].trim().toLowerCase();
         String targetHost = rawUrl;
         int explicitPort = -1;
         int colonIdx = rawUrl.lastIndexOf(':');
@@ -370,36 +408,137 @@ public class L2L3Engine {
                         "Acceso denegado: solo equipos en la subred de TI (10.0.50.0/24) pueden acceder a " + targetHost + ".",
                         null, List.of(), 0);
             }
-            int p = explicitPort > 0 ? explicitPort : ("compras.vertice.com".equals(targetHost) ? 0 : 80);
+            int p = explicitPort > 0 ? explicitPort : (isHttps ? 443 : ("compras.vertice.com".equals(targetHost) ? 0 : 80));
             return tracePacket(state, sourceDeviceId, targetHost, p);
         }
         if ("nas.vertice.local".equals(targetHost) || "srv-backup.vertice.local".equals(targetHost)) {
             int p = explicitPort > 0 ? explicitPort : 873;
             return tracePacket(state, sourceDeviceId, targetHost, p);
         }
-        int p = explicitPort > 0 ? explicitPort : 80;
+        int p = explicitPort > 0 ? explicitPort : (isHttps ? 443 : 80);
         return tracePacket(state, sourceDeviceId, targetHost, p);
     }
 
-    private String evaluateFirewall(List<FirewallRule> rules, String srcIp, int port, String proto) {
+    private record TransitOutcome(String effectiveSrcIp, TraceResult blocked) {}
+
+    private List<String> resolveViaNextHopRoute(WorldState state, List<L1LinkPath> activeLinks,
+                                                DeviceState gw, String targetIp, String dstId, int dstVlan) {
+        if (gw.routingTable == null || gw.routingTable.isEmpty()) return List.of();
+        for (RouteEntry route : gw.routingTable) {
+            if (!matchesCidr(targetIp, route.networkCidr)) continue;
+            DeviceState nextHopDev = findDeviceByIp(state, route.nextHop);
+            if (nextHopDev == null || !powerQuery.isDevicePowered(state, nextHopDev.deviceId)) continue;
+            List<String> toNext = switchingEngine.findL2Path(state, activeLinks, gw.deviceId, nextHopDev.deviceId, 1, null);
+            if (toNext.isEmpty()) continue;
+            List<String> nextToDst = switchingEngine.findL2Path(state, activeLinks, nextHopDev.deviceId, dstId, dstVlan, null);
+            if (nextToDst.isEmpty()) continue;
+            List<String> combined = new ArrayList<>(toNext);
+            for (int i = 1; i < nextToDst.size(); i++) combined.add(nextToDst.get(i));
+            return combined;
+        }
+        return List.of();
+    }
+
+    private TransitOutcome evaluateTransitFirewalls(WorldState state, List<String> hops,
+                                                    String srcIp, String targetIp, int port) {
+        String currentSrcIp = srcIp;
+        for (int i = 1; i < hops.size() - 1; i++) {
+            String hop = hops.get(i);
+            String devId = hop.contains(":") ? hop.split(":", 2)[0] : hop;
+            DeviceState fw = state.devices.get(devId);
+            if (fw == null || !"firewall".equalsIgnoreCase(fw.type)) continue;
+
+            if (fw.firewallRules != null && !fw.firewallRules.isEmpty() && port > 0) {
+                String verdict = evaluateFirewall(fw.firewallRules, currentSrcIp, targetIp, port, "tcp");
+                if ("DENY".equals(verdict)) {
+                    deviceLogSink.appendLog(fw, "firewall.log", String.format(
+                            "[tick=%d] [BLOCK] FORWARD SRC=%s DST=%s PROTO=TCP DPT=%d (%s)",
+                            state.tickCount, currentSrcIp, targetIp, port, fw.deviceId));
+                    return new TransitOutcome(currentSrcIp, new TraceResult(
+                            false, "FIREWALL_BLOCK",
+                            "Tráfico bloqueado en tránsito por " + fw.deviceId + " puerto " + port + "/tcp.",
+                            targetIp, hops, hops.size() * 2));
+                }
+            }
+
+            if (fw.natRules != null) {
+                for (NatRule nat : fw.natRules) {
+                    if (("MASQUERADE".equalsIgnoreCase(nat.type) || "SNAT".equalsIgnoreCase(nat.type))
+                            && matchesCidr(currentSrcIp, nat.srcCidr)) {
+                        String translated = nat.translatedIp;
+                        if ((translated == null || translated.isBlank()) && nat.outIface != null) {
+                            NetInterface outIf = fw.interfaces.get(nat.outIface);
+                            if (outIf != null) translated = outIf.ip;
+                        }
+                        if (translated != null && !translated.isBlank()) {
+                            currentSrcIp = translated;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return new TransitOutcome(currentSrcIp, null);
+    }
+
+    /** Assigns the next available IPv4 address from a DhcpPool range for the given MAC. */
+    public String assignDhcpLease(DhcpPool pool, String mac) {
+        if (pool == null || mac == null || mac.isBlank()
+                || !isIpv4(pool.rangeStart) || !isIpv4(pool.rangeEnd)) {
+            return null;
+        }
+        if (pool.leases == null) {
+            pool.leases = new LinkedHashMap<>();
+        }
+        if (pool.leases.containsKey(mac)) {
+            return pool.leases.get(mac);
+        }
+        long start = ipv4ToLong(pool.rangeStart);
+        long end = ipv4ToLong(pool.rangeEnd);
+        for (long candidate = start; candidate <= end; candidate++) {
+            String ip = longToIpv4(candidate);
+            if (!pool.leases.containsValue(ip)) {
+                pool.leases.put(mac, ip);
+                return ip;
+            }
+        }
+        return null;
+    }
+
+    private String evaluateFirewall(List<FirewallRule> rules, String srcIp, String dstIp, int port, String proto) {
         for (FirewallRule rule : rules) {
             boolean portMatch = rule.port == 0 || rule.port == port;
             boolean protoMatch = "ANY".equalsIgnoreCase(rule.protocol) || rule.protocol.equalsIgnoreCase(proto);
             boolean srcMatch = matchesCidr(srcIp, rule.sourceCidr);
-            if (portMatch && protoMatch && srcMatch) {
+            boolean dstMatch = matchesCidr(dstIp, rule.dstCidr);
+            if (portMatch && protoMatch && srcMatch && dstMatch) {
                 return rule.action;
             }
         }
         return "ALLOW";
     }
 
-    private boolean matchesCidr(String ip, String cidr) {
-        if (cidr == null || "ANY".equalsIgnoreCase(cidr) || "0.0.0.0/0".equals(cidr)) return true;
-        if (cidr.endsWith("/24")) {
-            String prefix = cidr.substring(0, cidr.lastIndexOf('.'));
-            return ip != null && ip.startsWith(prefix + ".");
+    boolean matchesCidr(String ip, String cidr) {
+        if (cidr == null || cidr.isBlank() || "ANY".equalsIgnoreCase(cidr) || "0.0.0.0/0".equals(cidr)) return true;
+        if (ip == null || !isIpv4(ip)) return false;
+        int slash = cidr.indexOf('/');
+        if (slash > 0) {
+            String netIp = cidr.substring(0, slash);
+            if (!isIpv4(netIp)) return false;
+            try {
+                int prefix = Integer.parseInt(cidr.substring(slash + 1));
+                if (prefix < 0 || prefix > 32) return false;
+                long mask = prefix == 0 ? 0L : (~0L << (32 - prefix)) & 0xFFFFFFFFL;
+                return (ipv4ToLong(ip) & mask) == (ipv4ToLong(netIp) & mask);
+            } catch (NumberFormatException e) {
+                return false;
+            }
         }
         return cidr.equals(ip);
+    }
+
+    private String longToIpv4(long val) {
+        return ((val >> 24) & 0xFF) + "." + ((val >> 16) & 0xFF) + "." + ((val >> 8) & 0xFF) + "." + (val & 0xFF);
     }
 
     private boolean hasDuplicateMac(WorldState state, String mac) {
@@ -457,12 +596,89 @@ public class L2L3Engine {
         return null;
     }
 
+    private boolean isDnsServiceAvailable(DeviceState dnsDev) {
+        if (dnsDev.services == null || dnsDev.services.isEmpty()) return true;
+        List<ServiceState> dnsServices = dnsDev.services.values().stream()
+                .filter(s -> s.port == 53
+                        || "dns".equalsIgnoreCase(s.name)
+                        || "named".equalsIgnoreCase(s.name)
+                        || "dnsmasq".equalsIgnoreCase(s.name)
+                        || "unbound".equalsIgnoreCase(s.name))
+                .toList();
+        if (dnsServices.isEmpty()) return true;
+        return dnsServices.stream().anyMatch(s -> s.active);
+    }
+
+    private void pruneStaleSessions(WorldState state) {
+        if (state == null || state.devices == null) return;
+        for (DeviceState dev : state.devices.values()) {
+            if (dev.activeSessions == null || dev.activeSessions.isEmpty()) continue;
+            if (!powerQuery.isDevicePowered(state, dev.deviceId)) {
+                dev.activeSessions.clear();
+                continue;
+            }
+            boolean hasAnyActiveLink = dev.interfaces != null && dev.interfaces.values().stream()
+                    .anyMatch(ni -> !"LOGICAL_VLAN".equals(ni.media) && ni.linkUp && ni.adminUp);
+            if (!hasAnyActiveLink) {
+                dev.activeSessions.clear();
+            }
+        }
+    }
+
+    private void recordActiveSessions(WorldState state, String srcIp, String dstIp, int port,
+                                      DeviceState dst, List<String> hops) {
+        String proto = switch (port) {
+            case 22 -> "SSH";
+            case 53 -> "DNS";
+            case 80 -> "HTTP";
+            case 443 -> "HTTPS";
+            default -> "TCP";
+        };
+        int srcPort = 49152 + Math.abs((srcIp + ":" + dstIp + ":" + port).hashCode() % 16383);
+        upsertSession(dst, proto, srcIp, srcPort, dstIp, port, state.tickCount);
+        for (String hopId : hops) {
+            DeviceState hopDev = state.devices.get(hopId);
+            if (hopDev != null && "firewall".equalsIgnoreCase(hopDev.type)) {
+                upsertSession(hopDev, proto, srcIp, srcPort, dstIp, port, state.tickCount);
+            }
+        }
+    }
+
+    private void upsertSession(DeviceState dev, String proto, String srcIp, int srcPort,
+                               String dstIp, int dstPort, long tick) {
+        if (dev == null) return;
+        if (dev.activeSessions == null) dev.activeSessions = new ArrayList<>();
+        for (SessionEntry s : dev.activeSessions) {
+            if (proto.equals(s.protocol) && srcIp.equals(s.srcIp) && dstIp.equals(s.dstIp) && dstPort == s.dstPort) {
+                s.state = "ESTABLISHED";
+                s.startedTick = tick;
+                return;
+            }
+        }
+        String sid = "SES-" + (dev.activeSessions.size() + 1);
+        dev.activeSessions.add(new SessionEntry(sid, proto, srcIp, srcPort, dstIp, dstPort, "ESTABLISHED", tick));
+    }
+
     private String resolveDns(WorldState state, String domain) {
-        return state.dnsRecords.stream()
-                .filter(r -> r.domain.equalsIgnoreCase(domain))
-                .map(r -> r.ip)
-                .findFirst()
-                .orElse(null);
+        String current = domain;
+        Set<String> visited = new HashSet<>();
+        for (int depth = 0; depth < 5 && current != null; depth++) {
+            final String lookup = current;
+            if (!visited.add(lookup.toLowerCase())) {
+                return null;
+            }
+            DnsRecord match = state.dnsRecords.stream()
+                    .filter(r -> r.domain != null && r.domain.equalsIgnoreCase(lookup))
+                    .findFirst()
+                    .orElse(null);
+            if (match == null) return null;
+            if ("CNAME".equalsIgnoreCase(match.type) && match.target != null && !match.target.isBlank()) {
+                current = match.target.trim();
+                continue;
+            }
+            return match.ip;
+        }
+        return null;
     }
 
     private boolean sameSubnet(String ipA, String ipB, String subnetMask) {

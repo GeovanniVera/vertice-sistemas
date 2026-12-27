@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { DeviceState, NetInterface } from '../../../types/simulation';
 import { RackChassisFrame } from '../../../components/hardware/RackChassisFrame';
 import { getDevicePowerPresentation, SelectedRackPort } from './rackHelpers';
 import { DevicePowerInlets, Rj45Jack, RockerPowerSwitch } from './PhysicalConnectors';
+import { FirewallL4Panel } from './FirewallL4Panel';
 import './RackFirewallUnit.css';
 
 const FW_PORTS = [
@@ -19,6 +20,7 @@ interface RackFirewallFrontProps {
   registerPortRef: (deviceId: string, portId: string) => (el: HTMLButtonElement | null) => void;
   onSelectPort: (port: SelectedRackPort) => void;
   onUnmount?: () => void;
+  onOpenConsole?: (deviceId: string) => void;
 }
 
 export const RackFirewallFront: React.FC<RackFirewallFrontProps> = ({
@@ -28,8 +30,8 @@ export const RackFirewallFront: React.FC<RackFirewallFrontProps> = ({
   registerPortRef,
   onSelectPort,
   onUnmount,
+  onOpenConsole,
 }) => {
-  const [showConsole, setShowConsole] = useState(false);
   const pwr = getDevicePowerPresentation(dev);
   const isPowered = pwr.isOn;
   const sysLedCls = pwr.ledTone === 'green' ? ' ok' : pwr.ledTone === 'amber' ? ' ambar' : '';
@@ -54,15 +56,6 @@ export const RackFirewallFront: React.FC<RackFirewallFrontProps> = ({
       };
     });
   }, [dev.interfaces]);
-
-  const cliText = useMemo(() => {
-    if (!isPowered) return 'Sin respuesta: FW-01 apagado.';
-    const lines = ports.map(
-      ({ iface, role }) =>
-        `${iface.portId.padEnd(7)} (${role.padEnd(4)}) ${(iface.linkUp ? 'UP' : 'DOWN').padEnd(6)} ${iface.connectedDeviceId ? `→ ${iface.connectedDeviceId}:${iface.connectedPortId}` : 'Libre'}`
-    );
-    return `${dev.deviceId}# opnsense-cli interfaces\n${lines.join('\n')}`;
-  }, [isPowered, ports, dev.deviceId]);
 
   return (
     <div style={{ minWidth: 0 }}>
@@ -97,11 +90,9 @@ export const RackFirewallFront: React.FC<RackFirewallFrontProps> = ({
           <Rj45Jack
             size="md"
             isConsole
-            connected={showConsole}
-            selected={showConsole}
             cableColor="#2f8fe0"
-            onClick={() => setShowConsole((v) => !v)}
-            title="Consola Serial RJ45"
+            onClick={() => isPowered && onOpenConsole?.(dev.deviceId)}
+            title={isPowered ? `Abrir Consola CLI (${dev.deviceId}#)` : 'Enciende el firewall para abrir Consola'}
           />
 
           <div className="fw-puertos">
@@ -131,7 +122,11 @@ export const RackFirewallFront: React.FC<RackFirewallFrontProps> = ({
         </div>
       </RackChassisFrame>
 
-      {showConsole && <div className="fw-console-box">{cliText}</div>}
+      <FirewallL4Panel
+        dev={dev}
+        isPowered={isPowered}
+        onOpenConsole={onOpenConsole}
+      />
     </div>
   );
 };

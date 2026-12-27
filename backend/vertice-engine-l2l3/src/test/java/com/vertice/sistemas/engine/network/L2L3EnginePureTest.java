@@ -1,8 +1,14 @@
 package com.vertice.sistemas.engine.network;
 
 import com.vertice.sistemas.model.DeviceModel.DeviceState;
+import com.vertice.sistemas.model.DeviceModel.DhcpPool;
+import com.vertice.sistemas.model.DeviceModel.DnsRecord;
+import com.vertice.sistemas.model.DeviceModel.FirewallRule;
 import com.vertice.sistemas.model.DeviceModel.L1LinkPath;
+import com.vertice.sistemas.model.DeviceModel.NatRule;
 import com.vertice.sistemas.model.DeviceModel.NetInterface;
+import com.vertice.sistemas.model.DeviceModel.RouteEntry;
+import com.vertice.sistemas.model.DeviceModel.ServiceState;
 import com.vertice.sistemas.model.DeviceModel.TraceResult;
 import com.vertice.sistemas.model.DeviceModel.WorldState;
 import com.vertice.sistemas.model.port.DevicePowerQuery;
@@ -305,5 +311,167 @@ class L2L3EnginePureTest {
         NetInterface chosen = engine.findSubnetInterface(router, "10.0.10.34", "255.255.255.0");
         assertNotNull(chosen);
         assertEquals("vlan20", chosen.portId);
+    }
+
+    @Test
+    void matchesCidrSupportsSlash27AndTransitFirewallNatAndDhcpPool() {
+        L2L3Engine engine = createEngine(new ArrayList<>());
+
+        // 1. matchesCidr /27
+        assertTrue(engine.matchesCidr("10.0.10.2", "10.0.10.0/27"));
+        assertFalse(engine.matchesCidr("10.0.10.34", "10.0.10.0/27"));
+
+        // 2. DHCP Pool /27 sequential lease assignment
+        DhcpPool pool = new DhcpPool("POOL-V10", 10, "10.0.10.0/27", "10.0.10.2", "10.0.10.30", "10.0.10.1", "10.0.100.1");
+        assertEquals("10.0.10.2", engine.assignDhcpLease(pool, "02:00:00:00:00:01"));
+        assertEquals("10.0.10.3", engine.assignDhcpLease(pool, "02:00:00:00:00:02"));
+        assertEquals("10.0.10.2", engine.assignDhcpLease(pool, "02:00:00:00:00:01"));
+
+        // 3. Transit FW-01 ACLs + NAT (PC -> ROUTER-06 -> FW-01 -> WAN-SRV)
+        WorldState state = new WorldState();
+        DeviceState pc = active("PC-01", "pc");
+        NetInterface pcEth = accessPort("eth0", "02:00:00:00:00:10", "10.0.10.2", 1);
+        pcEth.subnetMask = "255.255.255.224";
+        pcEth.gateway = "10.0.10.1";
+        pc.interfaces.put("eth0", pcEth);
+
+        DeviceState r06 = active("ROUTER-06", "router");
+        NetInterface r06Eth0 = accessPort("eth0", "02:00:00:00:06:00", "10.0.10.1", 1);
+        r06Eth0.subnetMask = "255.255.255.224";
+        NetInterface r06Eth1 = accessPort("eth1", "02:00:00:00:06:01", "172.16.0.1", 1);
+        r06Eth1.subnetMask = "255.255.255.252";
+        r06.interfaces.put("eth0", r06Eth0);
+        r06.interfaces.put("eth1", r06Eth1);
+        r06.routingTable.add(new RouteEntry("203.0.113.0/30", "172.16.0.2", "eth1", "STATIC"));
+
+        DeviceState fw = active("FW-01", "firewall");
+        NetInterface fwLan = accessPort("lan0", "02:00:00:00:09:01", "172.16.0.2", 1);
+        fwLan.subnetMask = "255.255.255.252";
+        NetInterface fwWan = accessPort("wan0", "02:00:00:00:09:00", "203.0.113.2", 1);
+        fwWan.subnetMask = "255.255.255.252";
+        fw.interfaces.put("lan0", fwLan);
+        fw.interfaces.put("wan0", fwWan);
+        fw.firewallRules.add(new FirewallRule("FW-DENY-22", "DENY", "10.0.10.0/27", 22, "tcp"));
+        fw.firewallRules.add(new FirewallRule("FW-ALLOW-443", "ALLOW", "10.0.10.0/27", 443, "tcp"));
+        fw.natRules.add(new NatRule("NAT-1", "MASQUERADE", "10.0.10.0/27", "wan0", "203.0.113.2", 0, 0));
+
+        DeviceState wanSrv = active("WAN-SRV", "server");
+        NetInterface wanEth = accessPort("eth0", "02:00:00:00:99:01", "203.0.113.1", 1);
+        wanEth.subnetMask = "255.255.255.252";
+        wanSrv.interfaces.put("eth0", wanEth);
+        ServiceState httpsSvc = new ServiceState("https", 443, "tcp", true, 64);
+        httpsSvc.tlsEnabled = true;
+        httpsSvc.certSubject = "wan.vertice.com";
+        httpsSvc.certValid = true;
+        wanSrv.services.put("https", httpsSvc);
+        wanSrv.services.put("ssh", new ServiceState("ssh", 22, "tcp", true, 32));
+        wanSrv.services.put("ufw", new ServiceState("ufw", 0, "ANY", true, 16));
+        // WAN server only allows 443 from FW-01 NAT public IP 203.0.113.2, denying private 10.0.10.2
+        wanSrv.firewallRules.add(new FirewallRule("W-ALLOW-NAT", "ALLOW", "203.0.113.2", 443, "tcp"));
+        wanSrv.firewallRules.add(new FirewallRule("W-DENY-ALL", "DENY", "ANY", 443, "tcp"));
+
+        state.devices.put(pc.deviceId, pc);
+        state.devices.put(r06.deviceId, r06);
+        state.devices.put(fw.deviceId, fw);
+        state.devices.put(wanSrv.deviceId, wanSrv);
+        state.l1Links.add(new L1LinkPath("l1", "PC-01", "eth0", "ROUTER-06", "eth0", "COPPER_RJ45", "LINK_UP", List.of("PC-01:eth0", "ROUTER-06:eth0"), null, ""));
+        state.l1Links.add(new L1LinkPath("l2", "ROUTER-06", "eth1", "FW-01", "lan0", "COPPER_RJ45", "LINK_UP", List.of("ROUTER-06:eth1", "FW-01:lan0"), null, ""));
+        state.l1Links.add(new L1LinkPath("l3", "FW-01", "wan0", "WAN-SRV", "eth0", "COPPER_RJ45", "LINK_UP", List.of("FW-01:wan0", "WAN-SRV:eth0"), null, ""));
+
+        TraceResult sshBlocked = engine.tracePacket(state, "PC-01", "203.0.113.1", 22);
+        assertFalse(sshBlocked.success());
+        assertEquals("FIREWALL_BLOCK", sshBlocked.statusCode());
+
+        TraceResult httpsOk = engine.tracePacket(state, "PC-01", "203.0.113.1", 443);
+        assertTrue(httpsOk.success(), "NAT + FW-ALLOW-443 should pass: " + httpsOk.message());
+    }
+
+    @Test
+    void dnsCnameChainAndLoopProtectionAndHttpsTlsAndActiveSessions() {
+        L2L3Engine engine = createEngine(new ArrayList<>());
+        WorldState state = new WorldState();
+        state.tickCount = 42;
+
+        DeviceState pc = active("PC-01", "pc");
+        pc.interfaces.put("eth0", accessPort("eth0", "02:00:00:00:00:11", "10.0.10.2", 1));
+        pc.interfaces.get("eth0").gateway = "10.0.10.1";
+        pc.interfaces.get("eth0").dnsServer = "10.0.100.1";
+
+        DeviceState sw = active("SW-01", "switch");
+        sw.interfaces.put("p1", accessPort("p1", "02:00:00:00:02:01", null, 10));
+        sw.interfaces.put("p2", trunkPort("p2", "02:00:00:00:02:02", "1,10"));
+
+        DeviceState r06 = active("ROUTER-06", "router");
+        r06.interfaces.put("eth0", trunkPort("eth0", "02:00:00:00:06:00", "1,10"));
+        r06.interfaces.get("eth0").ip = "10.0.100.1";
+        r06.interfaces.put("vlan10", new NetInterface("vlan10", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:10", "10.0.10.1", null, null));
+        r06.interfaces.get("vlan10").vlanId = 10;
+        r06.interfaces.get("vlan10").linkUp = true;
+        r06.services.put("dns", new ServiceState("dns", 53, "udp", true, 16));
+
+        DeviceState fw = active("FW-01", "firewall");
+        fw.interfaces.put("lan0", accessPort("lan0", "02:00:00:00:09:01", "10.0.100.2", 1));
+        fw.firewallRules.add(new FirewallRule("FW-ALLOW-ALL", "ALLOW", "ANY", 443, "tcp"));
+
+        DeviceState srv = active("SRV-04", "server");
+        srv.interfaces.put("eth0", accessPort("eth0", "02:00:00:00:04:01", "10.0.100.10", 1));
+        ServiceState httpsNoTls = new ServiceState("nginx-tls", 443, "tcp", true, 64);
+        httpsNoTls.tlsEnabled = false;
+        srv.services.put("nginx-tls", httpsNoTls);
+
+        state.devices.put(pc.deviceId, pc);
+        state.devices.put(sw.deviceId, sw);
+        state.devices.put(r06.deviceId, r06);
+        state.devices.put(fw.deviceId, fw);
+        state.devices.put(srv.deviceId, srv);
+
+        state.l1Links.add(new L1LinkPath("l1", "PC-01", "eth0", "SW-01", "p1", "COPPER_RJ45", "LINK_UP", List.of("PC-01:eth0", "SW-01:p1"), null, ""));
+        state.l1Links.add(new L1LinkPath("l1b", "SW-01", "p2", "ROUTER-06", "eth0", "COPPER_RJ45", "LINK_UP", List.of("SW-01:p2", "ROUTER-06:eth0"), null, ""));
+        state.l1Links.add(new L1LinkPath("l2", "ROUTER-06", "eth0", "FW-01", "lan0", "COPPER_RJ45", "LINK_UP", List.of("ROUTER-06:eth0", "FW-01:lan0"), null, ""));
+        state.l1Links.add(new L1LinkPath("l3", "FW-01", "lan0", "SRV-04", "eth0", "COPPER_RJ45", "LINK_UP", List.of("FW-01:lan0", "SRV-04:eth0"), null, ""));
+
+        // CNAME -> A resolution + CNAME loop protection
+        DnsRecord cname = new DnsRecord("portal.vertice.local", null);
+        cname.type = "CNAME";
+        cname.target = "srv-04.vertice.local";
+        state.dnsRecords.add(cname);
+        state.dnsRecords.add(new DnsRecord("srv-04.vertice.local", "10.0.100.10"));
+
+        DnsRecord loopA = new DnsRecord("loop1.vertice.local", null);
+        loopA.type = "CNAME";
+        loopA.target = "loop2.vertice.local";
+        DnsRecord loopB = new DnsRecord("loop2.vertice.local", null);
+        loopB.type = "CNAME";
+        loopB.target = "loop1.vertice.local";
+        state.dnsRecords.add(loopA);
+        state.dnsRecords.add(loopB);
+
+        TraceResult loopFail = engine.navigateUrl(state, "PC-01", "https://loop1.vertice.local");
+        assertFalse(loopFail.success());
+        assertEquals("DNS_FAIL", loopFail.statusCode());
+
+        // TLS handshake fail when tlsEnabled=false
+        TraceResult tlsFail = engine.navigateUrl(state, "PC-01", "https://portal.vertice.local");
+        assertFalse(tlsFail.success());
+        assertEquals("TLS_HANDSHAKE_FAIL", tlsFail.statusCode());
+
+        // Cert invalid fail when tlsEnabled=true but certValid=false
+        httpsNoTls.tlsEnabled = true;
+        httpsNoTls.certValid = false;
+        TraceResult certFail = engine.navigateUrl(state, "PC-01", "https://portal.vertice.local");
+        assertFalse(certFail.success());
+        assertEquals("CERT_INVALID", certFail.statusCode());
+
+        // Valid TLS succeeds and populates activeSessions on destination and FW-01
+        httpsNoTls.certValid = true;
+        httpsNoTls.certSubject = "*.vertice.local";
+        TraceResult httpsOk = engine.navigateUrl(state, "PC-01", "https://portal.vertice.local");
+        assertTrue(httpsOk.success(), "Expected HTTPS success: " + httpsOk.message());
+        assertFalse(srv.activeSessions.isEmpty());
+        assertEquals("HTTPS", srv.activeSessions.get(0).protocol);
+        assertEquals(443, srv.activeSessions.get(0).dstPort);
+        assertEquals("ESTABLISHED", srv.activeSessions.get(0).state);
+        assertEquals(42L, srv.activeSessions.get(0).startedTick);
+        assertFalse(fw.activeSessions.isEmpty(), "Transit firewall should record conntrack session");
     }
 }

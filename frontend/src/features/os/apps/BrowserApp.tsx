@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Home, Plus, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Home, Lock, Plus, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
 import { CatalogItem, WorldState } from '../../../types/simulation';
 import { BrowserTabState } from '../types';
 import { BrowserWebPages } from './BrowserWebPages';
@@ -25,6 +25,9 @@ const ERROR_TITLES: Record<string, { title: string; code: string }> = {
   DNS_FAIL: { title: 'No se puede acceder a este sitio', code: 'ERR_NAME_NOT_RESOLVED' },
   FIREWALL_BLOCK: { title: 'Conexión bloqueada por Firewall', code: 'ERR_CONNECTION_BLOCKED' },
   SERVICE_DOWN: { title: 'El sitio rechazó la conexión', code: 'ERR_CONNECTION_REFUSED' },
+  PORT_CLOSED: { title: 'Puerto cerrado en el servidor', code: 'ERR_CONNECTION_REFUSED' },
+  TLS_HANDSHAKE_FAIL: { title: 'No se puede establecer conexión segura (TLS)', code: 'ERR_SSL_PROTOCOL_ERROR' },
+  CERT_INVALID: { title: 'La conexión no es privada (Certificado inválido)', code: 'ERR_CERT_AUTHORITY_INVALID' },
 };
 
 /**
@@ -48,6 +51,9 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({
   const errMeta = state.result
     ? ERROR_TITLES[state.result.statusCode] || { title: 'Sin conexión a la red', code: 'ERR_CONNECTION_TIMED_OUT' }
     : null;
+  const activeUrl = (state.url || state.draft || '').trim().toLowerCase();
+  const isHttpsUrl = activeUrl.startsWith('https://');
+  const dnsRecords = worldState.dnsRecords || [];
 
   return (
     <div className="browser-shell" style={{ flex: 1, minHeight: 0 }}>
@@ -69,6 +75,49 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({
           onChange={(e) => onUpdateState(winId, { draft: e.target.value })}
           onKeyDown={(e) => e.key === 'Enter' && onGoUrl(winId, state.draft)}
         />
+        {!state.home && state.url && (
+          isHttpsUrl ? (
+            <span
+              className="mm-mono"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: '10px',
+                padding: '2px 7px',
+                borderRadius: 4,
+                whiteSpace: 'nowrap',
+                color: state.result?.ok ? '#4ade80' : '#f87171',
+                background: state.result?.ok ? 'rgba(34, 197, 94, 0.12)' : 'rgba(248, 113, 113, 0.12)',
+                border: `1px solid ${state.result?.ok ? 'rgba(74, 222, 128, 0.35)' : 'rgba(248, 113, 113, 0.35)'}`,
+              }}
+              title={state.result?.ok ? 'Conexión cifrada HTTPS (TLS 1.3)' : 'Error en handshake o certificado TLS'}
+            >
+              {state.result?.ok ? <Lock size={11} /> : <ShieldAlert size={11} />}
+              {state.result?.ok ? 'HTTPS · TLS válido' : 'HTTPS · Error TLS'}
+            </span>
+          ) : (
+            <span
+              className="mm-mono"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: '10px',
+                padding: '2px 7px',
+                borderRadius: 4,
+                whiteSpace: 'nowrap',
+                color: '#fbbf24',
+                background: 'rgba(251, 191, 36, 0.12)',
+                border: '1px solid rgba(251, 191, 36, 0.35)',
+              }}
+              title="Tráfico HTTP en texto plano (puerto 80)"
+            >
+              <AlertTriangle size={11} />
+              HTTP · No seguro
+            </span>
+          )
+        )}
         <button
           className="hypr-btn-accent mm-mono"
           style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '5px 10px' }}
@@ -172,6 +221,40 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({
                 </span>
               </button>
             </div>
+
+            {dnsRecords.length > 0 && (
+              <div
+                className="mm-mono"
+                style={{
+                  width: '100%',
+                  maxWidth: 560,
+                  marginTop: 10,
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  border: '1px solid rgba(56, 189, 248, 0.18)',
+                  fontSize: '0.68rem',
+                  textAlign: 'left',
+                }}
+              >
+                <div style={{ color: '#94a3b8', fontWeight: 700, marginBottom: 4 }}>
+                  ZONA DNS ACTIVA ({dnsRecords.length} registros)
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 48px 1fr', gap: 4, color: '#cbd5e1', maxHeight: 110, overflowY: 'auto' }}>
+                  {dnsRecords.map((rec) => {
+                    const recType = rec.type || 'A';
+                    const targetVal = recType === 'CNAME' ? rec.target : rec.ip;
+                    return (
+                      <React.Fragment key={`${rec.domain}-${recType}`}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rec.domain}</span>
+                        <span style={{ color: recType === 'CNAME' ? '#38bdf8' : '#4ade80' }}>{recType}</span>
+                        <span style={{ color: '#94a3b8' }}>{targetVal || '-'}</span>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {state.addingShortcut && (
               <div

@@ -47,14 +47,60 @@ export interface ServiceState {
   protocol: string;
   active: boolean;
   ramMb: number;
+  tlsEnabled?: boolean;
+  certSubject?: string | null;
+  certValid?: boolean;
+}
+
+export interface DnsRecord {
+  domain: string;
+  ip: string | null;
+  type?: 'A' | 'CNAME' | string;
+  target?: string | null;
+  ttl?: number;
+}
+
+export interface SessionEntry {
+  sessionId: string;
+  protocol: string;
+  srcIp: string;
+  srcPort: number;
+  dstIp: string;
+  dstPort: number;
+  state: string;
+  startedTick: number;
 }
 
 export interface FirewallRule {
   id: string;
   action: 'ALLOW' | 'DENY';
   sourceCidr: string;
+  dstCidr?: string;
   port: number;
   protocol: string;
+  direction?: string;
+  zone?: string;
+}
+
+export interface NatRule {
+  id: string;
+  type: 'SNAT' | 'MASQUERADE' | 'DNAT' | string;
+  srcCidr: string;
+  outIface: string;
+  translatedIp: string;
+  originalPort: number;
+  translatedPort: number;
+}
+
+export interface DhcpPool {
+  poolId: string;
+  vlanId: number;
+  networkCidr: string;
+  rangeStart: string;
+  rangeEnd: string;
+  gateway: string;
+  dnsServer: string;
+  leases: Record<string, string>;
 }
 
 export interface HardwareComponent {
@@ -113,6 +159,7 @@ export interface DeviceState {
   macTable?: Record<string, MacEntry>;
   arpTable?: Record<string, ArpEntry>;
   routingTable?: RouteEntry[];
+  activeSessions?: SessionEntry[];
   hostname: string;
   powered: boolean;
   powerSwitch?: boolean;
@@ -140,6 +187,8 @@ export interface DeviceState {
   interfaces: Record<string, NetInterface>;
   services: Record<string, ServiceState>;
   firewallRules: FirewallRule[];
+  natRules?: NatRule[];
+  dhcpPools?: DhcpPool[];
 }
 
 export interface Alert {
@@ -413,6 +462,7 @@ export interface WorldState {
   alerts: Alert[];
   metrics: Record<string, MetricSample>;
   activeTicket: TicketState | null;
+  dnsRecords?: DnsRecord[];
   eventLog: string[];
   appRecordCount: number;
   backupJobs: BackupJob[];

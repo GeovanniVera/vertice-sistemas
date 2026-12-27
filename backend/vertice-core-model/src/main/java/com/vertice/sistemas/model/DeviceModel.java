@@ -507,9 +507,12 @@ public class DeviceModel {
         public Map<String, NetInterface> interfaces = new LinkedHashMap<>();
         public Map<String, ServiceState> services = new LinkedHashMap<>();
         public List<FirewallRule> firewallRules = new ArrayList<>();
+        public List<NatRule> natRules = new ArrayList<>();
+        public List<DhcpPool> dhcpPools = new ArrayList<>();
         public Map<String, MacEntry> macTable = new LinkedHashMap<>();
         public Map<String, ArpEntry> arpTable = new LinkedHashMap<>();
         public List<RouteEntry> routingTable = new ArrayList<>();
+        public List<SessionEntry> activeSessions = new ArrayList<>();
         public Map<String, List<String>> logs = new LinkedHashMap<>();
         public Map<String, String> vfsFiles = new LinkedHashMap<>();
         public List<String> cronJobs = new ArrayList<>();
@@ -565,6 +568,9 @@ public class DeviceModel {
         public String protocol; // tcp, udp
         public boolean active;
         public int ramMb;
+        public boolean tlsEnabled = false;
+        public String certSubject = null;
+        public boolean certValid = true;
 
         public ServiceState() {}
 
@@ -581,8 +587,11 @@ public class DeviceModel {
         public String id;
         public String action; // ALLOW, DENY
         public String sourceCidr; // e.g. 10.0.10.0/24 or ANY
+        public String dstCidr = "ANY";
         public int port; // 0 = ANY
         public String protocol; // tcp, udp, ANY
+        public String direction = "IN"; // IN | OUT | FORWARD
+        public String zone = "ANY";     // LAN | WAN | DMZ | ANY
 
         public FirewallRule() {}
 
@@ -595,15 +604,90 @@ public class DeviceModel {
         }
     }
 
+    public static class NatRule {
+        public String id;
+        public String type; // SNAT | MASQUERADE | DNAT
+        public String srcCidr;
+        public String outIface;
+        public String translatedIp;
+        public int originalPort;
+        public int translatedPort;
+
+        public NatRule() {}
+
+        public NatRule(String id, String type, String srcCidr, String outIface,
+                       String translatedIp, int originalPort, int translatedPort) {
+            this.id = id;
+            this.type = type;
+            this.srcCidr = srcCidr;
+            this.outIface = outIface;
+            this.translatedIp = translatedIp;
+            this.originalPort = originalPort;
+            this.translatedPort = translatedPort;
+        }
+    }
+
+    public static class DhcpPool {
+        public String poolId;
+        public int vlanId;
+        public String networkCidr;
+        public String rangeStart;
+        public String rangeEnd;
+        public String gateway;
+        public String dnsServer;
+        public Map<String, String> leases = new LinkedHashMap<>();
+
+        public DhcpPool() {}
+
+        public DhcpPool(String poolId, int vlanId, String networkCidr, String rangeStart,
+                        String rangeEnd, String gateway, String dnsServer) {
+            this.poolId = poolId;
+            this.vlanId = vlanId;
+            this.networkCidr = networkCidr;
+            this.rangeStart = rangeStart;
+            this.rangeEnd = rangeEnd;
+            this.gateway = gateway;
+            this.dnsServer = dnsServer;
+        }
+    }
+
     public static class DnsRecord {
         public String domain;
         public String ip;
+        public String type = "A"; // A | CNAME
+        public String target = null;
+        public int ttl = 60;
 
         public DnsRecord() {}
 
         public DnsRecord(String domain, String ip) {
             this.domain = domain;
             this.ip = ip;
+        }
+    }
+
+    public static class SessionEntry {
+        public String sessionId;
+        public String protocol; // SSH, HTTP, HTTPS, DNS, TCP
+        public String srcIp;
+        public int srcPort;
+        public String dstIp;
+        public int dstPort;
+        public String state; // ESTABLISHED, TIME_WAIT
+        public long startedTick;
+
+        public SessionEntry() {}
+
+        public SessionEntry(String sessionId, String protocol, String srcIp, int srcPort,
+                            String dstIp, int dstPort, String state, long startedTick) {
+            this.sessionId = sessionId;
+            this.protocol = protocol;
+            this.srcIp = srcIp;
+            this.srcPort = srcPort;
+            this.dstIp = dstIp;
+            this.dstPort = dstPort;
+            this.state = state;
+            this.startedTick = startedTick;
         }
     }
 

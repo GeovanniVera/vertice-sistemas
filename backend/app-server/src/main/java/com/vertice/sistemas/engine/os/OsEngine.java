@@ -1,5 +1,6 @@
 package com.vertice.sistemas.engine.os;
 
+import com.vertice.sistemas.engine.network.IpCidrUtils;
 import com.vertice.sistemas.engine.network.L2L3Engine;
 import com.vertice.sistemas.engine.network.NetworkEngine;
 import com.vertice.sistemas.model.DeviceModel.*;
@@ -17,11 +18,17 @@ public class OsEngine {
 
     private final NetworkEngine networkEngine;
     private final L2L3Engine l2l3Engine;
+    private final SwitchCliInterpreter switchCli;
+    private final RouterCliInterpreter routerCli;
+    private final FirewallCliInterpreter firewallCli;
     private final Map<String, String> activeSessionUsers = new ConcurrentHashMap<>();
 
     public OsEngine(NetworkEngine networkEngine, L2L3Engine l2l3Engine) {
         this.networkEngine = networkEngine;
         this.l2l3Engine = l2l3Engine;
+        this.switchCli = new SwitchCliInterpreter(l2l3Engine);
+        this.routerCli = new RouterCliInterpreter(networkEngine);
+        this.firewallCli = new FirewallCliInterpreter();
     }
 
     public record TerminalResult(String output, boolean stateChanged, String newTargetDeviceId) {}
@@ -53,13 +60,13 @@ public class OsEngine {
             return new TerminalResult("Error: " + deviceId + " está apagado.", false, null);
         }
         if ("switch".equalsIgnoreCase(dev.type)) {
-            return executeSwitchCommand(state, dev, rawCommand);
+            return switchCli.execute(state, dev, rawCommand);
         }
         if ("router".equalsIgnoreCase(dev.type)) {
-            return executeRouterCommand(state, dev, rawCommand);
+            return routerCli.execute(state, dev, rawCommand);
         }
         if ("firewall".equalsIgnoreCase(dev.type)) {
-            return executeFirewallCommand(state, dev, rawCommand);
+            return firewallCli.execute(state, dev, rawCommand);
         }
         if ("firmware".equals(dev.osMode)) {
             return new TerminalResult("Dispositivo de red administrado (" + dev.deviceId + "). Usa un equipo Linux (PC-TI-01 o SRV-04) para terminal.", false, null);
@@ -78,7 +85,7 @@ public class OsEngine {
         String defaultUser = (dev.users != null && !dev.users.isEmpty())
                 ? dev.users.stream().filter(u -> !"root".equals(u.username)).map(u -> u.username).findFirst().orElse(dev.users.get(0).username)
                 : "sysadmin";
-        String currentUser = activeSessionUsers.getOrDefault(dev.deviceId, defaultUser);
+        String currentUser = activeSessionUsers.getOrDefault(sessionKey(state, dev.deviceId), defaultUser);
 
         return switch (cmd) {
             case "help" -> new TerminalResult(
@@ -114,14 +121,14 @@ public class OsEngine {
             case "hostname" -> new TerminalResult(dev.hostname != null ? dev.hostname : dev.deviceId, false, null);
             case "whoami" -> new TerminalResult(currentUser, false, null);
             case "exit", "logout" -> {
-                activeSessionUsers.remove(dev.deviceId);
+                activeSessionUsers.remove(sessionKey(state, dev.deviceId));
                 yield new TerminalResult("logout\nSesión finalizada en " + dev.deviceId + ".", false, null);
             }
             case "ls" -> handleLs(dev, parts);
             case "cat" -> handleCat(dev, parts);
             case "tail" -> handleTail(dev, parts);
             case "ip" -> handleIp(state, dev, parts);
-            case "arp" -> handleArp(dev);
+            case "arp" -> formatArpTable(dev);
             case "route" -> handleIpRoute(dev);
             case "ethtool" -> handleEthtool(dev, parts);
             case "ping" -> handlePing(state, dev, parts);
@@ -134,15 +141,13 @@ public class OsEngine {
             case "systemctl" -> handleSystemctl(state, dev, parts);
             case "ufw" -> handleUfw(state, dev, parts);
             case "dns" -> handleDns(state, dev, parts);
-            case "show" -> handleShow(state, dev, parts);
-            case "clear" -> handleClear(dev, parts);
-            case "switchport" -> handleSwitchport(state, dev, parts);
+            case "show", "clear", "switchport" -> switchCli.execute(state, dev, rawCommand);
             case "crontab" -> new TerminalResult(
                     dev.cronJobs.isEmpty() ? "no crontab for " + currentUser : String.join("\n", dev.cronJobs),
                     false, null);
             case "date" -> new TerminalResult(dev.bios.systemDate, false, null);
             case "shutdown" -> {
-                activeSessionUsers.remove(dev.deviceId);
+                activeSessionUsers.remove(sessionKey(state, dev.deviceId));
                 NetworkEngine.appendLog(dev, "syslog",
                         String.format("[%s] systemd[1]: Clean shutdown initiated by %s.", dev.bios.systemDate, currentUser));
                 dev.powerSwitch = false;
@@ -214,7 +219,7 @@ public class OsEngine {
 
     private TerminalResult handleIp(WorldState state, DeviceState dev, String[] parts) {
         if (parts.length >= 2 && ("neigh".equalsIgnoreCase(parts[1]) || "n".equalsIgnoreCase(parts[1]))) {
-            return handleArp(dev);
+            return formatArpTable(dev);
         }
         if (parts.length >= 2 && ("route".equalsIgnoreCase(parts[1]) || "r".equalsIgnoreCase(parts[1]))) {
             return handleIpRoute(dev);
@@ -237,27 +242,27 @@ public class OsEngine {
             }
             String[] ipSplit = parts[argIdx].split("/", 2);
             String newIp = ipSplit[0];
-            if (!isValidIpv4(newIp)) {
+            if (!IpCidrUtils.isValidIpv4(newIp)) {
                 return new TerminalResult("Error: IPv4 inválida '" + parts[argIdx] + "'. Ejemplo: 10.0.10.25/24", false, null);
             }
-            String newMask = eth0.subnetMask != null && isValidIpv4(eth0.subnetMask) ? eth0.subnetMask : "255.255.255.0";
+            String newMask = eth0.subnetMask != null && IpCidrUtils.isValidIpv4(eth0.subnetMask) ? eth0.subnetMask : "255.255.255.0";
             if (ipSplit.length == 2) {
                 try {
                     int cidr = Integer.parseInt(ipSplit[1]);
                     if (cidr < 1 || cidr > 30) {
                         return new TerminalResult("Error: prefijo CIDR fuera de rango (usa /1 a /30).", false, null);
                     }
-                    newMask = cidrToMask(cidr);
+                    newMask = IpCidrUtils.cidrToMask(cidr);
                 } catch (NumberFormatException e) {
                     return new TerminalResult("Error: prefijo CIDR inválido '" + ipSplit[1] + "'.", false, null);
                 }
             }
             String newGw = parts[argIdx + 1];
-            if (!isValidIpv4(newGw)) {
+            if (!IpCidrUtils.isValidIpv4(newGw)) {
                 return new TerminalResult("Error: gateway IPv4 inválido '" + newGw + "'.", false, null);
             }
             String newDns = parts.length >= argIdx + 3 ? parts[argIdx + 2] : newGw;
-            if (!isValidIpv4(newDns)) {
+            if (!IpCidrUtils.isValidIpv4(newDns)) {
                 return new TerminalResult("Error: DNS IPv4 inválido '" + newDns + "'.", false, null);
             }
 
@@ -267,7 +272,7 @@ public class OsEngine {
             eth0.dnsServer = newDns;
             networkEngine.tick(state);
             return new TerminalResult(String.format("%s configurado: ip=%s/%d (%s) gw=%s dns=%s",
-                    ifaceName, eth0.ip, maskToCidr(eth0.subnetMask), eth0.subnetMask, eth0.gateway, eth0.dnsServer), true, null);
+                    ifaceName, eth0.ip, IpCidrUtils.maskToCidr(eth0.subnetMask), eth0.subnetMask, eth0.gateway, eth0.dnsServer), true, null);
         }
         StringBuilder sb = new StringBuilder();
         int idx = 1;
@@ -278,7 +283,7 @@ public class OsEngine {
                     iface.linkUp ? "UP" : "DOWN"));
             sb.append(String.format("    link/ether %s\n", iface.mac));
             if (iface.ip != null) {
-                int cidr = maskToCidr(iface.subnetMask);
+                int cidr = IpCidrUtils.maskToCidr(iface.subnetMask);
                 sb.append(String.format("    inet %s/%d gw %s dns %s\n",
                         iface.ip, cidr,
                         iface.gateway != null ? iface.gateway : "-",
@@ -292,8 +297,8 @@ public class OsEngine {
         StringBuilder sb = new StringBuilder();
         for (NetInterface iface : dev.interfaces.values()) {
             if (iface.ip == null || iface.ip.isBlank()) continue;
-            int cidr = maskToCidr(iface.subnetMask);
-            String netAddr = networkAddress(iface.ip, iface.subnetMask);
+            int cidr = IpCidrUtils.maskToCidr(iface.subnetMask);
+            String netAddr = IpCidrUtils.networkAddress(iface.ip, iface.subnetMask);
             if (iface.gateway != null && !iface.gateway.isBlank()) {
                 sb.append(String.format("default via %s dev %s\n", iface.gateway, iface.portId));
             }
@@ -376,7 +381,7 @@ public class OsEngine {
         if (primary.dnsServer == null || primary.dnsServer.isBlank()) {
             return new TerminalResult(";; connection timed out; no DNS server configured in " + primary.portId, false, null);
         }
-        TraceResult dnsReach = l2l3Engine.tracePacket(state, dev.deviceId, primary.dnsServer, 0);
+        TraceResult dnsReach = l2l3Engine.tracePacket(state, dev.deviceId, primary.dnsServer, 53);
         if (!dnsReach.success()) {
             return new TerminalResult(String.format(
                     ";; connection timed out; no servers could be reached (%s: [%s] %s)",
@@ -527,7 +532,7 @@ public class OsEngine {
                             state.tickCount, sshUser, dev.deviceId));
             return new TerminalResult("Permission denied (publickey): el usuario '" + sshUser + "' no existe en " + targetDev.deviceId + ".", false, null);
         }
-        activeSessionUsers.put(targetDev.deviceId, sshUser);
+        activeSessionUsers.put(sessionKey(state, targetDev.deviceId), sshUser);
         NetworkEngine.appendLog(targetDev, "auth.log",
                 String.format("[tick=%d] Accepted publickey for %s from %s port 22 ssh2",
                         state.tickCount, sshUser, dev.deviceId));
@@ -629,457 +634,7 @@ public class OsEngine {
         return new TerminalResult("Comando ufw no reconocido. Usa: ufw status | ufw allow 80/tcp | ufw deny 80/tcp | ufw delete <ID>", false, null);
     }
 
-    private TerminalResult executeRouterCommand(WorldState state, DeviceState dev, String rawCommand) {
-        String trimmed = rawCommand == null ? "" : rawCommand.trim();
-        if (trimmed.isEmpty()) {
-            return new TerminalResult("", false, null);
-        }
-        String[] parts = trimmed.split("\\s+");
-        String cmd = parts[0].toLowerCase(Locale.ROOT);
-        return switch (cmd) {
-            case "help" -> new TerminalResult(
-                    "Comandos CLI de Router (" + dev.deviceId + "):\n" +
-                    "  show ip interface brief                    - Interfaces físicas y subinterfaces VLAN\n" +
-                    "  show ip route                              - Rutas conectadas (C) y estáticas (S)\n" +
-                    "  show arp                                   - Tabla ARP dinámica\n" +
-                    "  clear arp-cache                            - Limpiar tabla ARP\n" +
-                    "  ip route add <cidr> via <nextHop> [dev <if>] - Agregar ruta estática\n" +
-                    "  ip route del <cidr>                        - Eliminar ruta estática\n" +
-                    "  interface <vlanIf> ip <ip/cidr>            - Crear/actualizar subinterfaz VLAN\n" +
-                    "  hostname / exit",
-                    false, null);
-            case "show" -> handleRouterShow(dev, parts);
-            case "clear" -> {
-                if (parts.length >= 2 && "arp-cache".equalsIgnoreCase(parts[1])) {
-                    if (dev.arpTable != null) dev.arpTable.clear();
-                    yield new TerminalResult("Caché ARP de " + dev.deviceId + " limpiada.", true, null);
-                }
-                yield new TerminalResult("Uso: clear arp-cache", false, null);
-            }
-            case "ip" -> handleRouterIpRoute(dev, parts);
-            case "interface" -> handleRouterInterface(state, dev, parts);
-            case "hostname" -> new TerminalResult(dev.hostname != null ? dev.hostname : dev.deviceId, false, null);
-            case "exit", "logout" -> new TerminalResult("Sesión de consola cerrada.", false, null);
-            default -> new TerminalResult("Comando no disponible en consola de router. Usa 'help'.", false, null);
-        };
-    }
-
-    private TerminalResult executeFirewallCommand(WorldState state, DeviceState dev, String rawCommand) {
-        String trimmed = rawCommand == null ? "" : rawCommand.trim();
-        if (trimmed.isEmpty()) {
-            return new TerminalResult("", false, null);
-        }
-        String[] parts = trimmed.split("\\s+");
-        String cmd = parts[0].toLowerCase(Locale.ROOT);
-        return switch (cmd) {
-            case "help" -> new TerminalResult(
-                    "Comandos CLI de Firewall (" + dev.deviceId + "):\n" +
-                    "  show interfaces                                          - Interfaces (wan0, lan0, opt1, opt2)\n" +
-                    "  show firewall rules                                      - Listar reglas ACL activas\n" +
-                    "  firewall allow|deny <src> to <dst> [proto tcp|udp|ANY] [port <n>] [zone LAN|WAN|DMZ|ANY]\n" +
-                    "  firewall del <id>                                        - Eliminar regla ACL\n" +
-                    "  show nat                                                 - Listar reglas NAT\n" +
-                    "  nat add masquerade <srcCidr> out <iface>                 - Agregar regla MASQUERADE\n" +
-                    "  nat add snat <srcCidr> out <iface> to <ip>               - Agregar regla SNAT\n" +
-                    "  nat add dnat <srcCidr> port <orig> to <ip>:<trans>       - Agregar regla DNAT\n" +
-                    "  nat del <id>                                             - Eliminar regla NAT\n" +
-                    "  show dhcp leases                                         - Listar pools DHCP y leases\n" +
-                    "  show sessions                                            - Listar sesiones activas (conntrack)\n" +
-                    "  hostname / exit",
-                    false, null);
-            case "show" -> handleFirewallShow(dev, parts);
-            case "firewall" -> handleFirewallRuleCmd(state, dev, parts);
-            case "nat" -> handleFirewallNatCmd(dev, parts);
-            case "hostname" -> new TerminalResult(dev.hostname != null ? dev.hostname : dev.deviceId, false, null);
-            case "exit", "logout" -> new TerminalResult("Sesión de consola cerrada.", false, null);
-            default -> new TerminalResult("Comando no disponible en consola de firewall. Usa 'help'.", false, null);
-        };
-    }
-
-    private TerminalResult handleFirewallShow(DeviceState dev, String[] parts) {
-        if (parts.length >= 2 && "interfaces".equalsIgnoreCase(parts[1])) {
-            StringBuilder sb = new StringBuilder("Interface  IP-Address       Mask/CIDR          Status   Link\n---------  ---------------  -----------------  -------  ----\n");
-            for (NetInterface ni : dev.interfaces.values()) {
-                String ip = ni.ip != null && !ni.ip.isBlank() ? ni.ip : "unassigned";
-                String mask = ni.ip != null && !ni.ip.isBlank()
-                        ? (ni.subnetMask + "/" + maskToCidr(ni.subnetMask))
-                        : "-";
-                String status = ni.adminUp ? "up" : "admin-down";
-                String link = ni.linkUp && ni.adminUp ? "up" : "down";
-                sb.append(String.format("%-9s  %-15s  %-17s  %-7s  %s%n", ni.portId, ip, mask, status, link));
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        if (parts.length >= 3 && "firewall".equalsIgnoreCase(parts[1]) && "rules".equalsIgnoreCase(parts[2])) {
-            if (dev.firewallRules == null || dev.firewallRules.isEmpty()) {
-                return new TerminalResult("(sin reglas de firewall)", false, null);
-            }
-            StringBuilder sb = new StringBuilder("ID      Action  Src               Dst               Proto  Port   Dir      Zone\n------  ------  ----------------  ----------------  -----  -----  -------  ----\n");
-            for (FirewallRule r : dev.firewallRules) {
-                String dst = r.dstCidr != null && !r.dstCidr.isBlank() ? r.dstCidr : "ANY";
-                String proto = r.protocol != null ? r.protocol : "ANY";
-                String port = r.port > 0 ? String.valueOf(r.port) : "ANY";
-                String dir = r.direction != null ? r.direction : "IN";
-                String zone = r.zone != null ? r.zone : "ANY";
-                sb.append(String.format("%-6s  %-6s  %-16s  %-16s  %-5s  %-5s  %-7s  %s%n",
-                        r.id, r.action, r.sourceCidr, dst, proto, port, dir, zone));
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        if (parts.length >= 2 && "nat".equalsIgnoreCase(parts[1])) {
-            if (dev.natRules == null || dev.natRules.isEmpty()) {
-                return new TerminalResult("(sin reglas NAT)", false, null);
-            }
-            StringBuilder sb = new StringBuilder("ID      Type        Src               OutIface  TranslatedIP     OrigPort  TransPort\n------  ----------  ----------------  --------  ---------------  --------  ---------\n");
-            for (NatRule n : dev.natRules) {
-                String tip = n.translatedIp != null && !n.translatedIp.isBlank() ? n.translatedIp : "-";
-                String outIf = n.outIface != null && !n.outIface.isBlank() ? n.outIface : "-";
-                String oPort = n.originalPort > 0 ? String.valueOf(n.originalPort) : "-";
-                String tPort = n.translatedPort > 0 ? String.valueOf(n.translatedPort) : "-";
-                sb.append(String.format("%-6s  %-10s  %-16s  %-8s  %-15s  %-8s  %s%n",
-                        n.id, n.type, n.srcCidr, outIf, tip, oPort, tPort));
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        if (parts.length >= 3 && "dhcp".equalsIgnoreCase(parts[1]) && "leases".equalsIgnoreCase(parts[2])) {
-            if (dev.dhcpPools == null || dev.dhcpPools.isEmpty()) {
-                return new TerminalResult("(sin pools DHCP configurados)", false, null);
-            }
-            StringBuilder sb = new StringBuilder();
-            for (DhcpPool pool : dev.dhcpPools) {
-                sb.append(String.format("Pool %s (VLAN %d, %s, rango %s-%s, gw %s)%n",
-                        pool.poolId, pool.vlanId, pool.networkCidr, pool.rangeStart, pool.rangeEnd, pool.gateway));
-                if (pool.leases == null || pool.leases.isEmpty()) {
-                    sb.append("  (sin leases activos)\n");
-                } else {
-                    for (Map.Entry<String, String> entry : pool.leases.entrySet()) {
-                        sb.append(String.format("  %s -> %s%n", entry.getKey(), entry.getValue()));
-                    }
-                }
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        if (parts.length >= 2 && "sessions".equalsIgnoreCase(parts[1])) {
-            if (dev.activeSessions == null || dev.activeSessions.isEmpty()) {
-                return new TerminalResult("(sin sesiones activas en conntrack)", false, null);
-            }
-            StringBuilder sb = new StringBuilder("ID      Proto  Src                    Dst                    State        Tick\n------  -----  ---------------------  ---------------------  -----------  ----\n");
-            for (SessionEntry s : dev.activeSessions) {
-                sb.append(String.format("%-6s  %-5s  %-21s  %-21s  %-11s  %d%n",
-                        s.sessionId, s.protocol, s.srcIp + ":" + s.srcPort, s.dstIp + ":" + s.dstPort, s.state, s.startedTick));
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        return new TerminalResult("Uso: show interfaces | show firewall rules | show nat | show dhcp leases | show sessions", false, null);
-    }
-
-    private TerminalResult handleFirewallRuleCmd(WorldState state, DeviceState dev, String[] parts) {
-        if (parts.length >= 3 && "del".equalsIgnoreCase(parts[1])) {
-            String ruleId = parts[2];
-            boolean removed = dev.firewallRules != null && dev.firewallRules.removeIf(r -> r.id.equalsIgnoreCase(ruleId));
-            return new TerminalResult(removed ? "Regla " + ruleId + " eliminada." : "No se encontró la regla " + ruleId + ".", removed, null);
-        }
-        if (parts.length >= 5 && ("allow".equalsIgnoreCase(parts[1]) || "deny".equalsIgnoreCase(parts[1])) && "to".equalsIgnoreCase(parts[3])) {
-            String action = "allow".equalsIgnoreCase(parts[1]) ? "ALLOW" : "DENY";
-            String srcCidr = normalizeCidrOrAny(parts[2]);
-            String dstCidr = normalizeCidrOrAny(parts[4]);
-            if (srcCidr == null) {
-                return new TerminalResult("Error: CIDR origen inválido '" + parts[2] + "'. Usa ANY o x.x.x.x/nn.", false, null);
-            }
-            if (dstCidr == null) {
-                return new TerminalResult("Error: CIDR destino inválido '" + parts[4] + "'. Usa ANY o x.x.x.x/nn.", false, null);
-            }
-            String proto = "ANY";
-            int port = 0;
-            String zone = "ANY";
-            for (int i = 5; i < parts.length; i++) {
-                String kw = parts[i].toLowerCase(Locale.ROOT);
-                if ("proto".equals(kw) && i + 1 < parts.length) {
-                    String p = parts[++i].toLowerCase(Locale.ROOT);
-                    if (!"tcp".equals(p) && !"udp".equals(p) && !"any".equals(p)) {
-                        return new TerminalResult("Error: protocolo inválido '" + p + "'. Usa tcp, udp o ANY.", false, null);
-                    }
-                    proto = "any".equals(p) ? "ANY" : p;
-                } else if ("port".equals(kw) && i + 1 < parts.length) {
-                    try {
-                        port = Integer.parseInt(parts[++i]);
-                        if (port < 0 || port > 65535) {
-                            return new TerminalResult("Error: puerto fuera de rango (0..65535).", false, null);
-                        }
-                    } catch (NumberFormatException e) {
-                        return new TerminalResult("Error: puerto inválido '" + parts[i] + "'.", false, null);
-                    }
-                } else if ("zone".equals(kw) && i + 1 < parts.length) {
-                    String z = parts[++i].toUpperCase(Locale.ROOT);
-                    if (!"LAN".equals(z) && !"WAN".equals(z) && !"DMZ".equals(z) && !"ANY".equals(z)) {
-                        return new TerminalResult("Error: zona inválida '" + z + "'. Usa LAN, WAN, DMZ o ANY.", false, null);
-                    }
-                    zone = z;
-                } else {
-                    return new TerminalResult("Error: argumento no reconocido '" + parts[i] + "'.", false, null);
-                }
-            }
-            if (dev.firewallRules == null) dev.firewallRules = new ArrayList<>();
-            String id = nextRuleId(dev.firewallRules.stream().map(r -> r.id).toList(), "FW-");
-            FirewallRule rule = new FirewallRule(id, action, srcCidr, port, proto);
-            rule.dstCidr = dstCidr;
-            rule.direction = "FORWARD";
-            rule.zone = zone;
-            dev.firewallRules.add(rule);
-            NetworkEngine.appendLog(dev, "firewall.log",
-                    String.format("[tick=%d] [FW] Regla %s agregada: %s %s -> %s proto=%s port=%s zone=%s",
-                            state.tickCount, id, action, srcCidr, dstCidr, proto, port == 0 ? "ANY" : port, zone));
-            return new TerminalResult(
-                    String.format("Regla %s agregada: %s %s -> %s proto=%s port=%s zone=%s",
-                            id, action, srcCidr, dstCidr, proto, port == 0 ? "ANY" : port, zone),
-                    true, null);
-        }
-        return new TerminalResult("Uso: firewall allow|deny <src> to <dst> [proto tcp|udp|ANY] [port <n>] [zone LAN|WAN|DMZ|ANY] | firewall del <id>", false, null);
-    }
-
-    private TerminalResult handleFirewallNatCmd(DeviceState dev, String[] parts) {
-        if (parts.length >= 3 && "del".equalsIgnoreCase(parts[1])) {
-            String natId = parts[2];
-            boolean removed = dev.natRules != null && dev.natRules.removeIf(n -> n.id.equalsIgnoreCase(natId));
-            return new TerminalResult(removed ? "Regla NAT " + natId + " eliminada." : "No se encontró la regla NAT " + natId + ".", removed, null);
-        }
-        if (parts.length >= 6 && "add".equalsIgnoreCase(parts[1]) && "masquerade".equalsIgnoreCase(parts[2]) && "out".equalsIgnoreCase(parts[4])) {
-            String srcCidr = normalizeCidrOrAny(parts[3]);
-            String outIf = parts[5];
-            if (srcCidr == null) {
-                return new TerminalResult("Error: CIDR origen inválido '" + parts[3] + "'.", false, null);
-            }
-            if (dev.natRules == null) dev.natRules = new ArrayList<>();
-            String id = nextRuleId(dev.natRules.stream().map(n -> n.id).toList(), "NAT-");
-            dev.natRules.add(new NatRule(id, "MASQUERADE", srcCidr, outIf, "", 0, 0));
-            return new TerminalResult("Regla NAT " + id + " agregada: MASQUERADE " + srcCidr + " out " + outIf, true, null);
-        }
-        if (parts.length >= 8 && "add".equalsIgnoreCase(parts[1]) && "snat".equalsIgnoreCase(parts[2])
-                && "out".equalsIgnoreCase(parts[4]) && "to".equalsIgnoreCase(parts[6])) {
-            String srcCidr = normalizeCidrOrAny(parts[3]);
-            String outIf = parts[5];
-            String translatedIp = parts[7];
-            if (srcCidr == null) {
-                return new TerminalResult("Error: CIDR origen inválido '" + parts[3] + "'.", false, null);
-            }
-            if (!isValidIpv4(translatedIp)) {
-                return new TerminalResult("Error: IP traducida inválida '" + translatedIp + "'.", false, null);
-            }
-            if (dev.natRules == null) dev.natRules = new ArrayList<>();
-            String id = nextRuleId(dev.natRules.stream().map(n -> n.id).toList(), "NAT-");
-            dev.natRules.add(new NatRule(id, "SNAT", srcCidr, outIf, translatedIp, 0, 0));
-            return new TerminalResult("Regla NAT " + id + " agregada: SNAT " + srcCidr + " out " + outIf + " to " + translatedIp, true, null);
-        }
-        if (parts.length >= 8 && "add".equalsIgnoreCase(parts[1]) && "dnat".equalsIgnoreCase(parts[2])
-                && "port".equalsIgnoreCase(parts[4]) && "to".equalsIgnoreCase(parts[6])) {
-            String srcCidr = normalizeCidrOrAny(parts[3]);
-            if (srcCidr == null) {
-                return new TerminalResult("Error: CIDR origen inválido '" + parts[3] + "'.", false, null);
-            }
-            int origPort;
-            try {
-                origPort = Integer.parseInt(parts[5]);
-            } catch (NumberFormatException e) {
-                return new TerminalResult("Error: puerto original inválido '" + parts[5] + "'.", false, null);
-            }
-            String[] target = parts[7].split(":", 2);
-            if (target.length != 2 || !isValidIpv4(target[0])) {
-                return new TerminalResult("Error: destino DNAT inválido '" + parts[7] + "'. Usa <ip>:<puerto>.", false, null);
-            }
-            int transPort;
-            try {
-                transPort = Integer.parseInt(target[1]);
-            } catch (NumberFormatException e) {
-                return new TerminalResult("Error: puerto destino inválido '" + target[1] + "'.", false, null);
-            }
-            if (dev.natRules == null) dev.natRules = new ArrayList<>();
-            String id = nextRuleId(dev.natRules.stream().map(n -> n.id).toList(), "NAT-");
-            dev.natRules.add(new NatRule(id, "DNAT", srcCidr, "wan0", target[0], origPort, transPort));
-            return new TerminalResult("Regla NAT " + id + " agregada: DNAT " + srcCidr + " :" + origPort + " -> " + target[0] + ":" + transPort, true, null);
-        }
-        return new TerminalResult("Uso: nat add masquerade <src> out <if> | nat add snat <src> out <if> to <ip> | nat add dnat <src> port <p> to <ip>:<p> | nat del <id>", false, null);
-    }
-
-    private String normalizeCidrOrAny(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        if ("any".equalsIgnoreCase(raw)) return "ANY";
-        if ("0.0.0.0/0".equals(raw)) return "0.0.0.0/0";
-        if (isValidIpv4(raw)) return raw;
-        String[] parts = raw.split("/", 2);
-        if (parts.length != 2 || !isValidIpv4(parts[0])) return null;
-        try {
-            int prefix = Integer.parseInt(parts[1]);
-            return (prefix >= 0 && prefix <= 32) ? parts[0] + "/" + prefix : null;
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private String nextRuleId(List<String> existingIds, String prefix) {
-        int max = 0;
-        for (String id : existingIds) {
-            if (id != null && id.toUpperCase(Locale.ROOT).startsWith(prefix)) {
-                try {
-                    max = Math.max(max, Integer.parseInt(id.substring(prefix.length())));
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
-        return prefix + (max + 1);
-    }
-
-    private TerminalResult handleRouterShow(DeviceState dev, String[] parts) {
-        if (parts.length >= 4 && "ip".equalsIgnoreCase(parts[1]) && "interface".equalsIgnoreCase(parts[2]) && parts[3].toLowerCase(Locale.ROOT).startsWith("brief")) {
-            StringBuilder sb = new StringBuilder("Interface   IP-Address       Mask/CIDR          VLAN   Status   Protocol\n----------  ---------------  -----------------  -----  -------  --------\n");
-            for (NetInterface ni : dev.interfaces.values()) {
-                String ip = ni.ip != null && !ni.ip.isBlank() ? ni.ip : "unassigned";
-                String mask = ni.ip != null && !ni.ip.isBlank()
-                        ? (ni.subnetMask + "/" + maskToCidr(ni.subnetMask))
-                        : "-";
-                int vlan = ni.vlanId > 0 ? ni.vlanId : parseVlanSuffix(ni.portId);
-                String vlanStr = vlan > 0 ? String.valueOf(vlan) : "-";
-                String status = ni.adminUp ? "up" : "admin-down";
-                String proto = ni.linkUp && ni.adminUp ? "up" : "down";
-                sb.append(String.format("%-11s %-15s  %-17s  %-5s  %-7s  %s%n", ni.portId, ip, mask, vlanStr, status, proto));
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        if (parts.length >= 3 && "ip".equalsIgnoreCase(parts[1]) && "route".equalsIgnoreCase(parts[2])) {
-            StringBuilder sb = new StringBuilder("Codes: C - connected, S - static\n\n");
-            boolean any = false;
-            for (NetInterface ni : dev.interfaces.values()) {
-                if (ni.ip == null || ni.ip.isBlank() || !ni.linkUp || !ni.adminUp) continue;
-                int cidr = maskToCidr(ni.subnetMask);
-                String net = networkAddress(ni.ip, ni.subnetMask);
-                sb.append(String.format("C    %s/%d is directly connected, %s%n", net, cidr, ni.portId));
-                any = true;
-            }
-            if (dev.routingTable != null) {
-                for (RouteEntry route : dev.routingTable) {
-                    String devPart = route.outIface != null && !route.outIface.isBlank() ? ", " + route.outIface : "";
-                    sb.append(String.format("S    %s [1/0] via %s%s%n", route.networkCidr, route.nextHop, devPart));
-                    any = true;
-                }
-            }
-            if (!any) sb.append("(sin rutas activas)");
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        if (parts.length >= 2 && "arp".equalsIgnoreCase(parts[1])) {
-            return handleArp(dev);
-        }
-        return new TerminalResult("Uso: show ip interface brief | show ip route | show arp", false, null);
-    }
-
-    private TerminalResult handleRouterIpRoute(DeviceState dev, String[] parts) {
-        if (parts.length >= 6 && "route".equalsIgnoreCase(parts[1]) && "add".equalsIgnoreCase(parts[2]) && "via".equalsIgnoreCase(parts[4])) {
-            String cidr = parts[3];
-            String nextHop = parts[5];
-            String outIface = (parts.length >= 8 && "dev".equalsIgnoreCase(parts[6])) ? parts[7] : "";
-            String[] cidrParts = cidr.split("/", 2);
-            if (cidrParts.length != 2 || !isValidIpv4(cidrParts[0])) {
-                return new TerminalResult("Error: CIDR inválido '" + cidr + "'. Ejemplo: 10.0.20.0/27", false, null);
-            }
-            try {
-                int prefix = Integer.parseInt(cidrParts[1]);
-                if (prefix < 1 || prefix > 30) {
-                    return new TerminalResult("Error: prefijo CIDR fuera de rango (1..30).", false, null);
-                }
-            } catch (NumberFormatException e) {
-                return new TerminalResult("Error: prefijo CIDR inválido '" + cidrParts[1] + "'.", false, null);
-            }
-            if (!isValidIpv4(nextHop)) {
-                return new TerminalResult("Error: next-hop IPv4 inválido '" + nextHop + "'.", false, null);
-            }
-            if (dev.routingTable == null) dev.routingTable = new ArrayList<>();
-            dev.routingTable.removeIf(r -> cidr.equals(r.networkCidr));
-            dev.routingTable.add(new RouteEntry(cidr, nextHop, outIface, "STATIC"));
-            return new TerminalResult("Ruta estática agregada: " + cidr + " via " + nextHop + (outIface.isBlank() ? "" : " dev " + outIface), true, null);
-        }
-        if (parts.length >= 4 && "route".equalsIgnoreCase(parts[1]) && "del".equalsIgnoreCase(parts[2])) {
-            String cidr = parts[3];
-            boolean removed = dev.routingTable != null && dev.routingTable.removeIf(r -> cidr.equals(r.networkCidr));
-            return new TerminalResult(removed ? "Ruta estática eliminada: " + cidr : "No existe ruta estática para: " + cidr, removed, null);
-        }
-        return new TerminalResult("Uso: ip route add <cidr> via <nextHop> [dev <iface>] | ip route del <cidr>", false, null);
-    }
-
-    private TerminalResult handleRouterInterface(WorldState state, DeviceState dev, String[] parts) {
-        if (parts.length < 4 || !"ip".equalsIgnoreCase(parts[2])) {
-            return new TerminalResult("Uso: interface <vlanIface> ip <ip/cidr> (ej. interface vlan10 ip 10.0.10.1/27)", false, null);
-        }
-        String ifName = parts[1];
-        String[] ipParts = parts[3].split("/", 2);
-        if (ipParts.length != 2 || !isValidIpv4(ipParts[0])) {
-            return new TerminalResult("Error: IP/CIDR inválido '" + parts[3] + "'. Ejemplo: 10.0.10.1/27", false, null);
-        }
-        int prefix;
-        try {
-            prefix = Integer.parseInt(ipParts[1]);
-            if (prefix < 1 || prefix > 30) {
-                return new TerminalResult("Error: prefijo CIDR fuera de rango (1..30).", false, null);
-            }
-        } catch (NumberFormatException e) {
-            return new TerminalResult("Error: prefijo CIDR inválido '" + ipParts[1] + "'.", false, null);
-        }
-        String mask = cidrToMask(prefix);
-        for (NetInterface other : dev.interfaces.values()) {
-            if (other.portId.equalsIgnoreCase(ifName)) continue;
-            if (other.ip == null || other.ip.isBlank()) continue;
-            String otherMask = isValidIpv4(other.subnetMask) ? other.subnetMask : "255.255.255.0";
-            if (subnetsOverlap(ipParts[0], mask, other.ip, otherMask)) {
-                int otherCidr = maskToCidr(otherMask);
-                return new TerminalResult(String.format(
-                        "Error: la subred %s/%d se traslapa con %s (%s/%d).",
-                        networkAddress(ipParts[0], mask), prefix, other.portId,
-                        networkAddress(other.ip, otherMask), otherCidr), false, null);
-            }
-        }
-        NetInterface iface = dev.interfaces.get(ifName);
-        int parsedVlan = parseVlanSuffix(ifName);
-        if (iface == null) {
-            String mac = String.format("02:00:00:00:06:%02x", Math.max(1, parsedVlan) & 0xFF);
-            iface = new NetInterface(ifName, "FRONT", "LOGICAL_VLAN", false, mac, ipParts[0], null, null);
-            NetInterface trunk = dev.interfaces.get("eth0");
-            iface.linkUp = trunk != null ? trunk.linkUp : dev.powered;
-            dev.interfaces.put(ifName, iface);
-        }
-        iface.ip = ipParts[0];
-        iface.subnetMask = mask;
-        if (parsedVlan > 0) {
-            iface.vlanId = parsedVlan;
-        }
-        iface.adminUp = true;
-        networkEngine.tick(state);
-        return new TerminalResult(String.format("Subinterfaz %s configurada: %s/%d (%s) vlan=%d",
-                ifName, iface.ip, prefix, iface.subnetMask, iface.vlanId), true, null);
-    }
-
-    private static int parseVlanSuffix(String portId) {
-        if (portId == null) return 0;
-        String lower = portId.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("vlan") || lower.contains(".")) {
-            String digits = lower.replaceFirst("^.*?(\\d+)$", "$1");
-            if (!digits.equals(lower)) {
-                try {
-                    return Integer.parseInt(digits);
-                } catch (NumberFormatException ignored) {
-                    return 0;
-                }
-            }
-        }
-        return 0;
-    }
-
-    private boolean subnetsOverlap(String ipA, String maskA, String ipB, String maskB) {
-        long a = ipv4ToLong(ipA);
-        long ma = ipv4ToLong(maskA);
-        long b = ipv4ToLong(ipB);
-        long mb = ipv4ToLong(maskB);
-        long shorterMask = Long.bitCount(ma) <= Long.bitCount(mb) ? ma : mb;
-        return (a & shorterMask) == (b & shorterMask);
-    }
-
-    private TerminalResult handleArp(DeviceState dev) {
+    static TerminalResult formatArpTable(DeviceState dev) {
         if (dev.arpTable == null || dev.arpTable.isEmpty()) {
             return new TerminalResult("IP              MAC                Interface   Age/Tick\n--------------  -----------------  ----------  --------\n(tabla ARP vacía)", false, null);
         }
@@ -1090,127 +645,12 @@ public class OsEngine {
         return new TerminalResult(sb.toString().trim(), false, null);
     }
 
-    private TerminalResult executeSwitchCommand(WorldState state, DeviceState dev, String rawCommand) {
-        String trimmed = rawCommand == null ? "" : rawCommand.trim();
-        if (trimmed.isEmpty()) {
-            return new TerminalResult("", false, null);
-        }
-        String[] parts = trimmed.split("\\s+");
-        String cmd = parts[0].toLowerCase(Locale.ROOT);
-        return switch (cmd) {
-            case "help" -> new TerminalResult(
-                    "Comandos CLI de Switch (" + dev.deviceId + "):\n" +
-                    "  show mac address-table             - Tabla CAM de direcciones MAC\n" +
-                    "  show interfaces status             - Estado L1/VLAN/STP de puertos\n" +
-                    "  show spanning-tree                 - Estado STP de puertos\n" +
-                    "  clear mac address-table            - Limpiar tabla CAM\n" +
-                    "  switchport mode <puerto> <access|trunk>\n" +
-                    "  switchport access vlan <puerto> <vlanId>\n" +
-                    "  switchport trunk allowed vlan <puerto> <lista>\n" +
-                    "  hostname / exit",
-                    false, null);
-            case "show" -> handleShow(state, dev, parts);
-            case "clear" -> handleClear(dev, parts);
-            case "switchport" -> handleSwitchport(state, dev, parts);
-            case "hostname" -> new TerminalResult(dev.hostname != null ? dev.hostname : dev.deviceId, false, null);
-            case "exit", "logout" -> new TerminalResult("Sesión de consola cerrada.", false, null);
-            default -> new TerminalResult("Comando no disponible en consola de switch. Usa 'help'.", false, null);
-        };
-    }
-
-    private TerminalResult handleShow(WorldState state, DeviceState dev, String[] parts) {
-        if (parts.length >= 3 && "mac".equalsIgnoreCase(parts[1]) && parts[2].toLowerCase().startsWith("address")) {
-            l2l3Engine.recomputeStp(state);
-            if (dev.macTable == null || dev.macTable.isEmpty()) {
-                return new TerminalResult("Vlan    Mac Address       Type        Ports\n----    -----------       ----        -----\n(tabla MAC vacía)", false, null);
-            }
-            StringBuilder sb = new StringBuilder("Vlan    Mac Address       Type        Ports\n----    -----------       ----        -----\n");
-            for (MacEntry entry : dev.macTable.values()) {
-                sb.append(String.format("%-7d %-17s DYNAMIC     %s (tick %d)%n", entry.vlanId, entry.mac, entry.portId, entry.lastSeenTick));
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        if (parts.length >= 3 && "interfaces".equalsIgnoreCase(parts[1]) && "status".equalsIgnoreCase(parts[2])) {
-            l2l3Engine.recomputeStp(state);
-            StringBuilder sb = new StringBuilder("Port      Status       Mode     Vlan/Allowed      STP\n--------  -----------  -------  ----------------  ----------\n");
-            for (NetInterface ni : dev.interfaces.values()) {
-                if ("LOGICAL_VLAN".equals(ni.media)) continue;
-                String status = ni.linkUp ? ("BLOCKING".equals(ni.stpState) ? "blocking" : "connected") : (ni.connectedDeviceId != null ? "notconnect" : "down");
-                String mode = ni.switchportMode != null ? ni.switchportMode : "ACCESS";
-                String vlanInfo = "TRUNK".equalsIgnoreCase(mode) ? (ni.allowedVlans != null ? ni.allowedVlans : "1") : String.valueOf(ni.accessVlan);
-                String stp = ni.stpState != null ? ni.stpState : "FORWARDING";
-                sb.append(String.format("%-9s %-12s %-8s %-17s %s%n", ni.portId, status, mode, vlanInfo, stp));
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        if (parts.length >= 2 && "spanning-tree".equalsIgnoreCase(parts[1])) {
-            l2l3Engine.recomputeStp(state);
-            StringBuilder sb = new StringBuilder("Spanning Tree (" + dev.deviceId + ")\nInterface   Role/Mode   State        Link\n---------   ---------   ----------   ----\n");
-            for (NetInterface ni : dev.interfaces.values()) {
-                if ("LOGICAL_VLAN".equals(ni.media)) continue;
-                String mode = ni.switchportMode != null ? ni.switchportMode : "ACCESS";
-                String stp = ni.stpState != null ? ni.stpState : "FORWARDING";
-                sb.append(String.format("%-11s %-11s %-12s %s%n", ni.portId, mode, stp, ni.linkUp ? "UP" : "DOWN"));
-            }
-            return new TerminalResult(sb.toString().trim(), false, null);
-        }
-        return new TerminalResult("Uso: show mac address-table | show interfaces status | show spanning-tree", false, null);
-    }
-
-    private TerminalResult handleClear(DeviceState dev, String[] parts) {
-        if (parts.length >= 3 && "mac".equalsIgnoreCase(parts[1]) && parts[2].toLowerCase().startsWith("address")) {
-            if (dev.macTable != null) {
-                dev.macTable.clear();
-            }
-            return new TerminalResult("Tabla MAC de " + dev.deviceId + " limpiada.", true, null);
-        }
-        return new TerminalResult("Uso: clear mac address-table", false, null);
-    }
-
-    private TerminalResult handleSwitchport(WorldState state, DeviceState dev, String[] parts) {
-        if (!"switch".equalsIgnoreCase(dev.type)) {
-            return new TerminalResult("Error: switchport solo aplica en switches administrados.", false, null);
-        }
-        if (parts.length >= 4 && "mode".equalsIgnoreCase(parts[1])) {
-            NetInterface ni = dev.interfaces.get(parts[2]);
-            if (ni == null) return new TerminalResult("Error: puerto no encontrado: " + parts[2], false, null);
-            String mode = parts[3].toUpperCase(Locale.ROOT);
-            if (!"ACCESS".equals(mode) && !"TRUNK".equals(mode)) {
-                return new TerminalResult("Uso: switchport mode <puerto> <access|trunk>", false, null);
-            }
-            ni.switchportMode = mode;
-            l2l3Engine.recomputeStp(state);
-            return new TerminalResult("Puerto " + ni.portId + " configurado en modo " + mode + ".", true, null);
-        }
-        if (parts.length >= 5 && "access".equalsIgnoreCase(parts[1]) && "vlan".equalsIgnoreCase(parts[2])) {
-            NetInterface ni = dev.interfaces.get(parts[3]);
-            if (ni == null) return new TerminalResult("Error: puerto no encontrado: " + parts[3], false, null);
-            try {
-                int vlanId = Integer.parseInt(parts[4]);
-                if (vlanId < 1 || vlanId > 4094) {
-                    return new TerminalResult("Error: VLAN debe estar entre 1 y 4094.", false, null);
-                }
-                ni.switchportMode = "ACCESS";
-                ni.accessVlan = vlanId;
-                l2l3Engine.recomputeStp(state);
-                return new TerminalResult("Puerto " + ni.portId + " asignado a VLAN " + vlanId + " (ACCESS).", true, null);
-            } catch (NumberFormatException e) {
-                return new TerminalResult("Error: VLAN inválida: " + parts[4], false, null);
-            }
-        }
-        if (parts.length >= 6 && "trunk".equalsIgnoreCase(parts[1]) && "allowed".equalsIgnoreCase(parts[2]) && "vlan".equalsIgnoreCase(parts[3])) {
-            NetInterface ni = dev.interfaces.get(parts[4]);
-            if (ni == null) return new TerminalResult("Error: puerto no encontrado: " + parts[4], false, null);
-            ni.switchportMode = "TRUNK";
-            ni.allowedVlans = parts[5];
-            l2l3Engine.recomputeStp(state);
-            return new TerminalResult("Puerto " + ni.portId + " (TRUNK) allowedVlans=" + ni.allowedVlans + ".", true, null);
-        }
-        return new TerminalResult("Uso: switchport mode <puerto> <access|trunk> | switchport access vlan <puerto> <vlanId> | switchport trunk allowed vlan <puerto> <lista>", false, null);
-    }
-
     private TerminalResult handleDns(WorldState state, DeviceState dev, String[] parts) {
-        boolean isDnsAuthority = "ROUTER-06".equals(dev.deviceId) || "server".equals(dev.osMode) || "router".equals(dev.type);
+        boolean hasDnsSvc = dev.services != null && dev.services.values().stream()
+                .anyMatch(s -> s.active && s.port == 53);
+        boolean isDnsAuthority = "router".equalsIgnoreCase(dev.type)
+                || "server".equalsIgnoreCase(dev.osMode)
+                || hasDnsSvc;
         if (parts.length < 2 || "list".equalsIgnoreCase(parts[1])) {
             if (!isDnsAuthority) {
                 return new TerminalResult("Permiso denegado: solo ROUTER-06 o un servidor DNS autorizado pueden listar la zona DNS global. Usa 'nslookup <dominio>' o 'dig <dominio>'.", false, null);
@@ -1233,7 +673,7 @@ public class OsEngine {
                 String recType = parts[3].toUpperCase(Locale.ROOT);
                 String value = parts[4];
                 if ("A".equals(recType)) {
-                    if (!isValidIpv4(value)) {
+                    if (!IpCidrUtils.isValidIpv4(value)) {
                         return new TerminalResult("Error: IPv4 inválida '" + value + "'.", false, null);
                     }
                     state.dnsRecords.removeIf(r -> r.domain.equalsIgnoreCase(domain));
@@ -1248,7 +688,7 @@ public class OsEngine {
                 return new TerminalResult("DNS agregado (CNAME): " + domain + " -> " + value, true, null);
             }
             String ip = parts[3];
-            if (!isValidIpv4(ip)) {
+            if (!IpCidrUtils.isValidIpv4(ip)) {
                 return new TerminalResult("Error: IPv4 inválida '" + ip + "'.", false, null);
             }
             state.dnsRecords.removeIf(r -> r.domain.equalsIgnoreCase(domain));
@@ -1311,46 +751,16 @@ public class OsEngine {
         return dnsServices.isEmpty() || dnsServices.stream().anyMatch(s -> s.active);
     }
 
+    private static String sessionKey(WorldState state, String deviceId) {
+        String room = (state != null && state.roomCode != null && !state.roomCode.isBlank()) ? state.roomCode : "default";
+        return room + ":" + deviceId;
+    }
+
     private NetInterface primaryIpInterface(DeviceState dev) {
         return dev.interfaces.values().stream()
                 .filter(i -> i.ip != null && !i.ip.isBlank())
                 .findFirst()
                 .orElse(null);
-    }
-
-    private boolean isValidIpv4(String ip) {
-        if (ip == null || !ip.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")) return false;
-        for (String octet : ip.split("\\.")) {
-            int val = Integer.parseInt(octet);
-            if (val < 0 || val > 255) return false;
-        }
-        return true;
-    }
-
-    private int maskToCidr(String mask) {
-        if (!isValidIpv4(mask)) return 24;
-        long m = ipv4ToLong(mask);
-        return Long.bitCount(m);
-    }
-
-    private String cidrToMask(int cidr) {
-        long m = cidr == 0 ? 0L : (0xFFFFFFFFL << (32 - cidr)) & 0xFFFFFFFFL;
-        return String.format("%d.%d.%d.%d", (m >> 24) & 0xFF, (m >> 16) & 0xFF, (m >> 8) & 0xFF, m & 0xFF);
-    }
-
-    private long ipv4ToLong(String ip) {
-        String[] p = ip.split("\\.");
-        return ((Long.parseLong(p[0]) & 0xFFL) << 24)
-                | ((Long.parseLong(p[1]) & 0xFFL) << 16)
-                | ((Long.parseLong(p[2]) & 0xFFL) << 8)
-                | (Long.parseLong(p[3]) & 0xFFL);
-    }
-
-    private String networkAddress(String ip, String mask) {
-        if (!isValidIpv4(ip)) return "0.0.0.0";
-        long m = isValidIpv4(mask) ? ipv4ToLong(mask) : ipv4ToLong("255.255.255.0");
-        long net = ipv4ToLong(ip) & m;
-        return String.format("%d.%d.%d.%d", (net >> 24) & 0xFF, (net >> 16) & 0xFF, (net >> 8) & 0xFF, net & 0xFF);
     }
 
     private static final Map<String, String> MAN_PAGES = Map.ofEntries(

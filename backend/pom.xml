@@ -20,6 +20,10 @@
         <module>vertice-core-model</module>
         <module>vertice-engine-power</module>
         <module>vertice-engine-l1</module>
+        <module>vertice-engine-l2</module>
+        <module>vertice-engine-l3</module>
+        <module>vertice-engine-l4</module>
+        <module>vertice-engine-l5l7</module>
         <module>vertice-engine-l2l3</module>
         <module>vertice-engine-economy</module>
         <module>app-server</module>

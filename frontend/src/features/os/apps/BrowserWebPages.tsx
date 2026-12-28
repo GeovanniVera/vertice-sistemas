@@ -21,7 +21,14 @@ export const BrowserWebPages: React.FC<BrowserWebPagesProps> = ({
   catalog,
   onAction,
 }) => {
-  const host = url.split(':')[0];
+  const rawHost = url.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
+  const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(rawHost);
+  const resolvedDomain = isIp
+    ? (worldState.dnsRecords || []).find(
+        (r) => r.ip === rawHost && (!r.type || r.type === 'A')
+      )?.domain?.toLowerCase()
+    : undefined;
+  const host = resolvedDomain || rawHost;
 
   if (host === 'topologia.vertice.local') {
     return (

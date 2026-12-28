@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Globe, Layers, Route, Terminal, Trash2 } from 'lucide-react';
+import { Globe, Layers, Route, Trash2 } from 'lucide-react';
 import { DeviceState, NetInterface } from '../../../types/simulation';
+import { ActionDispatcher, dispatchSimulationAction } from '../../../types/actions';
+import { RackDeviceToolbar } from './RackDeviceToolbar';
 
 interface RouterL3PanelProps {
   dev: DeviceState;
   isPowered: boolean;
-  onAction: (action: string, payload: Record<string, unknown>) => void;
+  onAction: ActionDispatcher;
   onOpenConsole?: (deviceId: string) => void;
 }
 
@@ -79,80 +81,35 @@ export const RouterL3Panel: React.FC<RouterL3PanelProps> = ({
 
   return (
     <div style={{ marginTop: 6 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        {onOpenConsole && (
-          <button
-            type="button"
-            className="btn-small mm-mono"
-            disabled={!isPowered}
-            style={{
-              padding: '3px 8px',
-              fontSize: '10px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              opacity: isPowered ? 1 : 0.45,
-              cursor: isPowered ? 'pointer' : 'not-allowed',
-            }}
-            onClick={() => onOpenConsole(dev.deviceId)}
-            title={isPowered ? `Abrir Consola CLI (${dev.deviceId}#)` : 'Enciende el router para abrir Consola'}
-          >
-            <Terminal size={11} />
-            Consola
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn-small mm-mono"
-          style={{
-            padding: '3px 8px',
-            fontSize: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            borderColor: activeTab === 'ifaces' ? '#38bdf8' : undefined,
-            color: activeTab === 'ifaces' ? '#38bdf8' : undefined,
-          }}
-          onClick={() => toggleTab('ifaces')}
-        >
-          <Layers size={11} />
-          Subinterfaces ({interfaces.length})
-        </button>
-        <button
-          type="button"
-          className="btn-small mm-mono"
-          style={{
-            padding: '3px 8px',
-            fontSize: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            borderColor: activeTab === 'arp' ? '#38bdf8' : undefined,
-            color: activeTab === 'arp' ? '#38bdf8' : undefined,
-          }}
-          onClick={() => toggleTab('arp')}
-        >
-          <Globe size={11} />
-          Tabla ARP ({arpEntries.length})
-        </button>
-        <button
-          type="button"
-          className="btn-small mm-mono"
-          style={{
-            padding: '3px 8px',
-            fontSize: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            borderColor: activeTab === 'routes' ? '#38bdf8' : undefined,
-            color: activeTab === 'routes' ? '#38bdf8' : undefined,
-          }}
-          onClick={() => toggleTab('routes')}
-        >
-          <Route size={11} />
-          Rutas ({allRoutes.length})
-        </button>
-      </div>
+      <RackDeviceToolbar
+        deviceId={dev.deviceId}
+        isPowered={isPowered}
+        consoleTitle={`Abrir Consola CLI (${dev.deviceId}#)`}
+        onOpenConsole={onOpenConsole}
+        tabs={[
+          {
+            id: 'ifaces',
+            label: `Subinterfaces (${interfaces.length})`,
+            icon: <Layers size={11} />,
+            active: activeTab === 'ifaces',
+            onClick: () => toggleTab('ifaces'),
+          },
+          {
+            id: 'arp',
+            label: `Tabla ARP (${arpEntries.length})`,
+            icon: <Globe size={11} />,
+            active: activeTab === 'arp',
+            onClick: () => toggleTab('arp'),
+          },
+          {
+            id: 'routes',
+            label: `Rutas (${allRoutes.length})`,
+            icon: <Route size={11} />,
+            active: activeTab === 'routes',
+            onClick: () => toggleTab('routes'),
+          },
+        ]}
+      />
 
       {activeTab === 'ifaces' && (
         <div className="rtr-console-box" style={{ marginTop: 6, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -183,7 +140,12 @@ export const RouterL3Panel: React.FC<RouterL3PanelProps> = ({
               className="btn-warn mm-mono"
               disabled={!isPowered || arpEntries.length === 0}
               style={{ padding: '2px 7px', fontSize: '9.5px', display: 'inline-flex', alignItems: 'center', gap: 4, opacity: isPowered && arpEntries.length > 0 ? 1 : 0.45 }}
-              onClick={() => onAction('CLEAR_ARP_TABLE', { deviceId: dev.deviceId })}
+              onClick={() =>
+                dispatchSimulationAction(onAction, {
+                  action: 'CLEAR_ARP_TABLE',
+                  payload: { deviceId: dev.deviceId },
+                })
+              }
             >
               <Trash2 size={10} />
               Limpiar ARP

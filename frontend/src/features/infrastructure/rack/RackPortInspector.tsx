@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Cable, Unplug } from 'lucide-react';
 import { DeviceState, NetInterface } from '../../../types/simulation';
+import { ActionDispatcher, dispatchSimulationAction } from '../../../types/actions';
 import { getDevicePowerPresentation, getPortLinkPresentation, RearPatchInfo, SelectedRackPort } from './rackHelpers';
 
 interface RackPortInspectorProps {
@@ -10,7 +11,7 @@ interface RackPortInspectorProps {
   inspectedIsFiber: boolean;
   compatibleTargets: Array<{ deviceId: string; portId: string; label: string }>;
   rearPatchMap: Map<string, RearPatchInfo>;
-  onAction: (action: string, payload: Record<string, unknown>) => void;
+  onAction: ActionDispatcher;
 }
 
 /**
@@ -212,12 +213,15 @@ export const RackPortInspector: React.FC<RackPortInspectorProps> = ({
                 className="btn-small mm-mono"
                 style={{ fontSize: '0.72rem', borderColor: '#38bdf8', color: '#38bdf8' }}
                 onClick={() =>
-                  onAction('SET_SWITCHPORT_CONFIG', {
-                    deviceId: selectedPort.deviceId,
-                    portId: selectedPort.portId,
-                    switchportMode: swMode,
-                    accessVlan: Number.parseInt(swVlan, 10) || 1,
-                    allowedVlans: swAllowed,
+                  dispatchSimulationAction(onAction, {
+                    action: 'SET_SWITCHPORT_CONFIG',
+                    payload: {
+                      deviceId: selectedPort.deviceId,
+                      portId: selectedPort.portId,
+                      switchportMode: swMode,
+                      accessVlan: Number.parseInt(swVlan, 10) || 1,
+                      allowedVlans: swAllowed,
+                    },
                   })
                 }
               >

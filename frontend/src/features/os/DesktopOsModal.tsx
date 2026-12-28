@@ -403,7 +403,11 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
   };
 
   const goUrl = (winId: number, url: string) => {
-    const clean = url.replace(/^https?:\/\//, '').split('/')[0].trim().toLowerCase();
+    const trimmed = url.trim();
+    const schemeMatch = trimmed.match(/^(https?:\/\/)/i);
+    const scheme = schemeMatch ? schemeMatch[1].toLowerCase() : '';
+    const hostPart = trimmed.replace(/^https?:\/\//i, '').split('/')[0].trim().toLowerCase();
+    const clean = hostPart ? `${scheme}${hostPart}` : '';
     if (!clean) {
       setBrowserStates((prev) => ({
         ...prev,
@@ -440,6 +444,7 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
           <TerminalPane
             key={win.id}
             targetDeviceId={winTarget}
+            deviceType={worldState.devices[winTarget]?.type ?? device.type}
             localDeviceId={device.deviceId}
             onExitSsh={() => setTermTargets((prev) => ({ ...prev, [win.id]: device.deviceId }))}
             onExecuteCommand={(devId, cmd) => {
@@ -522,6 +527,7 @@ export const DesktopOsModal: React.FC<DesktopOsModalProps> = ({
         <div className="os-terminal-wrap" style={{ height: '100%' }}>
           <TerminalPane
             targetDeviceId={termTarget}
+            deviceType={worldState.devices[termTarget]?.type ?? device.type}
             localDeviceId={device.deviceId}
             onExitSsh={() => setTermTarget(device.deviceId)}
             onExecuteCommand={onExecuteCommand}

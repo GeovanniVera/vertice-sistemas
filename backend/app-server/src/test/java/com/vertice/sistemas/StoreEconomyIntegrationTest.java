@@ -156,4 +156,25 @@ class StoreEconomyIntegrationTest {
                 "PICKUP_ASSET", Map.of("serial", serial));
         assertFalse(pickupAfter.ok());
     }
+
+    @Test
+    void purchaseOrderWorksWithNonDefaultSlash27TiSubnetViaComprasAcl() {
+        GameRoom room = roomRegistry.createRoom("STR-27", "edificio-operando", 66L);
+        WorldState state = room.getWorldState();
+
+        // Move PC-TI-01 to 10.10.20.2/27 (not 10.0.50.x) and update ROUTER-06 vlan50 + ACL
+        var r06 = state.devices.get("ROUTER-06");
+        r06.interfaces.get("vlan50").ip = "10.10.20.1";
+        r06.interfaces.get("vlan50").subnetMask = "255.255.255.224";
+        r06.firewallRules.add(0, new com.vertice.sistemas.model.DeviceModel.FirewallRule("R-TI-27", "ALLOW", "10.10.20.0/27", 80, "tcp"));
+        var pcTi = state.devices.get("PC-TI-01");
+        pcTi.interfaces.get("eth0").ip = "10.10.20.2";
+        pcTi.interfaces.get("eth0").subnetMask = "255.255.255.224";
+        pcTi.interfaces.get("eth0").gateway = "10.10.20.1";
+
+        GameBridge.ActionResult ok = gameBridge.handleAction(
+                state, room.getLockManager(), "p1", "Inge",
+                "PURCHASE_ORDER", Map.of("items", List.of(Map.of("sku", "cmos-cr2032", "qty", 1))));
+        assertTrue(ok.ok(), "Expected purchase to succeed on /27 TI subnet: " + ok.message());
+    }
 }

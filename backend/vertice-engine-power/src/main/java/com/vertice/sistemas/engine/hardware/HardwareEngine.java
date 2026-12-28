@@ -419,14 +419,18 @@ public class HardwareEngine {
     }
 
     private boolean isIdfSwitch(DeviceState dev) {
-        return dev != null && "switch".equals(dev.type) && dev.deviceId != null && dev.deviceId.startsWith("IDF-");
+        return dev != null && "switch".equalsIgnoreCase(dev.type)
+                && dev.floor != null && !"B1".equalsIgnoreCase(dev.floor);
     }
 
     private boolean isMdfDevice(DeviceState dev) {
         return dev != null && !isIdfSwitch(dev)
-                && ("server".equals(dev.osMode) || "server".equals(dev.type) || "switch".equals(dev.type) || "router".equals(dev.type))
-                && ("B1".equals(dev.floor) || "SRV-04".equals(dev.deviceId) || "SRV-BACKUP".equals(dev.deviceId)
-                        || "SW-CORE".equals(dev.deviceId) || "ROUTER-06".equals(dev.deviceId));
+                && ("server".equalsIgnoreCase(dev.osMode)
+                        || "server".equalsIgnoreCase(dev.type)
+                        || "switch".equalsIgnoreCase(dev.type)
+                        || "router".equalsIgnoreCase(dev.type)
+                        || "firewall".equalsIgnoreCase(dev.type))
+                && ("B1".equalsIgnoreCase(dev.floor) || "RACK-B1".equalsIgnoreCase(dev.rackId));
     }
 
     private int computeUpsLoadWatts(WorldState state, UpsUnit ups) {
@@ -876,12 +880,8 @@ public class HardwareEngine {
         for (BreakerSlot slot : box.breakers.values()) {
             if (slot.rowY == dev.ty) return slot;
         }
-        if (dev.deviceId != null && dev.deviceId.startsWith("PC-VENTAS-")) {
-            try {
-                int num = Integer.parseInt(dev.deviceId.substring("PC-VENTAS-".length()));
-                int row = (num - 1) / 7 + 1;
-                return box.breakers.get("b" + row);
-            } catch (NumberFormatException ignored) {}
+        if (dev.powerBreakerId != null) {
+            return box.breakers.get(dev.powerBreakerId);
         }
         return null;
     }

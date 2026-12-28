@@ -910,6 +910,7 @@ export const RackWorkspace: React.FC<RackWorkspaceProps> = ({
               <TerminalPane
                 key={consoleDeviceId}
                 targetDeviceId={consoleDeviceId}
+                deviceType={worldState?.devices?.[consoleDeviceId]?.type}
                 onExecuteCommand={onExecuteCommand}
                 lastOutput={lastTermOutput ?? null}
               />

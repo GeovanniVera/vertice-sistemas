@@ -60,7 +60,35 @@ public final class WorldStateMigrator {
                 }
             }
         }
+        normalizeNetworkAndSecurityDefaults(state);
         state.l1Dirty = true;
+    }
+
+    private static void normalizeNetworkAndSecurityDefaults(WorldState state) {
+        if (state.dnsRecords == null) {
+            state.dnsRecords = new ArrayList<>();
+        }
+        for (DnsRecord rec : state.dnsRecords) {
+            if (rec == null) continue;
+            if (rec.type == null) rec.type = "A";
+            if (rec.ttl <= 0) rec.ttl = 60;
+        }
+        if (state.devices == null) return;
+        for (DeviceState dev : state.devices.values()) {
+            if (dev == null) continue;
+            if (dev.arpTable == null) dev.arpTable = new LinkedHashMap<>();
+            if (dev.routingTable == null) dev.routingTable = new ArrayList<>();
+            if (dev.natRules == null) dev.natRules = new ArrayList<>();
+            if (dev.dhcpPools == null) dev.dhcpPools = new ArrayList<>();
+            if (dev.activeSessions == null) dev.activeSessions = new ArrayList<>();
+            if (dev.firewallRules == null) dev.firewallRules = new ArrayList<>();
+            for (FirewallRule rule : dev.firewallRules) {
+                if (rule == null) continue;
+                if (rule.dstCidr == null) rule.dstCidr = "ANY";
+                if (rule.direction == null) rule.direction = "IN";
+                if (rule.zone == null) rule.zone = "ANY";
+            }
+        }
     }
 
     private static void migrateLegacyUpsAndPduIfNeeded(WorldState state) {

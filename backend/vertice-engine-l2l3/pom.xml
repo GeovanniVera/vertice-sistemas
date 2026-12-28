@@ -23,6 +23,11 @@
             <version>0.1.0</version>
         </dependency>
         <dependency>
+            <groupId>com.vertice</groupId>
+            <artifactId>vertice-engine-l5l7</artifactId>
+            <version>0.1.0</version>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <version>5.11.4</version>

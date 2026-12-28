@@ -76,6 +76,12 @@ public class ScenarioFactory {
         router06.interfaces.put("eth3", new NetInterface("eth3", "FRONT", "COPPER_RJ45", false, "02:00:00:00:06:03", null, null, null));
         router06.interfaces.put("vlan10", new NetInterface("vlan10", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:10", "10.0.10.1", null, null));
         router06.interfaces.put("vlan50", new NetInterface("vlan50", "FRONT", "LOGICAL_VLAN", false, "02:00:00:00:06:50", "10.0.50.1", null, null));
+        router06.services.put("store-gateway", new ServiceState("store-gateway", 80, "tcp", true, 32));
+        router06.services.put("dns", new ServiceState("dns", 53, "udp", true, 16));
+        router06.services.put("ufw", new ServiceState("ufw", 0, "ANY", true, 16));
+        router06.firewallRules.add(new FirewallRule("R-TI-80", "ALLOW", "10.0.50.0/24", 80, "tcp"));
+        router06.firewallRules.add(new FirewallRule("R-SRV-80", "ALLOW", "10.0.100.0/24", 80, "tcp"));
+        router06.firewallRules.add(new FirewallRule("R-DENY-80", "DENY", "ANY", 80, "tcp"));
         mountInRack(rackB1, router06, 4);
         state.devices.put(router06.deviceId, router06);
 
@@ -141,6 +147,8 @@ public class ScenarioFactory {
         fw01.interfaces.put("lan0", fwLan0);
         fw01.interfaces.put("opt1", new NetInterface("opt1", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:02", null, null, null));
         fw01.interfaces.put("opt2", new NetInterface("opt2", "FRONT", "COPPER_RJ45", false, "02:00:00:00:09:03", null, null, null));
+        fw01.firewallRules.add(new FirewallRule("FW-TI-ALLOW", "ALLOW", "10.0.50.0/24", 0, "ANY"));
+        fw01.firewallRules.add(new FirewallRule("FW-MDF-ALLOW", "ALLOW", "10.0.100.0/24", 0, "ANY"));
         mountInRack(rackB1, fw01, 9);
         state.devices.put(fw01.deviceId, fw01);
 

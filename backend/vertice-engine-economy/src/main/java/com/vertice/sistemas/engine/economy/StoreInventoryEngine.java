@@ -67,14 +67,15 @@ public class StoreInventoryEngine {
         if (requestedItems == null || requestedItems.isEmpty()) {
             return "ERROR: El carrito de compras está vacío.";
         }
-        // Validate Internet salida via ROUTER-06 from any powered station in TI subnet (10.0.50.0/24)
+        // Validate real L1-L7 reachability to compras.vertice.com (80/tcp) from any powered TI station
         TraceResult inetCheck = null;
         boolean hasTiOnline = false;
         for (DeviceState dev : state.devices.values()) {
-            boolean inTiSubnet = dev.interfaces.values().stream()
-                    .anyMatch(i -> i.ip != null && i.ip.startsWith("10.0.50."));
-            if (!inTiSubnet) continue;
-            TraceResult res = reachabilityPort.tracePacket(state, dev.deviceId, "router-06.vertice.local", 0);
+            if (!"TI".equalsIgnoreCase(dev.department) || !dev.powered) continue;
+            boolean hasIp = dev.interfaces != null && dev.interfaces.values().stream()
+                    .anyMatch(i -> i.ip != null && !i.ip.isBlank());
+            if (!hasIp) continue;
+            TraceResult res = reachabilityPort.tracePacket(state, dev.deviceId, "compras.vertice.com", 80);
             if (res.success()) {
                 hasTiOnline = true;
                 break;
@@ -84,8 +85,8 @@ public class StoreInventoryEngine {
             }
         }
         if (!hasTiOnline) {
-            String reason = inetCheck != null ? inetCheck.message() : "No hay ninguna estación en la subred TI (10.0.50.0/24).";
-            return "ERROR: Sin salida a Internet desde la subred TI (" + reason + ").";
+            String reason = inetCheck != null ? inetCheck.message() : "No hay ninguna estación de TI encendida con IP configurada.";
+            return "ERROR: Sin salida a Internet hacia compras.vertice.com desde TI (" + reason + ").";
         }
 
         StoreOrder order = new StoreOrder();

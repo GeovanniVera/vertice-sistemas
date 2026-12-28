@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Activity, ArrowLeftRight, Network, Shield, Terminal } from 'lucide-react';
+import { Activity, ArrowLeftRight, Network, Shield } from 'lucide-react';
 import { DeviceState } from '../../../types/simulation';
+import { RackDeviceToolbar } from './RackDeviceToolbar';
 
 interface FirewallL4PanelProps {
   dev: DeviceState;
@@ -30,97 +31,42 @@ export const FirewallL4Panel: React.FC<FirewallL4PanelProps> = ({
 
   return (
     <div style={{ marginTop: 6 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        {onOpenConsole && (
-          <button
-            type="button"
-            className="btn-small mm-mono"
-            disabled={!isPowered}
-            style={{
-              padding: '3px 8px',
-              fontSize: '10px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              opacity: isPowered ? 1 : 0.45,
-              cursor: isPowered ? 'pointer' : 'not-allowed',
-            }}
-            onClick={() => onOpenConsole(dev.deviceId)}
-            title={isPowered ? `Abrir Consola CLI (${dev.deviceId}#)` : 'Enciende el firewall para abrir Consola'}
-          >
-            <Terminal size={11} />
-            Consola
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn-small mm-mono"
-          style={{
-            padding: '3px 8px',
-            fontSize: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            borderColor: activeTab === 'acl' ? '#38bdf8' : undefined,
-            color: activeTab === 'acl' ? '#38bdf8' : undefined,
-          }}
-          onClick={() => toggleTab('acl')}
-        >
-          <Shield size={11} />
-          Reglas (ACL) ({rules.length})
-        </button>
-        <button
-          type="button"
-          className="btn-small mm-mono"
-          style={{
-            padding: '3px 8px',
-            fontSize: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            borderColor: activeTab === 'nat' ? '#38bdf8' : undefined,
-            color: activeTab === 'nat' ? '#38bdf8' : undefined,
-          }}
-          onClick={() => toggleTab('nat')}
-        >
-          <ArrowLeftRight size={11} />
-          NAT ({natRules.length})
-        </button>
-        <button
-          type="button"
-          className="btn-small mm-mono"
-          style={{
-            padding: '3px 8px',
-            fontSize: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            borderColor: activeTab === 'dhcp' ? '#38bdf8' : undefined,
-            color: activeTab === 'dhcp' ? '#38bdf8' : undefined,
-          }}
-          onClick={() => toggleTab('dhcp')}
-        >
-          <Network size={11} />
-          DHCP ({dhcpPools.length})
-        </button>
-        <button
-          type="button"
-          className="btn-small mm-mono"
-          style={{
-            padding: '3px 8px',
-            fontSize: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            borderColor: activeTab === 'sessions' ? '#38bdf8' : undefined,
-            color: activeTab === 'sessions' ? '#38bdf8' : undefined,
-          }}
-          onClick={() => toggleTab('sessions')}
-        >
-          <Activity size={11} />
-          Sesiones (L5) ({sessions.length})
-        </button>
-      </div>
+      <RackDeviceToolbar
+        deviceId={dev.deviceId}
+        isPowered={isPowered}
+        consoleTitle={`Abrir Consola CLI (${dev.deviceId}#)`}
+        onOpenConsole={onOpenConsole}
+        tabs={[
+          {
+            id: 'acl',
+            label: `Reglas (ACL) (${rules.length})`,
+            icon: <Shield size={11} />,
+            active: activeTab === 'acl',
+            onClick: () => toggleTab('acl'),
+          },
+          {
+            id: 'nat',
+            label: `NAT (${natRules.length})`,
+            icon: <ArrowLeftRight size={11} />,
+            active: activeTab === 'nat',
+            onClick: () => toggleTab('nat'),
+          },
+          {
+            id: 'dhcp',
+            label: `DHCP (${dhcpPools.length})`,
+            icon: <Network size={11} />,
+            active: activeTab === 'dhcp',
+            onClick: () => toggleTab('dhcp'),
+          },
+          {
+            id: 'sessions',
+            label: `Sesiones (L5) (${sessions.length})`,
+            icon: <Activity size={11} />,
+            active: activeTab === 'sessions',
+            onClick: () => toggleTab('sessions'),
+          },
+        ]}
+      />
 
       {activeTab === 'acl' && (
         <div className="fw-console-box" style={{ marginTop: 6, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>

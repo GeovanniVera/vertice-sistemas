@@ -5,10 +5,28 @@ import '@xterm/xterm/css/xterm.css';
 
 interface TerminalPaneProps {
   targetDeviceId: string;
+  deviceType?: string;
   localDeviceId?: string;
   onExitSsh?: () => void;
   onExecuteCommand: (deviceId: string, command: string) => void;
   lastOutput: { deviceId: string; output: string; seq: number } | null;
+}
+
+type TerminalRole = 'switch' | 'router' | 'firewall' | 'linux';
+
+function resolveDeviceRole(devId: string, explicitType?: string): TerminalRole {
+  const normType = explicitType?.toLowerCase();
+  if (normType === 'switch' || normType === 'router' || normType === 'firewall') {
+    return normType;
+  }
+  if (normType === 'server' || normType === 'pc' || normType === 'workstation') {
+    return 'linux';
+  }
+  const upper = devId.toUpperCase();
+  if (upper.startsWith('SW-') || upper.startsWith('IDF-')) return 'switch';
+  if (upper.startsWith('ROUTER-') || upper.startsWith('RTR-')) return 'router';
+  if (upper.startsWith('FW-')) return 'firewall';
+  return 'linux';
 }
 
 const KNOWN_COMMANDS = [
@@ -59,6 +77,7 @@ function longestCommonPrefix(items: string[]): string {
 
 export const TerminalPane: React.FC<TerminalPaneProps> = ({
   targetDeviceId,
+  deviceType,
   localDeviceId,
   onExitSsh,
   onExecuteCommand,
@@ -70,25 +89,21 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const historyRef = useRef<string[]>([]);
   const historyIdxRef = useRef<number>(-1);
   const targetRef = useRef<string>(targetDeviceId);
+  const deviceTypeRef = useRef<string | undefined>(deviceType);
   const localRef = useRef<string | undefined>(localDeviceId);
   const onExitSshRef = useRef<(() => void) | undefined>(onExitSsh);
   const execRef = useRef(onExecuteCommand);
 
   targetRef.current = targetDeviceId;
+  deviceTypeRef.current = deviceType;
   localRef.current = localDeviceId;
   onExitSshRef.current = onExitSsh;
   execRef.current = onExecuteCommand;
 
   const formatPrompt = (devId: string) => {
-    const upper = devId.toUpperCase();
-    if (
-      upper.startsWith('SW-') ||
-      upper.startsWith('IDF-') ||
-      upper.startsWith('ROUTER-') ||
-      upper.startsWith('RTR-') ||
-      upper.startsWith('FW-')
-    ) {
-      return `\x1b[36m${upper}#\x1b[0m `;
+    const role = resolveDeviceRole(devId, deviceTypeRef.current);
+    if (role !== 'linux') {
+      return `\x1b[36m${devId.toUpperCase()}#\x1b[0m `;
     }
     return `\x1b[32msysadmin@${devId.toLowerCase()}\x1b[0m:\x1b[34m~\x1b[0m$ `;
   };
@@ -120,16 +135,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     fitAddon.fit();
 
     const upperTarget = targetRef.current.toUpperCase();
-    const isSwitchTarget = upperTarget.startsWith('SW-') || upperTarget.startsWith('IDF-');
-    const isRouterTarget = upperTarget.startsWith('ROUTER-') || upperTarget.startsWith('RTR-');
-    const isFirewallTarget = upperTarget.startsWith('FW-');
-    if (isSwitchTarget) {
+    const role = resolveDeviceRole(targetRef.current, deviceTypeRef.current);
+    if (role === 'switch') {
       term.writeln(`\x1b[36mConsola CLI de Switch — ${upperTarget}\x1b[0m`);
       term.writeln("Escribe 'help' para ver comandos L2: show mac address-table, show interfaces status, show spanning-tree, switchport");
-    } else if (isRouterTarget) {
+    } else if (role === 'router') {
       term.writeln(`\x1b[36mConsola CLI de Router — ${upperTarget}\x1b[0m`);
       term.writeln("Escribe 'help' para ver comandos L3: show ip interface brief, show ip route, show arp, ip route, interface");
-    } else if (isFirewallTarget) {
+    } else if (role === 'firewall') {
       term.writeln(`\x1b[36mConsola CLI de Firewall — ${upperTarget}\x1b[0m`);
       term.writeln("Escribe 'help' para ver comandos L4: show interfaces, show firewall rules, firewall allow|deny, show nat, nat add|del, show dhcp leases");
     } else {

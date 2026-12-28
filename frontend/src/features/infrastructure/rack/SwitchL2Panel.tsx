@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Network, Terminal, Trash2 } from 'lucide-react';
+import { Network, Trash2 } from 'lucide-react';
 import { DeviceState } from '../../../types/simulation';
+import { ActionDispatcher, dispatchSimulationAction } from '../../../types/actions';
+import { RackDeviceToolbar } from './RackDeviceToolbar';
 
 interface SwitchL2PanelProps {
   dev: DeviceState;
   isPowered: boolean;
-  onAction: (action: string, payload: Record<string, unknown>) => void;
+  onAction: ActionDispatcher;
   onOpenConsole?: (deviceId: string) => void;
 }
 
@@ -24,46 +26,21 @@ export const SwitchL2Panel: React.FC<SwitchL2PanelProps> = ({
 
   return (
     <div style={{ marginTop: 6 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        {onOpenConsole && (
-          <button
-            type="button"
-            className="btn-small mm-mono"
-            disabled={!isPowered}
-            style={{
-              padding: '3px 8px',
-              fontSize: '10px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              opacity: isPowered ? 1 : 0.45,
-              cursor: isPowered ? 'pointer' : 'not-allowed',
-            }}
-            onClick={() => onOpenConsole(dev.deviceId)}
-            title={isPowered ? `Abrir Consola CLI (${dev.deviceId}#)` : 'Enciende el switch para abrir Consola'}
-          >
-            <Terminal size={11} />
-            Consola
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn-small mm-mono"
-          style={{
-            padding: '3px 8px',
-            fontSize: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            borderColor: showMacTable ? '#38bdf8' : undefined,
-            color: showMacTable ? '#38bdf8' : undefined,
-          }}
-          onClick={() => setShowMacTable((v) => !v)}
-        >
-          <Network size={11} />
-          Tabla MAC (CAM) ({macEntries.length})
-        </button>
-      </div>
+      <RackDeviceToolbar
+        deviceId={dev.deviceId}
+        isPowered={isPowered}
+        consoleTitle={`Abrir Consola CLI (${dev.deviceId}#)`}
+        onOpenConsole={onOpenConsole}
+        tabs={[
+          {
+            id: 'mac',
+            label: `Tabla MAC (CAM) (${macEntries.length})`,
+            icon: <Network size={11} />,
+            active: showMacTable,
+            onClick: () => setShowMacTable((v) => !v),
+          },
+        ]}
+      />
 
       {showMacTable && (
         <div
@@ -86,7 +63,12 @@ export const SwitchL2Panel: React.FC<SwitchL2PanelProps> = ({
                 gap: 4,
                 opacity: isPowered && macEntries.length > 0 ? 1 : 0.45,
               }}
-              onClick={() => onAction('CLEAR_MAC_TABLE', { deviceId: dev.deviceId })}
+              onClick={() =>
+                dispatchSimulationAction(onAction, {
+                  action: 'CLEAR_MAC_TABLE',
+                  payload: { deviceId: dev.deviceId },
+                })
+              }
             >
               <Trash2 size={10} />
               Limpiar

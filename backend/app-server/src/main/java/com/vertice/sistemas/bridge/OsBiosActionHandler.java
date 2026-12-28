@@ -10,6 +10,7 @@ import com.vertice.sistemas.engine.hardware.HardwareEngine;
 import com.vertice.sistemas.engine.hardware.PhysicalLinkService;
 import com.vertice.sistemas.engine.hardware.PhysicalLinkService.LinkResult;
 import com.vertice.sistemas.engine.network.BackupEngine;
+import com.vertice.sistemas.engine.network.IpCidrUtils;
 import com.vertice.sistemas.engine.network.L2L3Engine;
 import com.vertice.sistemas.engine.network.MonitoringEngine;
 import com.vertice.sistemas.engine.network.NetworkEngine;
@@ -906,6 +907,20 @@ public class OsBiosActionHandler implements DomainActionHandler {
         return null;
     }
 
+    private String deriveDepartmentCidr(WorldState state, String department, String fallbackCidr) {
+        if (state == null || state.devices == null) return fallbackCidr;
+        for (DeviceState dev : state.devices.values()) {
+            if (!department.equalsIgnoreCase(dev.department) || dev.interfaces == null) continue;
+            for (NetInterface ni : dev.interfaces.values()) {
+                if (ni.ip != null && IpCidrUtils.isValidIpv4(ni.ip)) {
+                    String mask = IpCidrUtils.isValidIpv4(ni.subnetMask) ? ni.subnetMask : "255.255.255.0";
+                    return IpCidrUtils.networkAddress(ni.ip, mask) + "/" + IpCidrUtils.maskToCidr(mask);
+                }
+            }
+        }
+        return fallbackCidr;
+    }
+
     private ActionResult handleSetSwitchportConfig(ActionContext ctx) {
         WorldState state = ctx.state();
         String action = ctx.action();
@@ -1006,7 +1021,8 @@ public class OsBiosActionHandler implements DomainActionHandler {
         if ("BLOCK_VENTAS_PORT_80".equals(faultType)) {
             DeviceState srv04 = state.devices.get("SRV-04");
             if (srv04 != null) {
-                srv04.firewallRules.add(0, new FirewallRule("R-FAULT-" + state.tickCount, "DENY", "10.0.10.0/24", 80, "tcp"));
+                String ventasCidr = deriveDepartmentCidr(state, "Ventas", "10.0.10.0/24");
+                srv04.firewallRules.add(0, new FirewallRule("R-FAULT-" + state.tickCount, "DENY", ventasCidr, 80, "tcp"));
                 monitoringEngine.tick(state);
                 MonitoringEngine.appendEvent(state, "[tick=" + state.tickCount + "] Falla inyectada: ufw bloquea puerto 80 para Ventas en SRV-04.");
                 return new ActionResult(true, "Falla inyectada: ufw bloquea puerto 80 en SRV-04.", "INJECT_FAULT");

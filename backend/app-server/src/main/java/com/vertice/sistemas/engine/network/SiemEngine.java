@@ -34,7 +34,7 @@ public class SiemEngine {
             boolean isSiemHost = "SRV-04".equals(dev.deviceId);
             if (!isSiemHost) {
                 TraceResult route = l2l3Engine.tracePacket(state, dev.deviceId, "siem.vertice.local", 80);
-                if (!route.success() && !"FIREWALL_BLOCK".equals(route.statusCode())) {
+                if (!route.success()) {
                     continue;
                 }
             }
